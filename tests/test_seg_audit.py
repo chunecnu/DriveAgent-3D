@@ -72,6 +72,40 @@ class AuditTests(unittest.TestCase):
         build.build(DS, models=["old", "new", "missing"], target=self.root / (DS + ".sqlite"))
         self.spec = rp.prepare(DS, "old", dict(errors=1))
 
+    def test_object_event_union_and_missing_frame_break(self):
+        from drive_agent_3d.seg_eval.audit import incidents
+        with rp.report(self.spec) as r:
+            result=incidents.analyze(r,{"classes":[5]})
+            z=result["summary"]
+            self.assertEqual((z["events"],z["targets"],z["missed"],z["event_frames"]), (1,1,14,7))
+            event=result["events"][0]
+            self.assertEqual(event["recovery"],None)
+            self.assertEqual([v["frame"] for v in incidents.timeline(r,event)],list(range(7)))
+            self.assertEqual(incidents.analyze(r,{"classes":[0]})["summary"]["evidence_status"],"no_data")
+            self.assertEqual(incidents.analyze(r,{"min_frames":8})["events"],[])
+            with self.assertRaises(ValueError):
+                incidents.analyze(r,{"codes":[4]})
+        with rp.report(rp.prepare(DS,"missing")) as r:
+            result=incidents.analyze(r)
+            self.assertEqual([(e["first"],e["last"]) for e in result["events"]],[(0,2),(4,6)])
+            self.assertEqual(result["summary"]["evidence_status"],"incomplete")
+
+    def test_overlap_not_adjacency_and_rate_support(self):
+        from drive_agent_3d.seg_eval.audit import incidents,reliability
+        spans=[dict(first=a,last=b) for a,b in [(7,9),(10,13),(3,7),(0,4)]]
+        self.assertEqual([len(g) for g in incidents.merged(spans)],[3,1])
+        blocks={i:(i,10) for i in range(8)}
+        a=reliability.support(DS,blocks,28,80)
+        self.assertEqual(a, reliability.support(DS,blocks,28,80))
+        self.assertLess(a["ci_low"],35)
+        self.assertGreater(a["ci_high"],35)
+        with rp.report(self.spec) as r:
+            check=dict(category="person",metric="recall",threshold=20,min_samples=20,min_units=5)
+            outcome=next(r.assess([check]))
+            self.assertEqual((outcome["value"],outcome["units"],outcome["sample_size"],outcome["status"]),(0,1,14,"insufficient"))
+            check.update(min_samples=1,min_units=1)
+            self.assertEqual(next(r.assess([check]))["status"],"fail")
+
     def test_ordered_clip_scope(self):
         import sqlite3
 

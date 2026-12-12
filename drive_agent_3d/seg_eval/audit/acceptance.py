@@ -42,20 +42,29 @@ def acceptance(s, r, en):
         max_value=None if time or is_count else 100.0,
         key="threshold_" + metric,
     )
+    with st.expander(t("证据门槛与置信区间", "Evidence thresholds and intervals")):
+        left,right=st.columns(2)
+        samples=left.number_input(t("最少有效样本", "Minimum support"),1,100000000,20)
+        units=right.number_input(t("最少时间块" if ds=="semantickitti" else "最少场景", "Minimum blocks" if ds=="semantickitti" else "Minimum scenes"),1,100000,5)
+        st.caption(t("样本按指标分母计算，最长全漏按实例帧计。按场景或序列内固定 100 帧块重采样，至少 5 组时显示召回率等点级比率的 95% 区间。","Support uses each metric's denominator or observed object frames for longest miss. 95% rate intervals need at least five scenes or 100-scan blocks."))
     a, b = st.columns(2)
     if a.button(t("添加验收条件", "Add criterion"), icon=":material/add:"):
-        rule = dict(metric=metric, category=cat, band=band, threshold=val)
+        rule = dict(metric=metric, category=cat, band=band, threshold=val,min_samples=samples,min_units=units)
         if rule not in checks:
             checks.append(rule)
     if b.button(t("清空条件", "Clear criteria"), disabled=not checks):
         checks.clear()
     if checks:
         data = list(r.assess(checks))
+        for v in data:
+            if v.get("evidence_status") == "no_data":
+                v["status"]="no_data"
         flags = [v["status"] for v in data]
         label = {
             "pass": t("通过", "Pass"),
             "fail": t("未通过", "Fail"),
-            "insufficient": t("数据不足", "Insufficient"),
+            "insufficient": t("证据不足", "Insufficient"),
+            "no_data": t("无有效数据", "No data"),
         }
         st.caption("   ·   ".join(f"{label[k]} {flags.count(k)}" for k in label))
         st.dataframe(
@@ -63,6 +72,13 @@ def acceptance(s, r, en):
             width="stretch",
             hide_index=True,
             column_config={
+                "sample_size": t("有效样本","Support"), "units": t("有效分组","Units"),
+                "min_samples":t("样本门槛","Min support"), "min_units":t("分组门槛","Min units"),
+                "sampled_scenes":t("有样本场景","Scenes"),"sampled_frames":t("有样本帧","Scans"),
+                "largest_unit_pct":st.column_config.NumberColumn(t("最大组占比","Largest group"),format="%.2f%%"),
+                "ci_low":st.column_config.NumberColumn(t("区间下限","CI low"),format="%.2f%%"),
+                "ci_high":st.column_config.NumberColumn(t("区间上限","CI high"),format="%.2f%%"),
+                "evidence_status":None,"unit":None,
                 "metric": t("指标", "Metric"),
                 "category": t("类别", "Class"),
                 "band": t("分组", "Group"),

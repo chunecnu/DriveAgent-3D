@@ -468,7 +468,15 @@ class Report:
                 if v is None or self.info["coverage"].get("ok", 0) < self.info["expected"]
                 else ("pass" if margin >= 0 else "fail")
             )
+            evidence = {}
+            if "min_samples" in check or "min_units" in check:
+                from .reliability import assess_support
+
+                evidence = assess_support(self, check)
+                if evidence["evidence_status"] != "supported":
+                    status = "insufficient"
             yield dict(
+                **evidence,
                 category=cat,
                 band=band,
                 metric=metric,

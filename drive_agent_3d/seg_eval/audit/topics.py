@@ -849,7 +849,7 @@ class Topics:
                 f"{counts[2][1]} of {len(checks)} checks passed",
             ),
             t(
-                f"{counts[0][1]} 项未通过，另有 {counts[1][1]} 项因无有效分母或帧不全无法判定。",
+                f"{counts[0][1]} 项未通过，另有 {counts[1][1]} 项因样本、分组或帧覆盖不足无法判定。",
                 f"{counts[0][1]} failed. {counts[1][1]} lack support or full coverage.",
             ),
             t("按结论统计 · 项数", "Checks by outcome"),

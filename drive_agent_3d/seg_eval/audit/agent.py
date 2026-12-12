@@ -52,6 +52,7 @@ def choose(ds, r, filters=None):
         "saved_selection",
         "export",
         "similar",
+        "event_result","event_stamp","event_rank",
     ):
         s.pop(key, None)
 
@@ -373,7 +374,7 @@ def run(
                 metric=metric or "miou",
                 threshold=threshold,
                 category=category_name(ds, category),
-                band=group,
+                band=group, min_samples=20, min_units=5,
             )
             result = list(r.assess([check]))
             if check not in s.setdefault("checks", []):

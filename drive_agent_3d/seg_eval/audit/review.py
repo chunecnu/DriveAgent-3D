@@ -110,10 +110,13 @@ def replay_interval(db, model, case, pad=2, focus=None, window=9):
     center = case["focus"] if focus is None else int(focus)
     if not 0 <= pad <= 50 or not 1 <= window <= 25 or not a - pad <= center <= b + pad:
         raise ValueError("Invalid replay interval.")
+    lo, hi = a-pad, b+pad
+    if case.get("event_id"):
+        lo, hi = max(lo, case["context_first"]), min(hi, case["context_last"])
     available = dict(
         db.execute(
             "SELECT n,status FROM metrics WHERE model=? AND scene=? AND n BETWEEN ? AND ?",
-            (model, case["scene"], a - pad, b + pad),
+            (model, case["scene"], lo, hi),
         )
     )
     if available.get(center) != "ok":

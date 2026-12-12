@@ -247,6 +247,10 @@ def cases(s, r, en):
         if c["kind"] == "object":
             label += f" #{compact(c['uid'])}"
         a.markdown(t("**点云回放**", "**Replay**") + "　" + label)
+    if c and c.get("event_id") and not whole:
+        if st.button(t("返回事件分析","Back to incidents"),icon=":material/arrow_back:"):
+            agent.route(r.spec["dataset"],"events")
+            st.rerun()
     i = s["cursor"]
     if b.button(t("上一例", "Prev"), disabled=i < 1, width="stretch"):
         jump(s, r, i - 1)
@@ -285,6 +289,7 @@ def render(ds, en, requested=None):
     tabs = {
         "summary": t("总览", "Overview"),
         "groups": t("分组统计", "Breakdown"),
+        "events": t("事件分析", "Incidents"),
         "cases": t("错误案例", "Cases"),
         "acceptance": t("验收与复测", "Acceptance & retest"),
     }
@@ -400,6 +405,10 @@ def render(ds, en, requested=None):
                     charts.overview(s, r, en)
                 elif tab == "groups":
                     charts.groups(s, r, en)
+                elif tab == "events":
+                    from . import event_view
+
+                    event_view.render(s, r, en)
                 elif tab == "acceptance":
                     acceptance(s, r, en)
             with chat:
@@ -432,6 +441,15 @@ def render(ds, en, requested=None):
                         场景数=v.get("scene_count"),
                         仅供浏览_评测以应用范围为准=True,
                     )
+                if tab=="events":
+                    context["事件条件"]=s.get("event_query",{})
+                    case=None
+                    if s.get("event_result"):
+                        result=s["event_result"]
+                        context["事件概览"]=result["summary"]
+                        if result["events"]:
+                            from .incidents import row
+                            context["当前事件"]=row(r,result["events"][s["event_rank"]])
                 frame = s.get("frame_review") if tab == "cases" else None
                 if frame is not None:
                     context.update(
