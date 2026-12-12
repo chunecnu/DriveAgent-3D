@@ -395,6 +395,86 @@ class AuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             events.Rules(front_only=1)
 
+    def test_local_events(self):
+        page = {"页面": "分割评测", "数据源": "SemanticKITTI", "评测模型": "old"}
+        for q in (
+            "归并全验证集行人连续全漏事件",
+            "查找前方30米内连续至少3帧全漏的行人事件，按持续时间排序",
+        ):
+            self.assertIn("1 个事件", agent.local(q, page))
+            self.assertIn("定位第 0 帧", agent.local("打开第 1 个事件的最差帧", page))
+            self.assertIn("真值点", agent.local("查看当前事件证据", page))
+        self.assertIsNone(agent.local("归并我自定义条件事件", page))
+
+    def test_full_event_retest_and_evidence(self):
+        from drive_agent_3d.seg_eval.audit import batch
+
+        res = agent.run(
+            DS,
+            "events",
+            whole=True,
+            model="old",
+            category="person",
+            codes=[11],
+            minimum=3,
+        )
+        e = res["results"][0]
+        self.assertEqual(res["summary"]["missed"], 14)
+        self.assertEqual(agent.run(DS, "event_open", event_id=e["event_id"])["frame"], 0)
+        self.assertEqual(agent.run(DS, "event_evidence", limit=3)["next_offset"], 3)
+        with self.assertRaises(ValueError):
+            agent.run(DS, "event_open", target="recovery")
+        key = agent.run(DS, "event_save")["saved"]
+        s = agent.state(DS)
+        with rp.report(self.spec) as r:
+            raw = next(r.cases(dict(codes=[11])))
+            rv.save(self.spec, raw)
+        with patch.object(rv, "aligned", wraps=rv.aligned) as read:
+            out = agent.run(DS, "retest", candidate="new", limit=1)
+            self.assertEqual(read.call_count, 7)
+        self.assertEqual(out["cases"], 2)
+        self.assertEqual(out["groups"][0]["fixed"], 7)
+        self.assertEqual(agent.run(DS, "retest_page", offset=1)["rows"][0]["remaining"], 7)
+        self.assertEqual(agent.run(DS, "retest_open", saved_ids=[key])["frame"], 0)
+        with self.assertRaises(ValueError):
+            agent.run(DS, "retest", candidate="new", saved_ids=[])
+        saved_keys = [v["key"] for v in rv.saved(DS)]
+        partial = batch.measure(DS, "missing", saved_keys)
+        self.assertEqual((partial["incomplete"], partial["groups"][0]["aligned_frames"]), (2, 6))
+        for fmt in ("csv", "xlsx", "json", "parquet", "html"):
+            target = self.root / ("out." + fmt)
+            counts = export.export(
+                s["spec"],
+                target,
+                fmt,
+                ["events", "batch", "retest"],
+                event_query=s["event_query"],
+                event_id=e["event_id"],
+                batch=s["batch"],
+            )
+            if fmt == "html":
+                html = target.read_text()
+                self.assertIn(e["event_id"], html)
+                self.assertIn("tab-batch", html)
+            else:
+                self.assertEqual(counts["events"], 1)
+                self.assertEqual(counts["batch"], 1)
+                self.assertEqual(counts["retest"], 2)
+        self.assertIn("event_id", agent.tools({})[0].params_json_schema["properties"])
+
+    def test_bulk_retest_no_twenty_case_truncation(self):
+        with rp.report(self.spec) as r:
+            agent.choose(DS, r)
+            raw = next(r.cases(dict(codes=[11])))
+            stash = {}
+            for i in range(23):
+                rv.save(self.spec, dict(raw, id=i + 1), private=stash)
+        with patch.object(agent, "private", return_value=stash):
+            out = agent.run(DS, "retest", candidate="new", limit=20)
+            self.assertEqual((out["complete"], out["next_offset"]), (23, 20))
+            self.assertEqual(out["groups"][0]["remaining"], 7)
+            self.assertEqual(len(agent.run(DS, "retest_page", offset=20)["rows"]), 3)
+
     def test_masks_and_retest(self):
         with rp.report(self.spec) as r, cat.opened(DS, "old") as (db, meta):
             case = next(r.cases(dict(codes=[11])))

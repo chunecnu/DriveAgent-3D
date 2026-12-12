@@ -364,8 +364,16 @@ def document(r, meta, tables, en, focus=None, *, appendix=False, photos=False):
         if "cases" in parts and meta["matching"]
         else []
     )
+    event = meta.get("event_analysis", {}).get("selected")
+    if event:
+        examples = [
+            event,
+            *[c for c in examples if c["id"] not in event["source_ids"]][:2],
+        ]
     hero = (
-        0 if focus or facts["selected"] or filters.get("codes") else len(examples) - 1
+        0
+        if event or focus or facts["selected"] or filters.get("codes")
+        else len(examples) - 1
     )
     plates = [
         _case_bundle(r, c, i == hero, en, comparison=True, photos=photos)
@@ -439,7 +447,14 @@ def document(r, meta, tables, en, focus=None, *, appendix=False, photos=False):
         r.summary["rows"], key=lambda v: (v["iou"] is None, v["iou"] or 0, -v["gt"])
     )
     charts = figures.build(r, facts, d, order, en, pages)
-    briefs = topics.build(r, meta, facts, en, previews) if appendix else {}
+    extra = [name for name in parts if name in ("events", "batch")]
+    briefs = (
+        topics.build(
+            r, meta if appendix else {**meta, "sections": extra}, facts, en, previews
+        )
+        if appendix or extra
+        else {}
+    )
     proofs = chapter_evidence.build(r, meta, facts, charts, d, briefs, en)
     if "matrix" in proofs:
         charts["confusion"] = figures.confusion(r, en, proofs["matrix"]["indices"])

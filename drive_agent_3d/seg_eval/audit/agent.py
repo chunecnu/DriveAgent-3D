@@ -10,12 +10,13 @@ from ..study import require_access
 from ...public_site import public_site
 from .catalog import DISPLAY, registry, GROUPS
 from .report import prepare, report, summary
-from .review import save, saved, saved_frame, retest, frame_addresses, open_frame, point_summary
+from .review import save, saved_frame, frame_addresses, open_frame, point_summary
 from .events import ZH
 from .export import case_row
 
 GUIDANCE = (
     """在分割评测页或要求单模型批量 Bad Case、16类失效、批量导出时使用 segmentation_audit。只读所选归档与 GT。
+归并或查找实例事件用 events，按整份 summary 回答，event_page 翻页。event_evidence 取可核对的帧证据，event_open 跳转，event_save 保存。查询事件与原始案例分开，不可直接相加。整验证集用 whole=True。复测前可用 saved 查询保存 ID，指定 saved_ids 或明确要求全部时调用 retest。用 retest_page 查看结果、retest_open 打开修复与新增。不要将样本不足、单序列或估计 ID 推广到独立场景。
 模型须为对应数据集归档。无需提供基线。按排名打开、翻页、保存、复测、框选统计及导出沿用当前报告。
 在分割评测页，用户要求图文诊断报告时调用 export，默认 pdf，可选 html。图文报告内置可点击目录、结论和点云示例。
 整帧正误对照用 compare_frame，可用 scene 和 start 指定原始帧。inspect 返回当前视图停帧的真值到预测转移，整帧时还含逐类指标。直接看分析要点可用 brief。解释时区分点级指标和实例条件，不推断模型内部原因。导出操作后引导用户在弹窗下载。
@@ -40,7 +41,14 @@ def route(ds, tab):
 
 def choose(ds, r, filters=None):
     s = state(ds)
-    s.update(spec=r.spec, filters=filters or {}, offset=0, selected=None, cursor=0)
+    s.update(
+        spec=r.spec,
+        filters=filters or {},
+        offset=0,
+        selected=None,
+        cursor=0,
+        event_generation=s.get("event_generation", 0) + 1,
+    )
     # A different scope invalidates the old playhead and any per-frame readout.
     s.pop("current", None)
     for key in (
@@ -52,14 +60,22 @@ def choose(ds, r, filters=None):
         "saved_selection",
         "export",
         "similar",
-        "event_result","event_stamp","event_rank",
+        "event_result",
+        "event_stamp",
+        "event_rank",
+        "event_query",
+        "batch",
     ):
         s.pop(key, None)
 
 
 def select(s, cursor, c):
     s.update(
-        selected=c, cursor=cursor, offset=max(0, cursor // 8 * 8), resume=False, current=c["focus"]
+        selected=c,
+        cursor=cursor,
+        offset=max(0, cursor // 8 * 8),
+        resume=False,
+        current=c["focus"],
     )
     for key in (
         "frame_review",
@@ -93,7 +109,7 @@ def run(
     scene=None,
     start=None,
     end=None,
-    rank=1,
+    rank=None,
     limit=5,
     minimum=None,
     min_points=None,
@@ -112,12 +128,20 @@ def run(
     order="priority",
     case_id=None,
     whole=False,
+    offset=0,
+    event_id=None,
+    target="focus",
+    saved_ids=None,
+    min_samples=20,
+    min_tracks=5,
+    min_units=5,
+    uid=None,
 ):
     if ds not in DISPLAY:
         raise ValueError("Unknown dataset")
     require_access(ds)
     s = state(ds)
-    if action in ("summary", "mine", "slices"):
+    if action in ("summary", "mine", "slices", "events"):
         m = resolve(ds, model, page)
         clips = None
         if (
@@ -138,7 +162,7 @@ def run(
             raise ValueError("Unknown case order.")
         if group and group not in GROUPS[:-1]:
             raise ValueError("Unknown band")
-        if group and action == "mine":
+        if group and action in ("mine", "events"):
             raise ValueError(
                 "Point bands are for scores. Use min_distance and max_distance for instances."
             )
@@ -196,6 +220,31 @@ def run(
                 from .report import conditions
 
                 conditions(filters)
+            if action == "events":
+                from . import event_commands, event_view
+                from .catalog import THINGS
+
+                if any(names[c] not in THINGS[ds] for c in classes):
+                    raise ValueError("非实例类别请用错误案例 / Use Cases for non-object classes")
+                query = dict(
+                    classes=classes,
+                    codes=codes or [],
+                    order=order,
+                    min_frames=minimum or 1,
+                    min_samples=min_samples,
+                    min_tracks=min_tracks,
+                    min_units=min_units,
+                    uid=uid or "",
+                )
+                trial = dict(event_query=query)
+                result = event_commands.event_page(trial, r, offset, limit)
+                choose(ds, r, filters)
+                event_view.sync(s, query, offset if result["results"] else 0)
+                s.update(trial)
+                route(ds, "events")
+                if fmt:
+                    s["export"] = fmt
+                return result
             choose(ds, r, filters)
             if pad is not None:
                 s["pad"] = max(0, min(pad, 50))
@@ -252,6 +301,10 @@ def run(
         raise ValueError("先运行分割评测 / Run a segmentation audit first.")
     with report(s["spec"]) as r:
         c = s.get("selected")
+        if action in ("event_open", "event_save", "event_page", "event_evidence"):
+            from .event_commands import handle
+
+            return handle(s, r, action, event_id, rank, target, offset, limit, private())
         if action in ("open", "next", "previous"):
             if case_id is not None and action == "open":
                 c = r.get(int(case_id))
@@ -259,7 +312,7 @@ def run(
                 route(ds, "cases")
                 return dict(model=r.spec["model"], **case_row(r, c))
             i = (
-                rank - 1
+                (rank if rank is not None else 1) - 1
                 if action == "open"
                 else s.get("cursor", 0) + (1 if action == "next" else -1)
             )
@@ -305,7 +358,11 @@ def run(
 
             model = (s.get("changes") or {}).get("model", r.spec["model"])
             full = s.get("frame_review")
-            with opened(ds, model, None if s.get("changes") else r.spec["revision"]) as (db, meta):
+            with opened(
+                ds,
+                model,
+                s["changes"].get("revision") if s.get("changes") else r.spec["revision"],
+            ) as (db, meta):
                 if action == "compare_frame" or full is not None:
                     parked = full or {}
                     name = scene or parked.get("scene") or (c or {}).get("scene") or r.spec["scene"]
@@ -340,8 +397,12 @@ def run(
                         raise ValueError("此帧仅供回放，未参与复测 / Context frame outside retest.")
                     area, (fixed, added, remaining) = comparison
                     bad = added | remaining
-                    details = dict(fixed=int(fixed.sum()), new=int(added.sum()),
-                                   remaining=int(remaining.sum()), reference=r.spec["model"])
+                    details = dict(
+                        fixed=int(fixed.sum()),
+                        new=int(added.sum()),
+                        remaining=int(remaining.sum()),
+                        reference=r.spec["model"],
+                    )
                 else:
                     data, area, bad = view_data(db, meta, model, c, n)
             gt, pred = data[2:4]
@@ -374,31 +435,42 @@ def run(
                 metric=metric or "miou",
                 threshold=threshold,
                 category=category_name(ds, category),
-                band=group, min_samples=20, min_units=5,
+                band=group,
+                min_samples=min_samples,
+                min_units=min_units,
             )
             result = list(r.assess([check]))
             if check not in s.setdefault("checks", []):
                 s["checks"].append(check)
             route(ds, "acceptance")
             return result[0]
-        if action == "retest":
-            if not candidate:
-                raise ValueError("Specify a candidate model")
-            m = resolve(ds, candidate, page)
-            keys = [v["key"] for v in saved(ds, private())]
-            if not keys:
-                raise ValueError("先保存案例 / Save a case first.")
-            if public_site() and len(keys) > 20:
-                raise ValueError("Select up to 20 cases in the panel.")
-            s["retests"] = list(retest(ds, m, keys, private()))
-            route(ds, "acceptance")
-            return dict(cases=len(keys), rows=s["retests"][:20])
+        if action in ("saved", "retest", "retest_open", "retest_page"):
+            from .event_commands import saved_action
+
+            return saved_action(
+                s,
+                r,
+                action,
+                resolve(ds, candidate, page) if candidate else None,
+                saved_ids,
+                category,
+                resolve(ds, model, page) if model else None,
+                offset,
+                limit,
+                private(),
+            )
         if not c:
             raise ValueError("请先选择案例 / Select a case.")
         if action in ("save", "similar") and s.get("frame_review") is not None:
             raise ValueError("请先返回案例聚焦 / Switch back to the case before using this action.")
         if action == "save":
-            info = save(s["spec"], c, private=private(), filters=s["filters"], cursor=s["cursor"])
+            info = save(
+                s["spec"],
+                c,
+                private=private(),
+                filters=s["filters"],
+                cursor=s["cursor"],
+            )
             return dict(saved=info["key"], scope="session" if public_site() else "workstation")
         if action == "similar":
             rows = r.similar(c, min(max(limit, 1), 20))
@@ -419,7 +491,7 @@ def tools(page):
         scene: str | None = None,
         start: int | None = None,
         end: int | None = None,
-        rank: int = 1,
+        rank: int | None = None,
         limit: int = 5,
         minimum: int | None = None,
         min_points: int | None = None,
@@ -437,8 +509,18 @@ def tools(page):
         order: str = "priority",
         case_id: int | None = None,
         whole: bool = False,
+        offset: int = 0,
+        event_id: str | None = None,
+        target: str = "focus",
+        saved_ids: list[str] | None = None,
+        min_samples: int = 20,
+        min_tracks: int = 5,
+        min_units: int = 5,
+        uid: str | None = None,
     ) -> dict:
         """Single-model segmentation analysis. Actions brief (current findings), summary, mine, slices, inspect (current case or full frame), compare_frame (open full GT vs prediction, optional scene and native start), open, next, previous, similar, roi, save, retest, acceptance, export.
+        events merges overlapping tracked failures (optional uid, category, codes 1,2,3,5-8,11-14, minimum frames). Full cohort summaries with support min_samples, min_tracks, min_units. Use event_page, event_evidence, event_open or event_save by event_id or 1-based rank (default current), target focus/onset/recovery/first/last.
+        saved lists IDs. retest takes candidate, optional reference model, category, saved_ids. retest_page returns deduplicated totals and per-case rows. retest_open accepts one saved ID. offset is a zero-based page offset. Use next_offset until null.
         Dataset nuscenes, semantickitti, waymo or current. category can be comma-separated; codes are integers 1-16.
         Case order priority, span (longest first), errors, distance or time. Open by rank or report case_id.
         Use whole=true for full validation instead of current scope. Frame endpoints inclusive. Distances and half_width in meters restrict instances, minimum is a continuous frame count.
@@ -491,6 +573,12 @@ def local(prompt, page, en=False):
         q,
         flags=re.I,
     )
+    if inside:
+        from . import event_commands
+
+        reply = event_commands.local(ds, q, page, en)
+        if reply is not None:
+            return reply
     if inside and not explicit:
         full = re.fullmatch(
             r"(?:请|帮我|给我)?(?:打开|切到|看|显示|查看)?(?:第\s*(\d+)\s*帧的?)?(?:整帧对比|整帧正误|整帧对照|full frame|compare frame)",
@@ -537,7 +625,8 @@ def local(prompt, page, en=False):
         if k in q.lower() or (k == "semantickitti" and "semkitti" in q.lower()):
             ds = k
     fmt = next(
-        (e for e in ("csv", "parquet", "json", "xlsx", "pdf", "html") if e in q.lower()), None
+        (e for e in ("csv", "parquet", "json", "xlsx", "pdf", "html") if e in q.lower()),
+        None,
     )
     if re.search("excel", q, re.I):
         fmt = "xlsx"
@@ -628,7 +717,8 @@ def local(prompt, page, en=False):
                     return tr("已保存案例 ", "Saved ") + result["saved"]
                 if action == "similar":
                     return tr(
-                        "相似案例已列在回放下方。", "Similar cases are listed below the replay."
+                        "相似案例已列在回放下方。",
+                        "Similar cases are listed below the replay.",
                     )
                 if action == "roi":
                     return (
@@ -657,7 +747,9 @@ def local(prompt, page, en=False):
     if not codes and re.search(r"连续.*(?:全漏|漏分|完全漏检)", q):
         codes = [11]
     model_match = re.search(
-        r"(?:LitePT-S|SPVCNN|PTv3)?[ ·]*(?:RangeProto|Baseline)(?:[ ·]+epoch\s*\d+)?", q, re.I
+        r"(?:LitePT-S|SPVCNN|PTv3)?[ ·]*(?:RangeProto|Baseline)(?:[ ·]+epoch\s*\d+)?",
+        q,
+        re.I,
     )
     known = next((m for m in registry(ds) if m in q), None)
     if not known and not model_match and re.search(r"epoch|PTv3|LitePT|SPVCNN|权重|归档", q, re.I):

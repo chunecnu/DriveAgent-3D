@@ -82,7 +82,10 @@ def details(s, r, c, en):
             st.markdown(t("**实例召回率**", "**Instance recall**"))
             data = [
                 dict(
-                    n=f"{v['n']:06d}", rate=v["recall"], gt=v["points"], fn=v["points"] - v["hits"]
+                    n=f"{v['n']:06d}",
+                    rate=v["recall"],
+                    gt=v["points"],
+                    fn=v["points"] - v["hits"],
                 )
                 for v in records
             ]
@@ -96,7 +99,10 @@ def details(s, r, c, en):
                     gt="GT",
                     fn="FN",
                     rate=st.column_config.ProgressColumn(
-                        t("召回率", "Recall"), min_value=0.0, max_value=100.0, format="%.1f%%"
+                        t("召回率", "Recall"),
+                        min_value=0.0,
+                        max_value=100.0,
+                        format="%.1f%%",
                     ),
                 ),
                 height=min(181, 38 + len(records) * 35),
@@ -248,8 +254,8 @@ def cases(s, r, en):
             label += f" #{compact(c['uid'])}"
         a.markdown(t("**点云回放**", "**Replay**") + "　" + label)
     if c and c.get("event_id") and not whole:
-        if st.button(t("返回事件分析","Back to incidents"),icon=":material/arrow_back:"):
-            agent.route(r.spec["dataset"],"events")
+        if st.button(t("返回事件分析", "Back to incidents"), icon=":material/arrow_back:"):
+            agent.route(r.spec["dataset"], "events")
             st.rerun()
     i = s["cursor"]
     if b.button(t("上一例", "Prev"), disabled=i < 1, width="stretch"):
@@ -305,7 +311,8 @@ def render(ds, en, requested=None):
         st.html(Path(__file__).with_name("panel.css"))
         with st.container(key="audit_toolbar", horizontal=True, vertical_alignment="center"):
             st.html(
-                '<b class="audit-heading">' + t("分割评测", "Evaluation") + "</b>", width="content"
+                '<b class="audit-heading">' + t("分割评测", "Evaluation") + "</b>",
+                width="content",
             )
             model = st.selectbox(
                 t("评测模型", "Archive"),
@@ -354,7 +361,9 @@ def render(ds, en, requested=None):
                     st.dialog(t("评测范围", "Scope"))(dialogs.scope_dialog)(s, en)
                 st.space("stretch")
                 if st.button(
-                    t("筛选与阈值", "Filters"), icon=":material/tune:", key="audit_filter"
+                    t("筛选与阈值", "Filters"),
+                    icon=":material/tune:",
+                    key="audit_filter",
                 ):
                     st.dialog(t("筛选与阈值", "Filters and thresholds"), width="large")(
                         dialogs.filter_dialog
@@ -367,7 +376,11 @@ def render(ds, en, requested=None):
                 ) or s.get("export"):
                     request = s.pop("export", None)
                     st.dialog(t("导出报告", "Export"), width="large")(dialogs.export_dialog)(
-                        s, r.count(s["filters"]), en, request or "pdf", request in ("html", "pdf")
+                        s,
+                        r.count(s["filters"]),
+                        en,
+                        request or "pdf",
+                        request in ("html", "pdf"),
                     )
         if requested in tabs:
             s["tab"] = requested
@@ -395,7 +408,10 @@ def render(ds, en, requested=None):
         with report(spec) as r:
             if r.info["expected"] != r.info["coverage"]["ok"]:
                 st.warning(
-                    t("存在缺帧或校验失败，详见总览。", "Incomplete coverage. See Overview.")
+                    t(
+                        "存在缺帧或校验失败，详见总览。",
+                        "Incomplete coverage. See Overview.",
+                    )
                 )
             visual, chat = workspace_panels()
             with visual:
@@ -441,15 +457,16 @@ def render(ds, en, requested=None):
                         场景数=v.get("scene_count"),
                         仅供浏览_评测以应用范围为准=True,
                     )
-                if tab=="events":
-                    context["事件条件"]=s.get("event_query",{})
-                    case=None
+                if tab == "events":
+                    context["事件条件"] = s.get("event_query", {})
+                    case = None
                     if s.get("event_result"):
-                        result=s["event_result"]
-                        context["事件概览"]=result["summary"]
+                        result = s["event_result"]
+                        context["事件概览"] = result["summary"]
                         if result["events"]:
                             from .incidents import row
-                            context["当前事件"]=row(r,result["events"][s["event_rank"]])
+
+                            context["当前事件"] = row(r, result["events"][s["event_rank"]])
                 frame = s.get("frame_review") if tab == "cases" else None
                 if frame is not None:
                     context.update(
@@ -460,7 +477,8 @@ def render(ds, en, requested=None):
                     )
                 elif case:
                     context.update(
-                        当前案例=case_row(r, case), 当前帧=s.get("current", case["focus"])
+                        当前案例=case_row(r, case),
+                        当前帧=s.get("current", case["focus"]),
                     )
 
                 def local(command, lang, **kwargs):
@@ -477,6 +495,13 @@ def render(ds, en, requested=None):
                             "Try “What were this scan’s misclassified points originally labeled?”",
                         )
                     )
+                elif tab == "events":
+                    st.caption(
+                        t(
+                            "可提问「归并全验证集行人连续全漏事件」「打开第 1 个事件的最差帧」。",
+                            "Try “Find pedestrian sustained miss events” or “Open event 1”.",
+                        )
+                    )
                 elif tab == "cases" and case:
                     details(s, r, case, en)
                 else:
@@ -488,7 +513,10 @@ def render(ds, en, requested=None):
                     )
     except FAILURES as ex:
         st.warning(
-            t("本次评测未完成，请核对归档与数据范围。", "Could not open this evaluation.")
+            t(
+                "本次评测未完成，请核对归档与数据范围。",
+                "Could not open this evaluation.",
+            )
             + " "
             + error_reply(ex)["error"]
         )

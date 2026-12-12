@@ -62,7 +62,9 @@ def scope_dialog(s, en):
                 else (lo, hi)
             )
             if st.checkbox(
-                t("限定帧段", "Limit scans"), value=selected != (lo, hi), key="limit_" + scene
+                t("限定帧段", "Limit scans"),
+                value=selected != (lo, hi),
+                key="limit_" + scene,
             ):
                 a, b = st.slider(
                     t("原始帧号 · 含首尾", "Native frame ID · inclusive"),
@@ -75,14 +77,20 @@ def scope_dialog(s, en):
                 a = l.number_input(t("起始帧", "First"), lo, hi, a, key=f"a_{scene}_{a}")
                 b = r.number_input(t("结束帧", "Last"), lo, hi, b, key=f"b_{scene}_{b}")
     st.caption(
-        t("所有统计、案例和导出将限定在这个范围内。", "Applies to scores, cases and exports.")
+        t(
+            "所有统计、案例和导出将限定在这个范围内。",
+            "Applies to scores, cases and exports.",
+        )
     )
     if st.button(t("应用范围", "Apply scope"), type="primary"):
         try:
             apply(s, spec["rules"], scene, a, b, s["filters"])
         except (ValueError, OSError, sqlite3.Error):
             st.error(
-                t("该范围内没有有效结果，请检查帧号。", "Invalid interval or no valid frames.")
+                t(
+                    "该范围内没有有效结果，请检查帧号。",
+                    "Invalid interval or no valid frames.",
+                )
             )
 
 
@@ -94,7 +102,10 @@ def filter_dialog(s, names, en):
     labels = EN if en else ZH
     with st.form("audit_rule"):
         st.caption(
-            t("案例列表与导出筛选 · 留空表示不限", "Case list and export · leave blank for all")
+            t(
+                "案例列表与导出筛选 · 留空表示不限",
+                "Case list and export · leave blank for all",
+            )
         )
         l, r = st.columns(2)
         classes = l.multiselect(
@@ -126,7 +137,8 @@ def filter_dialog(s, names, en):
         )
         l, r = st.columns(2)
         unique = l.checkbox(
-            t("同类别同实例仅留最高优先级", "Top case per object"), value=f.get("unique", False)
+            t("同类别同实例仅留最高优先级", "Top case per object"),
+            value=f.get("unique", False),
         )
         objects = r.checkbox(t("仅实例案例", "Object cases only"), value=f.get("kind") == "object")
         sort = {
@@ -240,7 +252,10 @@ def display_options(s, en, allow_camera):
     t = lambda zh, eng: eng if en else zh
     with st.form("audit_display"):
         pad = st.number_input(
-            t("前后各补充帧数", "Context frames on each side"), 0, 50, int(s.get("pad", 2))
+            t("前后各补充帧数", "Context frames on each side"),
+            0,
+            50,
+            int(s.get("pad", 2)),
         )
         cameras = (
             st.checkbox(
@@ -272,6 +287,9 @@ def read_chunk(path, index, chunk):
 
 def export_dialog(s, count, en, default, generate=False):
     t = lambda zh, eng: eng if en else zh
+    entries = s.get("event_result", {}).get("events", [])
+    i = s.get("event_rank", 0)
+    eid = entries[i]["event_id"] if 0 <= i < len(entries) else None
     fmt = st.selectbox(
         t("文件格式", "Format"),
         list(FORMATS),
@@ -282,7 +300,8 @@ def export_dialog(s, count, en, default, generate=False):
     illustrated = False
     if fmt in ("csv", "parquet"):
         illustrated = st.checkbox(
-            t("压缩包内附图文报告（HTML）", "Include offline HTML review in ZIP"), value=True
+            t("压缩包内附图文报告（HTML）", "Include offline HTML review in ZIP"),
+            value=True,
         )
     if fmt == "xlsx":
         illustrated = st.checkbox(
@@ -332,7 +351,10 @@ def export_dialog(s, count, en, default, generate=False):
         and s["spec"]["dataset"] in ("nuscenes", "semantickitti")
     ):
         photos = st.checkbox(
-            t("附相机原图与错点投影（仅本机有图像时）", "Include local camera images and error projections"),
+            t(
+                "附相机原图与错点投影（仅本机有图像时）",
+                "Include local camera images and error projections",
+            ),
             value=bool(s.get("cameras")),
         )
     appendix = False
@@ -345,7 +367,10 @@ def export_dialog(s, count, en, default, generate=False):
     ):
         if fmt == "pdf":
             appendix = st.checkbox(
-                t("附专题分析（含图表、解读和关键数据）", "Include topic charts and analysis"),
+                t(
+                    "附专题分析（含图表、解读和关键数据）",
+                    "Include topic charts and analysis",
+                ),
                 value=True,
             )
         if visual:
@@ -361,19 +386,25 @@ def export_dialog(s, count, en, default, generate=False):
             default=[
                 *DEFAULT,
                 *(["checks"] if s.get("checks") else []),
+                *(["events"] if s.get("event_result") else []),
                 *(["retest"] if s.get("retests") else []),
+                *(["batch"] if s.get("batch") else []),
             ],
             format_func=lambda v: SECTIONS[v][int(en)],
         )
     size = (
         st.selectbox(
-            t("每个分片最多行数", "Max rows per part"), [50000, 100000, 250000, 500000], index=2
+            t("每个分片最多行数", "Max rows per part"),
+            [50000, 100000, 250000, 500000],
+            index=2,
         )
         if fmt in ("csv", "xlsx", "parquet")
         else 250000
     )
     signature = (
-        "review-chapter-evidence-v3",
+        "review-event-v4",
+        eid,
+        dict(s.get("event_query", {})),
         fmt,
         focus,
         appendix,
@@ -416,6 +447,9 @@ def export_dialog(s, count, en, default, generate=False):
                     s["filters"],
                     s.get("checks", []),
                     s.get("retests", []),
+                    event_query=s.get("event_query"),
+                    event_id=eid,
+                    batch=s.get("batch"),
                     size=size,
                     en=en,
                     focus=focus,
@@ -457,7 +491,9 @@ def export_dialog(s, count, en, default, generate=False):
             )
             st.code(f"cat {path.name}.part* > {path.name}", language="bash")
             i = st.selectbox(
-                t("分卷", "Volume"), range(num), format_func=lambda n: f"{n + 1} / {num}"
+                t("分卷", "Volume"),
+                range(num),
+                format_func=lambda n: f"{n + 1} / {num}",
             )
         st.download_button(
             t("下载", "Download"),

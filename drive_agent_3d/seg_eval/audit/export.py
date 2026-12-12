@@ -29,6 +29,8 @@ SECTIONS = {
     "tracks": ("时序稳定性", "Temporal stability"),
     "checks": ("验收结果", "Acceptance"),
     "retest": ("复测明细", "Retest"),
+    "events": ("归并事件与证据", "Event evidence"),
+    "batch": ("复测去重统计", "Unique retest points"),
 }
 FORMATS = {
     "csv": "CSV · ZIP",
@@ -85,7 +87,11 @@ def case_row(r, c):
     )
 
 
-def rows(r, name, filters, checks, retests):
+def rows(r, name, filters, checks, retests, extra=None):
+    if name in ("events", "batch"):
+        if extra and name in extra:
+            yield from extra[name]()
+        return
     if name == "classes":
         yield from r.summary["rows"]
     elif name == "slices":
@@ -218,6 +224,13 @@ def parquet_parts(z, name, source, size):
 
     # Predetermine nullable fields so an all-null first group cannot fix the wrong type.
     integers = {
+        "recovery",
+        "onset",
+        "major_points",
+        "raw_cases",
+        "raw_frames",
+        "aligned_frames",
+        "regions",
         "missed_points",
         "fp_points",
         "min_gt_per_range",
@@ -231,7 +244,12 @@ def parquet_parts(z, name, source, size):
         "samples",
         "all_missed",
         "observations",
-        "sample_size","units","min_samples","min_units","sampled_scenes","sampled_frames",
+        "sample_size",
+        "units",
+        "min_samples",
+        "min_units",
+        "sampled_scenes",
+        "sampled_frames",
         "instances",
         "first",
         "last",
@@ -259,6 +277,12 @@ def parquet_parts(z, name, source, size):
         "current",
     }
     strings = {
+        "event_id",
+        "primary",
+        "source_ids",
+        "reference_revision",
+        "candidate_revision",
+        "reason",
         "missed_as",
         "fp_from",
         "worst_recall_range",
@@ -281,7 +305,8 @@ def parquet_parts(z, name, source, size):
         "prediction",
         "metric",
         "operator",
-        "evidence_status", "unit",
+        "evidence_status",
+        "unit",
         "band",
         "recovery_s",
         "candidate",
@@ -397,6 +422,9 @@ def export(
     checks=(),
     retests=(),
     *,
+    event_query=None,
+    event_id=None,
+    batch=None,
     size=250000,
     en=False,
     focus=None,
@@ -421,7 +449,35 @@ def export(
         try:
             parts = list(dict.fromkeys(parts))
             meta = metadata(r, parts, filters or {})
-            tables = ((name, rows(r, name, filters, checks, retests)) for name in parts)
+            extra = {}
+            if "events" in parts:
+                from . import incidents
+
+                result = incidents.analyze(r, event_query)
+                items = result["events"]
+                if event_id and not any(e["event_id"] == event_id for e in items):
+                    raise ValueError("Selected event no longer matches this report")
+                event = next(
+                    (e for e in items if e["event_id"] == event_id),
+                    items[0] if items else None,
+                )
+                meta["event_analysis"] = dict(
+                    query=result["query"],
+                    summary=result["summary"],
+                    selected=event,
+                    timeline=incidents.timeline(r, event) if event else [],
+                    method="Intersecting inclusive intervals for one scene/class/object within a continuous track. Cohort includes successes. CI: 1,000 scene or 100-scan block resamples, descriptive only.",
+                )
+                extra["events"] = lambda: (incidents.row(r, e) for e in items)
+            if batch and ("retest" in parts or "batch" in parts):
+                if batch["dataset"] != spec["dataset"]:
+                    raise ValueError("Retest belongs to another dataset")
+                meta["batch_summary"] = {k: v for k, v in batch.items() if k != "rows"}
+                extra["batch"] = lambda: iter(batch["groups"])
+                retests = batch["rows"]
+            tables = (
+                (name, rows(r, name, filters, checks, retests, extra)) for name in parts
+            )
             counts = {}
             if fmt in ("csv", "parquet"):
                 with ZipFile(
@@ -434,10 +490,12 @@ def export(
                         from .publication import document
 
                         sources = (
-                            (name, rows(r, name, filters, checks, retests))
+                            (name, rows(r, name, filters, checks, retests, extra))
                             for name in parts
                         )
-                        html, _ = document(r, meta, sources, en, focus, appendix=True, photos=photos)
+                        html, _ = document(
+                            r, meta, sources, en, focus, appendix=True, photos=photos
+                        )
                         z.writestr("report.html", html)
                     z.writestr(
                         "manifest.json",
@@ -485,7 +543,13 @@ def export(
                 from .publication import document, save_publication
 
                 html, counts = document(
-                    r, meta, tables, en, focus, appendix=appendix or fmt == "html", photos=photos
+                    r,
+                    meta,
+                    tables,
+                    en,
+                    focus,
+                    appendix=appendix or fmt == "html",
+                    photos=photos,
                 )
                 save_publication(tmp, fmt, html)
             os.replace(tmp, path)

@@ -70,14 +70,16 @@ def render(s, r, c, en):
     ds = r.spec["dataset"]
     m = r.spec["model"]
     tr = lambda a, b: b if en else a
-    palette = {"semantickitti": semantickitti, "waymo": waymo_data, "nuscenes": nuscenes_classes}[
-        ds
-    ].COLORS
+    palette = {
+        "semantickitti": semantickitti,
+        "waymo": waymo_data,
+        "nuscenes": nuscenes_classes,
+    }[ds].COLORS
     colors = s.get("colors", DEFAULT_COLORS)
     pad = s.get("pad", 2)
     change = s.get("changes")
     model = change["model"] if change else m
-    with opened(ds, model, None if change else r.spec["revision"]) as (db, meta):
+    with opened(ds, model, change.get("revision") if change else r.spec["revision"]) as (db, meta):
         browse = s.get("frame_review")
         whole = browse is not None
         navigation = None
@@ -140,7 +142,10 @@ def render(s, r, c, en):
                 if change:
                     data = aligned(db, meta, model, c["scene"], n)
                     bad = np.zeros(len(data[2]), bool)
-                    area, diff = saved_frame(change, c, data, private()) or (bad, (bad,) * 3)
+                    area, diff = saved_frame(change, c, data, private()) or (
+                        bad,
+                        (bad,) * 3,
+                    )
                 else:
                     data, area, bad = view_data(db, meta, model, c, n)
                 frames.append(packet(data, area, bad, c, diff))
@@ -181,7 +186,11 @@ def render(s, r, c, en):
             model=model,
             names=list(r.names),
             chinese=list(
-                {"nuscenes": CHINESE, "waymo": waymo_data.ZH, "semantickitti": semantickitti.ZH}[ds]
+                {
+                    "nuscenes": CHINESE,
+                    "waymo": waymo_data.ZH,
+                    "semantickitti": semantickitti.ZH,
+                }[ds]
             ),
             resume=s.get("resume", False),
             en=en,
@@ -237,9 +246,14 @@ def render(s, r, c, en):
                     bool
                 )
                 s["roi"] = dict(
-                    scene=scene, frame=current, **exact_roi(data[2], data[3], r.names, sel)
+                    scene=scene,
+                    frame=current,
+                    **exact_roi(data[2], data[3], r.names, sel),
                 )
-        elif (s.get("roi", {}).get("scene"), s.get("roi", {}).get("frame")) != (scene, current):
+        elif (s.get("roi", {}).get("scene"), s.get("roi", {}).get("frame")) != (
+            scene,
+            current,
+        ):
             s.pop("roi", None)
         if s.get("roi"):
             v = s["roi"]

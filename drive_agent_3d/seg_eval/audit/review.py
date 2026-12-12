@@ -110,7 +110,7 @@ def replay_interval(db, model, case, pad=2, focus=None, window=9):
     center = case["focus"] if focus is None else int(focus)
     if not 0 <= pad <= 50 or not 1 <= window <= 25 or not a - pad <= center <= b + pad:
         raise ValueError("Invalid replay interval.")
-    lo, hi = a-pad, b+pad
+    lo, hi = a - pad, b + pad
     if case.get("event_id"):
         lo, hi = max(lo, case["context_first"]), min(hi, case["context_last"])
     available = dict(
@@ -286,46 +286,9 @@ def saved_frame(change, case, data, private=None):
 
 
 def retest(ds, candidate, keys, private=None):
-    require_access(ds)
-    with opened(ds, candidate) as (db, meta):
-        for key in keys:
-            with archive(key, private) as z:
-                info = json.loads(z.read("manifest.json"))
-                if info["spec"]["dataset"] != ds:
-                    raise PermissionError("Wrong dataset.")
-                case = info["case"]
-                fixed = new = same = 0
-                evaluated = 0
-                for rec in info["records"]:
-                    try:
-                        f, xyz, gt, p, _, _ = aligned(db, meta, candidate, case["scene"], rec["n"])
-                    except (OSError, ValueError):
-                        continue
-                    if rec["token"] != f.token:
-                        continue
-                    a, b, c = changed(z, rec, case, xyz, gt, p)
-                    fixed += int(a.sum())
-                    new += int(b.sum())
-                    same += int(c.sum())
-                    evaluated += 1
-                total = len(info["records"])
-                yield dict(
-                    case_id=key,
-                    reference=info["spec"]["model"],
-                    candidate=candidate,
-                    scene=case["scene"],
-                    category=meta["names"][case["cls"]],
-                    first=case["first"],
-                    last=case["last"],
-                    evaluated=evaluated,
-                    requested=total,
-                    original=fixed + same,
-                    fixed=fixed,
-                    new=new,
-                    remaining=same,
-                    current=same + new,
-                    status="complete" if total == evaluated else "incomplete",
-                )
+    from .batch import measure
+
+    yield from measure(ds, candidate, keys, private)["rows"]
 
 
 def frame_addresses(report, source, model):

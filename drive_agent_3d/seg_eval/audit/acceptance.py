@@ -2,10 +2,10 @@
 
 import streamlit as st
 
-from .agent import private, route, select
+from .agent import private
 from .catalog import GROUPS, registry
-from .review import saved, retest
-from .report import prepare
+from .review import saved
+from . import batch
 
 
 def acceptance(s, r, en):
@@ -21,7 +21,17 @@ def acceptance(s, r, en):
     l, m, b, w = st.columns([1.4, 1.4, 1.1, 1.2])
     metric = l.selectbox(
         t("指标", "Metric"),
-        ["miou", "accuracy", "iou", "precision", "recall", "f1", "fn", "fp", "longest_miss_s"],
+        [
+            "miou",
+            "accuracy",
+            "iou",
+            "precision",
+            "recall",
+            "f1",
+            "fn",
+            "fp",
+            "longest_miss_s",
+        ],
     )
     cat = m.selectbox(
         t("类别", "Class"),
@@ -43,13 +53,33 @@ def acceptance(s, r, en):
         key="threshold_" + metric,
     )
     with st.expander(t("证据门槛与置信区间", "Evidence thresholds and intervals")):
-        left,right=st.columns(2)
-        samples=left.number_input(t("最少有效样本", "Minimum support"),1,100000000,20)
-        units=right.number_input(t("最少时间块" if ds=="semantickitti" else "最少场景", "Minimum blocks" if ds=="semantickitti" else "Minimum scenes"),1,100000,5)
-        st.caption(t("样本按指标分母计算，最长全漏按实例帧计。按场景或序列内固定 100 帧块重采样，至少 5 组时显示召回率等点级比率的 95% 区间。","Support uses each metric's denominator or observed object frames for longest miss. 95% rate intervals need at least five scenes or 100-scan blocks."))
+        left, right = st.columns(2)
+        samples = left.number_input(t("最少有效样本", "Minimum support"), 1, 100000000, 20)
+        units = right.number_input(
+            t(
+                "最少时间块" if ds == "semantickitti" else "最少场景",
+                "Minimum blocks" if ds == "semantickitti" else "Minimum scenes",
+            ),
+            1,
+            100000,
+            5,
+        )
+        st.caption(
+            t(
+                "样本按指标分母计算，最长全漏按实例帧计。按场景或序列内固定 100 帧块重采样，至少 5 组时显示召回率等点级比率的 95% 区间。",
+                "Support uses each metric's denominator or observed object frames for longest miss. 95% rate intervals need at least five scenes or 100-scan blocks.",
+            )
+        )
     a, b = st.columns(2)
     if a.button(t("添加验收条件", "Add criterion"), icon=":material/add:"):
-        rule = dict(metric=metric, category=cat, band=band, threshold=val,min_samples=samples,min_units=units)
+        rule = dict(
+            metric=metric,
+            category=cat,
+            band=band,
+            threshold=val,
+            min_samples=samples,
+            min_units=units,
+        )
         if rule not in checks:
             checks.append(rule)
     if b.button(t("清空条件", "Clear criteria"), disabled=not checks):
@@ -58,7 +88,7 @@ def acceptance(s, r, en):
         data = list(r.assess(checks))
         for v in data:
             if v.get("evidence_status") == "no_data":
-                v["status"]="no_data"
+                v["status"] = "no_data"
         flags = [v["status"] for v in data]
         label = {
             "pass": t("通过", "Pass"),
@@ -72,13 +102,19 @@ def acceptance(s, r, en):
             width="stretch",
             hide_index=True,
             column_config={
-                "sample_size": t("有效样本","Support"), "units": t("有效分组","Units"),
-                "min_samples":t("样本门槛","Min support"), "min_units":t("分组门槛","Min units"),
-                "sampled_scenes":t("有样本场景","Scenes"),"sampled_frames":t("有样本帧","Scans"),
-                "largest_unit_pct":st.column_config.NumberColumn(t("最大组占比","Largest group"),format="%.2f%%"),
-                "ci_low":st.column_config.NumberColumn(t("区间下限","CI low"),format="%.2f%%"),
-                "ci_high":st.column_config.NumberColumn(t("区间上限","CI high"),format="%.2f%%"),
-                "evidence_status":None,"unit":None,
+                "sample_size": t("有效样本", "Support"),
+                "units": t("有效分组", "Units"),
+                "min_samples": t("样本门槛", "Min support"),
+                "min_units": t("分组门槛", "Min units"),
+                "sampled_scenes": t("有样本场景", "Scenes"),
+                "sampled_frames": t("有样本帧", "Scans"),
+                "largest_unit_pct": st.column_config.NumberColumn(
+                    t("最大组占比", "Largest group"), format="%.2f%%"
+                ),
+                "ci_low": st.column_config.NumberColumn(t("区间下限", "CI low"), format="%.2f%%"),
+                "ci_high": st.column_config.NumberColumn(t("区间上限", "CI high"), format="%.2f%%"),
+                "evidence_status": None,
+                "unit": None,
                 "metric": t("指标", "Metric"),
                 "category": t("类别", "Class"),
                 "band": t("分组", "Group"),
@@ -94,7 +130,10 @@ def acceptance(s, r, en):
     mem = private()
     items = {v["key"]: v for v in saved(ds, mem)}
     st.caption(
-        t("本次浏览器会话内保存，断开后可能失效。", "Saved in this browser session only.")
+        t(
+            "本次浏览器会话内保存，断开后可能失效。",
+            "Saved in this browser session only.",
+        )
         if mem is not None
         else t(
             "保存原帧的受检区域、错误掩码与点序校验值。新预测须通过相同点序与真值核对。",
@@ -110,25 +149,79 @@ def acceptance(s, r, en):
         v = item["case"]
         return f"{v['scene']} · {v['first']}–{v['last']} · {r.names[v['cls']]} · {item['spec']['model']} · {key[:6]} {item['note']}"
 
-    selected = st.multiselect(
-        t("选择待复测案例", "Select saved cases"),
-        list(items),
-        default=list(items)[: min(5, len(items))],
-        format_func=title,
+    all_items = st.checkbox(t(f"复测全部 {len(items)} 个案例", f"Retest all {len(items)} cases"))
+    selected = (
+        list(items)
+        if all_items
+        else st.multiselect(
+            t("选择待复测案例", "Select saved cases"),
+            list(items),
+            default=list(items)[: min(5, len(items))],
+            format_func=title,
+        )
     )
     cols = st.columns([3, 1])
     models = list(registry(ds))
     candidate = cols[0].selectbox(
-        t("复测预测归档", "Candidate archive"), models, index=models.index(r.spec["model"])
+        t("复测预测归档", "Candidate archive"),
+        models,
+        index=models.index(r.spec["model"]),
     )
     cols[1].caption(t("对齐点序及真值", "Order and GT"))
     if cols[1].button(t("批量复测", "Retest"), disabled=not selected, type="primary"):
-        if mem is not None and len(selected) > 20:
-            st.warning(t("每次最多复测 20 个案例。", "Up to 20 cases per batch."))
-        else:
-            with st.spinner(t("正在逐点复测…", "Retesting…")):
-                results = list(retest(ds, candidate, selected, mem))
-                s["retests"] = results
+        bar = st.progress(0.0, text=t("正在对齐点序与真值…", "Checking point order and GT…"))
+        try:
+            batch.run(s, ds, candidate, selected, mem, bar.progress)
+        finally:
+            bar.empty()
+    info = s.get("batch")
+    if info:
+        st.markdown(t("**去重复测结果**", "**Deduplicated results**") + "　" + info["candidate"])
+        st.caption(
+            t(
+                f"完整 {info['complete']} / {info['cases']} 例，涉及 {info['scans']} 帧。按原归档版本、类别和错误方向分别去重，仅统计对齐帧。",
+                f"{info['complete']} / {info['cases']} complete · {info['scans']} scans. Unique aligned points per archive revision, class and direction.",
+            )
+        )
+        st.dataframe(
+            info["groups"],
+            hide_index=True,
+            width="stretch",
+            column_order=[
+                "reference",
+                "category",
+                "direction",
+                "regions",
+                "aligned_frames",
+                "original",
+                "fixed",
+                "new",
+                "remaining",
+                "current",
+                "reference_revision",
+                "candidate_revision",
+            ],
+            column_config=dict(
+                reference=t("原模型", "Reference"),
+                category=t("类别", "Class"),
+                direction=t("方向", "Direction"),
+                regions=t("案例数", "Cases"),
+                aligned_frames=t("对齐帧", "Aligned"),
+                original=t("原错误", "Original"),
+                fixed=t("修复", "Fixed"),
+                new=t("新增", "New"),
+                remaining=t("仍错", "Remaining"),
+                current=t("当前", "Current"),
+            ),
+        )
+        if info["incomplete"]:
+            st.warning(
+                t(
+                    "有案例未完整对齐，详见下表原因列。",
+                    "Some cases could not be aligned. Check the reason column.",
+                )
+            )
+        st.markdown(t("**逐案例明细**", "**Case breakdown**"))
     results = s.get("retests", [])
     if results:
         st.dataframe(
@@ -146,6 +239,7 @@ def acceptance(s, r, en):
                 "evaluated",
                 "requested",
                 "status",
+                "reason",
                 "candidate",
                 "reference",
                 "scene",
@@ -162,6 +256,7 @@ def acceptance(s, r, en):
                 evaluated=t("已测帧", "Evaluated"),
                 requested=t("总帧", "Requested"),
                 status=t("状态", "Status"),
+                reason=t("未对齐原因", "Reason"),
             ),
         )
         st.caption(
@@ -173,39 +268,12 @@ def acceptance(s, r, en):
     key = st.selectbox(t("打开已保存案例", "Open saved case"), list(items), format_func=title)
     entry = items[key]
     candidate_model = next(
-        (v["candidate"] for v in results if v["case_id"] == key and v["status"] == "complete"), None
+        (v["candidate"] for v in results if v["case_id"] == key and v["status"] == "complete"),
+        None,
     )
     a, b = st.columns(2)
     original = a.button(t("回看原案例", "Revisit original"))
     changes = b.button(t("高亮修复和新增", "View changes"), disabled=not candidate_model)
     if original or changes:
-        spec = entry["spec"]
-        now = prepare(
-            ds,
-            spec["model"],
-            spec["rules"],
-            spec["scene"],
-            spec["start"],
-            spec["end"],
-            clips=spec.get("clips"),
-        )
-        # A renderer/event rule upgrade may renumber cases. Keep the saved
-        # region and exact frame addresses if the underlying archive is identical.
-        if now != {**spec, "version": now["version"]}:
-            st.warning(
-                t(
-                    "原归档已变化，无法恢复原画面。仍可按保存的掩码复测。",
-                    "Reference changed. Saved masks are still available for retest.",
-                )
-            )
-            return
-        s.update(spec=now, filters=entry.get("filters", {}), rev=s.get("rev", 0) + 1)
-        cursor = entry.get("cursor", -1) if now == spec else -1
-        # A numeric row ID from a previous scoring version may now refer to
-        # another object. Keep the saved evidence detached from the new list.
-        case = entry["case"] if now == spec else {**entry["case"], "id": 0}
-        select(s, cursor, case)
-        if changes:
-            s["changes"] = dict(key=key, model=candidate_model)
-        route(ds, "cases")
+        batch.reopen(s, entry, changes)
         st.rerun()

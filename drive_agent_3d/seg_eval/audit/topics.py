@@ -880,15 +880,140 @@ class Topics:
             "checks",
         )
 
+    def events(self):
+        a = self.meta["event_analysis"]
+        z = a["summary"]
+        e = a["selected"]
+        if not e:
+            return
+        t = self.t
+        scans = a["timeline"]
+        anchors = {e[x] for x in ("onset", "focus", "recovery", "first", "last")}
+        rows = [v for v in scans if v["frame"] in anchors]
+        worst = next(v for v in rows if v["frame"] == e["focus"])
+        group = self.names[e["cls"]]
+        when = "—" if e["recovery"] is None else str(e["recovery"])
+        where = f"{e['scene'][:18]} · {group} · {e['first']}–{e['last']}"
+        interval = (
+            f"{z['ci_low']:.1f}–{z['ci_high']:.1f}%" if z["ci_low"] is not None else "—"
+        )
+        return Brief(
+            t(
+                f"{z['cases']:,} 条诊断归并为 {z['events']:,} 个事件，涉及 {z['targets']:,} 个目标",
+                f"{z['cases']:,} findings · {z['events']:,} events · {z['targets']:,} objects",
+            ),
+            t(
+                f"同一目标的重叠区间只计一次。去重后漏分 {z['missed']:,} 点。含正常观测的样本共 {z['sample_size']:,} 个实例帧，召回率 95% 重采样区间 {interval}。",
+                f"{z['missed']:,} misses after merging overlaps. All {z['sample_size']:,} eligible observations including successes · 95% resampled recall interval {interval}.",
+            ),
+            where,
+            comparison(
+                (t("正确点", "Hits"), t("漏分点", "Misses")),
+                [(str(v["frame"]), v["hits"], v["points"] - v["hits"]) for v in rows],
+                rates=False,
+            ),
+            t(
+                f"最差帧 {e['focus']} 漏掉 {worst['points'] - worst['hits']} 个点。首次失效帧 {e['onset']}，观测到的恢复帧 {when}。破折号表示未观察到恢复。",
+                f"Scan {e['focus']} has {worst['points'] - worst['hits']} misses. Onset {e['onset']}, observed recovery {when}. A dash means no observed recovery.",
+            ),
+            t(
+                "复核同一目标的点数与主预测是否同步变化。先排除实例关联中断，再检查是否持续混入相同背景。",
+                "Check support and the dominant label across scans. Verify identity continuity before attributing the error to background confusion.",
+            )
+            + " · "
+            + e["event_id"],
+            t(
+                ("帧号", "真值点", "正确点", "召回率", "水平距离", "主预测"),
+                ("Scan", "GT", "Hits", "Recall", "Range", "Dominant"),
+            ),
+            [
+                (
+                    v["frame"],
+                    v["points"],
+                    v["hits"],
+                    pct(v["recall"]),
+                    f"{v['distance']:.1f} m",
+                    v["major"] or "—",
+                )
+                for v in rows
+            ],
+            "case0",
+        )
+
+    def batch(self):
+        x = self.meta.get("batch_summary")
+        if not x or not x["groups"]:
+            return
+        t = self.t
+        rows = sorted(x["groups"], key=lambda v: (-v["new"], -v["remaining"]))[:5]
+        v = rows[0]
+        return Brief(
+            t(
+                f"复测 {x['cases']} 例，完整对齐 {x['complete']} 例",
+                f"{x['complete']} / {x['cases']} retests aligned",
+            ),
+            t(
+                "同一原归档、类别、错误方向内，对齐点仅计一次。按新增错误数排序。",
+                "Aligned points counted once per reference revision, class and direction. Sorted by new errors.",
+            ),
+            x["candidate"],
+            comparison(
+                (t("修复", "Fixed"), t("新增", "New")),
+                [
+                    (f"{g['category']} {g['direction']}", g["fixed"], g["new"])
+                    for g in rows
+                ],
+                rates=False,
+            ),
+            t(
+                f"{v['reference']} · {v['category']} {v['direction']} 仍有 {v['remaining']:,} 个原错点，错误净变化 {v['new'] - v['fixed']:+,}。",
+                f"{v['reference']} · {v['category']} {v['direction']} retains {v['remaining']:,} errors. Net change {v['new'] - v['fixed']:+,}.",
+            ),
+            t(
+                "先检查新增错误与修复是否发生在不同目标。缺失帧需补齐后再验收。",
+                "Review whether regressions affect different targets from the fixes. Complete missing scans before acceptance.",
+            ),
+            t(
+                ("原模型", "类别", "方向", "帧数", "原错误", "修复", "新增", "仍错"),
+                (
+                    "Reference",
+                    "Class",
+                    "Type",
+                    "Scans",
+                    "Original",
+                    "Fixed",
+                    "New",
+                    "Remaining",
+                ),
+            ),
+            [
+                (
+                    g["reference"][:24],
+                    g["category"],
+                    g["direction"],
+                    g["aligned_frames"],
+                    g["original"],
+                    g["fixed"],
+                    g["new"],
+                    g["remaining"],
+                )
+                for g in rows
+            ],
+            "checks",
+        )
+
     def retest(self, results):
         if not results:
             return
         t = self.t
+        results = sorted(
+            results, key=lambda v: (-v["new"], -v["remaining"], v["case_id"])
+        )
         x = results[0]
         return Brief(
             t(
-                f"首例修复 {x['fixed']:,} 点，新增 {x['new']:,} 个错点",
-                f"First case · {x['fixed']:,} fixed and {x['new']:,} new errors",
+                f"共 {len(results)} 例，按新增降序，首例修复 {x['fixed']:,} 点，新增 {x['new']:,} 个错点",
+                f"{len(results)} cases by new errors · #1 · {x['fixed']:,} fixed and {x['new']:,} new errors",
             ),
             t(
                 f"案例 {x['case_id'][:8]} 对齐 {x['evaluated']} / {x['requested']} 帧，原错误 {x['original']:,} 点，复测后 {x['current']:,} 点。",
@@ -1075,6 +1200,8 @@ def build(r, meta, facts, en, previews):
 
 # Keep reasons for absent charts visible, without printing empty pages.
 UNAVAILABLE = {
+    "events": ("没有符合条件的实例事件", "No matching object events"),
+    "batch": ("未选择复测结果", "No batch results"),
     "classes": ("没有可统计的真值点", "No labeled points in scope"),
     "weaknesses": (
         "最低 IoU 类别未发生漏分或误报",
