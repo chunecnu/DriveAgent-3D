@@ -248,7 +248,7 @@
 {% set id='case'~loop.index0 %}{% set c=a.case %}
 <section id="{{ id }}" class="case">{{ brand() }}
 <h1>{{ a.title }}</h1>
-<p class="address">{{ c.scene }}　/　{{ t('帧','Scan') }} {{ scan(c.focus) }}{% if a.n>1 %}　·　{{ t('片段','Window') }} {{ scan(c.first) }} – {{ scan(c.last) }}{% endif %}{% if c.kind=='object' %}　·　{{ t('估计实例','Estimated ID') if data.dataset=='waymo' else t('实例','Object') }} {{ c.uid }}{% endif %}　·　#{{ c.id }}</p>
+<p class="address">{{ c.scene }}　/　{{ t('帧','Scan') }} {{ scan(c.focus) }}{% if a.n>1 %}　·　{{ t('片段','Window') }} {{ scan(c.first) }} – {{ scan(c.last) }}{% endif %}{% if c.kind=='object' %}　·　{{ t('估计实例','Estimated ID') if data.dataset=='waymo' else t('实例','Object') }} {{ c.uid }}{% endif %}{% if c.get("event_id") %}　·　{{ c.event_id }}{% elif c.id %}　·　#{{ c.id }}{% endif %}</p>
 {% if a.images %}
 {% set whole=a.whole.stats %}
 <div class="trio">

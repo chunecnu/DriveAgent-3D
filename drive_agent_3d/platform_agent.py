@@ -229,7 +229,7 @@ def platform_agent(model, page, adapter=None, *, prompt="", reply_lang=None):
         return Agent(name=APP_NAME, model=model, tools=audits.tools(page),
                      instructions=f"{audits.GUIDANCE} 当前评测上下文 {page}。依据工具输出回答。")
     evaluations = agent_tools(prompt)
-    audit_intent = bool(re.search(r"批量评测|分割诊断|分割巡检|seg audit|BC[- ]?\d+|批量导出|案例库|bad\s*case.*挖掘|自动挖掘", prompt, re.I))
+    audit_intent = bool(re.search(r"批量评测|分割诊断|分割巡检|seg audit|BC[- ]?\d+|批量导出|案例库|批量复测|复测结果|长尾|归并.*事件|全漏事件|事件分析|事件证据|失效事件|long.tail|(?:open|find|save) (?:[a-z]+ )*events?|bad\s*case.*挖掘|自动挖掘", prompt, re.I))
     if audit_intent:
         evaluations = [*evaluations, *audits.tools(page or {})]
         EVAL_GUIDANCE += audits.GUIDANCE

@@ -187,6 +187,16 @@ def reopen(s, entry, changes=False):
                 revision=v.get("candidate_revision"),
             )
     case = entry["case"] if now == spec else {**entry["case"], "id": 0}
+    if now != s.get("spec"):
+        from .agent import choose
+        from .report import report
+
+        batch = s.get("batch")
+        results = s.get("retests", [])
+        with report(now) as report_data:
+            choose(ds, report_data, entry.get("filters", {}))
+        if batch:
+            s.update(batch=batch, retests=results)
     s.update(spec=now, filters=entry.get("filters", {}), rev=s.get("rev", 0) + 1)
     select(s, entry.get("cursor", -1) if now == spec else -1, case)
     if change:

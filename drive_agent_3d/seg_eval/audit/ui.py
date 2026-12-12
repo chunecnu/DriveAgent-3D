@@ -333,7 +333,11 @@ def render(ds, en, requested=None):
                     clips=old.get("clips"),
                 )
                 with report(spec) as r:
+                    previous = s.get("event_query")
+                    showing = s.get("show_tail", False)
                     agent.choose(ds, r, s.get("filters"))
+                    if previous is not None:
+                        s.update(event_query=previous, show_tail=showing)
             spec = s["spec"]
             with report(spec) as r:
                 scene = spec["scene"]
@@ -460,7 +464,9 @@ def render(ds, en, requested=None):
                 if tab == "events":
                     context["事件条件"] = s.get("event_query", {})
                     case = None
-                    if s.get("event_result"):
+                    if s.get("show_tail") and s.get("tail_result"):
+                        context["长尾组合"] = s["tail_result"]["summary"]
+                    elif s.get("event_result"):
                         result = s["event_result"]
                         context["事件概览"] = result["summary"]
                         if result["events"]:

@@ -3,7 +3,7 @@
 import streamlit as st
 import plotly.graph_objects as go
 
-from . import agent, incidents
+from . import agent, incidents, conditions, tail_view
 from .events import ZH, EN
 from .review import save
 from .catalog import THINGS
@@ -40,6 +40,7 @@ def filters(s, r, en):
     q = s.get("event_query", {})
     labels = EN if en else ZH
     with st.form("event_form"):
+        tags, cap, share = tail_view.tag_fields(q, en, s.get("tail_share", 20))
         codes = st.multiselect(
             t("事件类型 · 匹配任一标签", "Failure · match any"),
             incidents.OBJECT_CODES,
@@ -74,11 +75,23 @@ def filters(s, r, en):
             q.get("min_units", 5),
         )
         if st.form_submit_button(t("应用条件", "Apply"), type="primary"):
+            try:
+                conditions.validate({"tags": tags, "max_points": cap})
+                if cap and cap < r.spec["rules"]["min_points"]:
+                    raise ValueError(t("点数上下限冲突", "Point thresholds conflict"))
+            except ValueError as exc:
+                st.error(str(exc))
+                return
+            s.update(tail_share=share)
+            for k in ("tail_parent", "tail_stamp", "tail_result"):
+                s.pop(k, None)
             sync(
                 s,
                 dict(
                     q,
                     codes=codes,
+                    tags=tags,
+                    max_points=cap,
                     min_frames=length,
                     uid=uid.strip(),
                     min_samples=obs,
@@ -323,9 +336,55 @@ def render(s, r, en):
             width=156,
             key=f"evt_order_{ds}_{gen}",
         )
+        st.space("stretch")
+        if s.get("tail_parent") is not None:
+            if st.button(t("返回长尾组合", "Back to combinations")):
+                sync(s, s.pop("tail_parent"))
+                s["show_tail"] = True
+                st.rerun()
+        else:
+            text = (
+                t("返回事件列表", "Back to events")
+                if s.get("show_tail")
+                else t("发现长尾组合", "Discover tail")
+            )
+            if st.button(text, icon=":material/travel_explore:"):
+                s["show_tail"] = not s.get("show_tail")
+                st.rerun()
     if classes != q.get("classes", []) or order != q.get("order", "priority"):
+        if classes != q.get("classes", []):
+            for k in ("tail_parent", "tail_stamp", "tail_result"):
+                s.pop(k, None)
         s.update(event_rank=0)
         q.update(classes=classes, order=order)
+    selected_tags = q.get("tags", [])
+    if (
+        selected_tags
+        or q.get("max_points")
+        or q.get("codes")
+        or q.get("uid")
+        or q.get("min_frames", 1) > 1
+    ):
+        active = [tail_view.labels(en)[k] for k in selected_tags]
+        if q.get("max_points"):
+            active.append(t("真值点 ≤ ", "GT points ≤ ") + str(q["max_points"]))
+        if q.get("uid"):
+            active.append("#" + q["uid"])
+        if not s.get("show_tail"):
+            active.extend(labels[k - 1] for k in q.get("codes", []))
+            if q.get("min_frames", 1) > 1:
+                active.append(t("片段 ≥ ", "Scans ≥ ") + str(q["min_frames"]))
+        if active:
+            with st.container(horizontal=True, vertical_alignment="center"):
+                st.caption("　·　".join(active))
+                if st.button(t("清除条件", "Clear"), type="tertiary"):
+                    sync(s, dict(classes=classes, order=order))
+                    for k in ("tail_parent", "tail_stamp", "tail_result"):
+                        s.pop(k, None)
+                    st.rerun()
+    if s.get("show_tail"):
+        tail_view.render(s, r, en)
+        return
     result = incidents.cached(s, r)
     z, items = result["summary"], result["events"]
     flag = {
@@ -355,7 +414,33 @@ def render(s, r, en):
             col.metric(k, v)
     with st.expander(t("查看统计依据与置信区间", "Inspect denominator and interval")):
         evidence(z, r, en)
+        if z["by_class"]:
+            st.dataframe(
+                z["by_class"],
+                hide_index=True,
+                width="stretch",
+                column_config=dict(
+                    category=t("类别", "Class"),
+                    events=t("归并事件", "Events"),
+                    targets=t("目标", "Objects"),
+                    scenes=t("场景", "Scenes"),
+                    event_frames=t("实例帧", "Observations"),
+                    missed=t("去重漏分点", "Misses"),
+                ),
+            )
+        tail_view.provenance(result.get("provenance"), en)
     if not items:
+        env = set(selected_tags) & conditions.ENV.keys()
+        unknown = env - result["provenance"].get("environment_sources", {}).keys()
+        if unknown:
+            st.info(
+                t(
+                    "当前范围没有以下环境的正标签，实际环境未知。",
+                    "No positive tags for these conditions. Environment unknown. ",
+                )
+                + " · ".join(tail_view.labels(en)[k] for k in sorted(unknown))
+            )
+            return
         st.info(
             t(
                 "这些条件下没有实例事件。逐帧及背景错误仍可在错误案例中查看。",
@@ -386,6 +471,7 @@ def render(s, r, en):
     data = [
         dict(
             scene=e["scene"],
+            category=r.names[e["cls"]],
             uid=e["uid"],
             failure=labels[e["primary"] - 1],
             scans=f"{e['first']:06d} – {e['last']:06d}",
@@ -403,6 +489,7 @@ def render(s, r, en):
         hide_index=True,
         column_config=dict(
             scene=t("场景", "Scene") if ds != "semantickitti" else None,
+            category=t("类别", "Class"),
             uid=t("实例", "Object"),
             failure=t("主要问题", "Failure"),
             scans=t("起止帧", "Scans"),

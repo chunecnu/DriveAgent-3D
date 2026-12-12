@@ -1,6 +1,6 @@
 """Consolidate intersecting diagnostic intervals on one unbroken object track."""
 
-from collections import defaultdict
+from collections import defaultdict, Counter
 from hashlib import sha256
 import json
 
@@ -8,7 +8,8 @@ import numpy as np
 
 from ..metrics import dominant, ratio
 from .catalog import opened
-from .events import Rules, priority, track_runs, observations
+from .events import Rules, priority, track_runs, observations, instance_events
+from . import conditions
 from .report import scope
 from .reliability import minimum, support, unit
 
@@ -84,6 +85,7 @@ def _episode(rows, cases, rules, receipt):
         if failure is not None
         else next(v["n"] for v in part if v["hits"] < v["points"]),
         recovery=recovery,
+        conditions=list(worst.get("conditions", conditions.intrinsic(worst))),
         span_s=part[-1]["time"] - part[0]["time"],
         context_first=rows[max(0, lo - 2)]["n"],
         context_last=rows[min(len(rows) - 1, hi + 2)]["n"],
@@ -197,15 +199,38 @@ def analyze(r, query=None):
     ds = spec["dataset"]
     uid = q.get("uid")
     rules = Rules(**spec["rules"])
-    receipt = fingerprint([spec, {k: v for k, v in q.items() if k != "order"}])
-    cases = _raw(r, classes)
+    required = conditions.validate(q)
+    custom = bool(required or q.get("max_points"))
+    if q.get("max_points") and q["max_points"] < rules.min_points:
+        raise ValueError("点数范围无交集 / Empty point range")
+    rule_key = [
+        classes,
+        sorted(codes),
+        size,
+        uid or "",
+        sorted(required),
+        q.get("max_points"),
+    ]
+    receipt = fingerprint([spec, rule_key, conditions.revision(ds) if custom else None])
+    cases = {} if custom else _raw(r, classes)
     entries = []
     tracks = set()
     blocks = defaultdict(lambda: [0, 0])
     scans = set()
     samples = 0
     with opened(ds, spec["model"], spec["revision"]) as (db, meta):
-        for run in selected_runs(db, meta, spec, rules, classes):
+        ctx = conditions.Context(db, spec, r.names) if custom else None
+        original = selected_runs(db, meta, spec, rules, classes)
+        runs = (
+            (
+                part
+                for raw in original
+                for part in conditions.filtered(raw, ctx, q, required)
+            )
+            if ctx
+            else original
+        )
+        for run in runs:
             v = run[0]
             obj = (v["scene"], v["cls"], v["uid"])
             if uid and v["uid"] != str(uid):
@@ -217,9 +242,19 @@ def analyze(r, query=None):
                 b = blocks[unit(ds, x["scene"], x["n"])]
                 b[0] += x["hits"]
                 b[1] += x["points"]
-            raw = [
-                c for c in cases.get(obj, ()) if v["n"] <= c["first"] <= run[-1]["n"]
-            ]
+            raw = (
+                [
+                    dict(first=case[7], last=case[8], tags=case[2])
+                    for case in instance_events(run, rules)
+                    if case
+                ]
+                if custom
+                else [
+                    c
+                    for c in cases.get(obj, ())
+                    if v["n"] <= c["first"] <= run[-1]["n"]
+                ]
+            )
             for group in merged(
                 c
                 for c in raw
@@ -246,7 +281,27 @@ def analyze(r, query=None):
     ):
         adequate.update(evidence_status="insufficient", ci_low=None, ci_high=None)
     adequate.update(sample_size=samples, min_samples=min_obs, min_tracks=min_tracks)
+    labels = Counter(code for e in entries for code in e["tags"].split(","))
+    by_class = []
+    buckets = defaultdict(list)
+    for e in entries:
+        buckets[e["cls"]].append(e)
+    for cls, events in sorted(buckets.items(), key=lambda item: -len(item[1])):
+        by_class.append(
+            dict(
+                category=r.names[cls],
+                events=len(events),
+                targets=len({(e["scene"], e["uid"]) for e in events}),
+                scenes=len({e["scene"] for e in events}),
+                event_frames=sum(e["last"] - e["first"] + 1 for e in events),
+                missed=sum(e["errors"] for e in events),
+            )
+        )
     stats = dict(
+        by_class=by_class,
+        overlapping_tag_counts={
+            f"BC-{code}": count for code, count in sorted(labels.items())
+        },
         query_id=receipt,
         events=len(entries),
         cases=sum(e["raw_cases"] for e in entries),
@@ -263,11 +318,23 @@ def analyze(r, query=None):
         cohort_recall=ratio(hits, pts),
         **adequate,
     )
-    return dict(summary=stats, events=entries, query=q)
+    return dict(
+        summary=stats, events=entries, query=q, provenance=ctx.describe() if ctx else {}
+    )
 
 
 def cached(s, r):
-    stamp = fingerprint([r.spec, s.get("event_query", {})])
+    query = s.get("event_query", {})
+    stamp = fingerprint(
+        [
+            "event-v2",
+            r.spec,
+            query,
+            conditions.revision(r.spec["dataset"])
+            if query.get("tags") or query.get("max_points")
+            else None,
+        ]
+    )
     if s.get("event_stamp") != stamp:
         s["event_result"] = analyze(r, s.get("event_query"))
         s["event_stamp"] = stamp
@@ -280,6 +347,7 @@ def row(r, e):
         scene=e["scene"],
         category=r.names[e["cls"]],
         instance=str(e["uid"]),
+        conditions=",".join(e.get("conditions", [])),
         primary=f"BC-{e['primary']:02d}",
         codes=e["tags"],
         first=e["first"],

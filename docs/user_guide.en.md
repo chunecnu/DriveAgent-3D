@@ -39,6 +39,12 @@ How can I inspect one prediction archive against ground truth and export all mat
 5. **Save case** stores frozen masks locally or for this remote session. In **Acceptance & retest**, select criteria and candidate results. **View changes** marks repaired, new and remaining errors in green, red and purple. Unavailable scans never count as fixes.
 6. Use **Export** for all matching cases. CSV, Parquet, Excel and JSON contain full tables. Ask “export PDF” or “export HTML” in Evaluation for an illustrated review. The first page links to the findings, range and density, scan examples and follow-up checks. The current case can be placed first. Hide the cases section to omit scan images. PDF exports include optional deep dives with a linked index of findings, charts, and evidence. Offline HTML adds up to 100 expandable source rows per table. This preview limit does not affect the analysis. Excel offers an illustrated cover and ZIP exports can include report.html. Cases may overlap. Use class FN totals for point counts.
 
+**Incidents**
+
+Choose a class and open **Conditions**. Scenario predicates match together. Failure labels match any selected type. Check sampling support and select an onset, worst or observed recovery scan. A dash means recovery was unobserved. Time blocks from one sequence are exploratory.
+
+Try `Discover pedestrian long tail`, `Open combination 1` and `Open event 1` in order. Return to the event list to save the event. In **Acceptance & retest**, choose saved regions or select all and specify a candidate. Read the unique counts within each reference revision, class and error direction. Only aligned scans count. Export the event evidence, tail findings, retest groups or individual cases as needed.
+
 Try `Seg audit pedestrian BC-11`, `Open case 2`, `Inspect`, `Similar`, `Save` and `Export Parquet`. SemanticKITTI uses native instance IDs, nuScenes uses unique same-class matches inside annotation boxes, and Waymo uses estimates from clustering and ego poses. Compare results within one taxonomy.
 
 ### Segmentation evaluation and report export <!-- seg-evaluation ?dataset=nuscenes&task=segmentation -->

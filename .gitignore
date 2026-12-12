@@ -84,3 +84,4 @@ dist/
 /assets/*/configs/*
 !/assets/*/configs/*.py
 /vendor/centerpoint/
+/assets/segmentation_tags/

@@ -29,6 +29,7 @@ SECTIONS = {
     "tracks": ("时序稳定性", "Temporal stability"),
     "checks": ("验收结果", "Acceptance"),
     "retest": ("复测明细", "Retest"),
+    "long_tail": ("长尾组合与验证", "Tail validation"),
     "events": ("归并事件与证据", "Event evidence"),
     "batch": ("复测去重统计", "Unique retest points"),
 }
@@ -88,7 +89,7 @@ def case_row(r, c):
 
 
 def rows(r, name, filters, checks, retests, extra=None):
-    if name in ("events", "batch"):
+    if name in ("events", "batch", "long_tail"):
         if extra and name in extra:
             yield from extra[name]()
         return
@@ -224,6 +225,14 @@ def parquet_parts(z, name, source, size):
 
     # Predetermine nullable fields so an all-null first group cannot fix the wrong type.
     integers = {
+        "discovery_n",
+        "validation_n",
+        "control_n",
+        "other_observations",
+        "wins",
+        "losses",
+        "tracks",
+        "discovery_supported",
         "recovery",
         "onset",
         "major_points",
@@ -280,6 +289,8 @@ def parquet_parts(z, name, source, size):
         "event_id",
         "primary",
         "source_ids",
+        "combination_id",
+        "conditions",
         "reference_revision",
         "candidate_revision",
         "reason",
@@ -423,6 +434,9 @@ def export(
     retests=(),
     *,
     event_query=None,
+    tail_query=None,
+    share=20,
+    tail_id=None,
     event_id=None,
     batch=None,
     size=250000,
@@ -464,11 +478,23 @@ def export(
                 meta["event_analysis"] = dict(
                     query=result["query"],
                     summary=result["summary"],
+                    provenance=result["provenance"],
                     selected=event,
                     timeline=incidents.timeline(r, event) if event else [],
                     method="Intersecting inclusive intervals for one scene/class/object within a continuous track. Cohort includes successes. CI: 1,000 scene or 100-scan block resamples, descriptive only.",
                 )
                 extra["events"] = lambda: (incidents.row(r, e) for e in items)
+            if "long_tail" in parts:
+                from . import long_tail
+
+                tails = long_tail.analyze(
+                    r, tail_query if tail_query is not None else event_query, share
+                )
+                if tail_id and tails["summary"]["selection_id"] != tail_id:
+                    raise ValueError("Long-tail selection changed")
+                meta["tail_analysis"] = {k: v for k, v in tails.items() if k != "rows"}
+                meta["tail_analysis"]["leading"] = tails["rows"][:5]
+                extra["long_tail"] = lambda: iter(tails["rows"])
             if batch and ("retest" in parts or "batch" in parts):
                 if batch["dataset"] != spec["dataset"]:
                     raise ValueError("Retest belongs to another dataset")

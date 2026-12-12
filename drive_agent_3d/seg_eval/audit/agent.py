@@ -16,6 +16,7 @@ from .export import case_row
 
 GUIDANCE = (
     """在分割评测页或要求单模型批量 Bad Case、16类失效、批量导出时使用 segmentation_audit。只读所选归档与 GT。
+长尾发现用 discover，tail_page 翻页，tail_open 按 combination_id 或排名筛出全漏事件。tags 是同时满足的观测条件，用 tag_catalog 查字典和来源。不可把未标注当晴天。长尾率为实例帧全漏率，只能说明关联。不要按猜测填入标签或主动切换模型。
 归并或查找实例事件用 events，按整份 summary 回答，event_page 翻页。event_evidence 取可核对的帧证据，event_open 跳转，event_save 保存。查询事件与原始案例分开，不可直接相加。整验证集用 whole=True。复测前可用 saved 查询保存 ID，指定 saved_ids 或明确要求全部时调用 retest。用 retest_page 查看结果、retest_open 打开修复与新增。不要将样本不足、单序列或估计 ID 推广到独立场景。
 模型须为对应数据集归档。无需提供基线。按排名打开、翻页、保存、复测、框选统计及导出沿用当前报告。
 在分割评测页，用户要求图文诊断报告时调用 export，默认 pdf，可选 html。图文报告内置可点击目录、结论和点云示例。
@@ -64,6 +65,11 @@ def choose(ds, r, filters=None):
         "event_stamp",
         "event_rank",
         "event_query",
+        "tail_result",
+        "tail_stamp",
+        "tail_parent",
+        "show_tail",
+        "tail_combination",
         "batch",
     ):
         s.pop(key, None)
@@ -136,12 +142,30 @@ def run(
     min_tracks=5,
     min_units=5,
     uid=None,
+    tags=None,
+    max_points=None,
+    share=20,
+    combination_id=None,
 ):
     if ds not in DISPLAY:
         raise ValueError("Unknown dataset")
     require_access(ds)
     s = state(ds)
-    if action in ("summary", "mine", "slices", "events"):
+    if action == "tag_catalog":
+        from . import conditions
+
+        source, custom = conditions.annotations(ds)
+        return dict(
+            tags=conditions.LABELS,
+            description_tags=sorted(set().union(*source.values())),
+            manual_tags=sorted(
+                {tag for rows in custom.values() for _, _, labels in rows for tag in labels}
+            ),
+            mode="All tags AND. Unreported weather unknown. Range in horizontal m [lower,upper), point intervals inclusive.",
+        )
+    if (tags or max_points is not None) and action not in ("events", "discover"):
+        raise ValueError("Tags require events or discover")
+    if action in ("summary", "mine", "slices", "events", "discover"):
         m = resolve(ds, model, page)
         clips = None
         if (
@@ -162,7 +186,7 @@ def run(
             raise ValueError("Unknown case order.")
         if group and group not in GROUPS[:-1]:
             raise ValueError("Unknown band")
-        if group and action in ("mine", "events"):
+        if group and action in ("mine", "events", "discover"):
             raise ValueError(
                 "Point bands are for scores. Use min_distance and max_distance for instances."
             )
@@ -211,6 +235,17 @@ def run(
                 scene = hits[0]
         if min_distance == 0:
             rules.pop("min_distance", None)
+        if (
+            action in ("events", "discover")
+            and not whole
+            and page
+            and page.get("评测模型")
+            and s.get("spec")
+        ):
+            carried = dict(s["spec"]["rules"])
+            if min_distance is not None:
+                carried.pop("min_distance", None)
+            rules = {**carried, **rules}
         spec = prepare(ds, m, rules, scene, start, end, clips=clips)
         with report(spec) as r:
             filters = dict(classes=classes, codes=codes or [], unique=unique, order=order)
@@ -220,7 +255,7 @@ def run(
                 from .report import conditions
 
                 conditions(filters)
-            if action == "events":
+            if action in ("events", "discover"):
                 from . import event_commands, event_view
                 from .catalog import THINGS
 
@@ -235,11 +270,30 @@ def run(
                     min_tracks=min_tracks,
                     min_units=min_units,
                     uid=uid or "",
+                    tags=tags or [],
+                    max_points=max_points,
                 )
                 trial = dict(event_query=query)
-                result = event_commands.event_page(trial, r, offset, limit)
+                if action == "discover":
+                    from . import long_tail
+
+                    if codes or minimum:
+                        raise ValueError(
+                            "长尾发现需包括正常观测，请打开组合后再筛选事件类型 / Discover before filtering failures"
+                        )
+                    result = long_tail.page(long_tail.start(trial, r, share), offset, limit)
+                    result.update(
+                        dataset=ds,
+                        model=m,
+                        revision=spec["revision"],
+                        expected=r.info["expected"],
+                        coverage=r.info["coverage"],
+                        identity=r.info["evidence"],
+                    )
+                else:
+                    result = event_commands.event_page(trial, r, offset, limit)
                 choose(ds, r, filters)
-                event_view.sync(s, query, offset if result["results"] else 0)
+                event_view.sync(s, query, offset if action == "events" and result["results"] else 0)
                 s.update(trial)
                 route(ds, "events")
                 if fmt:
@@ -301,6 +355,16 @@ def run(
         raise ValueError("先运行分割评测 / Run a segmentation audit first.")
     with report(s["spec"]) as r:
         c = s.get("selected")
+        if action in ("tail_page", "tail_open"):
+            from . import long_tail, event_commands
+
+            if not s.get("tail_result"):
+                raise ValueError("请先发现长尾组合 / Run discover first")
+            if action == "tail_open":
+                long_tail.choose(s, r, combination_id, rank)
+                route(ds, "events")
+                return event_commands.event_page(s, r, 0, limit)
+            return long_tail.page(long_tail.current(s, r), offset, limit)
         if action in ("event_open", "event_save", "event_page", "event_evidence"):
             from .event_commands import handle
 
@@ -517,8 +581,13 @@ def tools(page):
         min_tracks: int = 5,
         min_units: int = 5,
         uid: str | None = None,
+        tags: list[str] | None = None,
+        max_points: int | None = None,
+        share: int = 20,
+        combination_id: str | None = None,
     ) -> dict:
         """Single-model segmentation analysis. Actions brief (current findings), summary, mine, slices, inspect (current case or full frame), compare_frame (open full GT vs prediction, optional scene and native start), open, next, previous, similar, roi, save, retest, acceptance, export.
+        tag_catalog lists supported filters. events and discover accept tags (all must match, e.g. night, rain, turning, near_vehicle, range_30-40, points_1-5) and max_points. discover ranks uncommon combinations by excess all-missed observation rate, share (percent) caps discovery frequency. tail_page pages results, tail_open selects a combination_id or rank.
         events merges overlapping tracked failures (optional uid, category, codes 1,2,3,5-8,11-14, minimum frames). Full cohort summaries with support min_samples, min_tracks, min_units. Use event_page, event_evidence, event_open or event_save by event_id or 1-based rank (default current), target focus/onset/recovery/first/last.
         saved lists IDs. retest takes candidate, optional reference model, category, saved_ids. retest_page returns deduplicated totals and per-case rows. retest_open accepts one saved ID. offset is a zero-based page offset. Use next_offset until null.
         Dataset nuscenes, semantickitti, waymo or current. category can be comma-separated; codes are integers 1-16.
@@ -561,8 +630,14 @@ def local(prompt, page, en=False):
     q = prompt.strip().strip("！。？!?")
     explicit = re.match(r"^(?:批量评测|分割诊断|分割巡检|seg audit|bad\s*case\s*挖掘)", q, re.I)
     inside = page.get("页面") == "分割评测" or page.get("评测模型")
+    event_intent = bool(
+        re.search(
+            r"长尾|全漏事件|归并.*事件|失效事件|事件证据|批量复测|long.tail|\bevents?\b", q, re.I
+        )
+    )
     if not (
-        explicit
+        event_intent
+        or explicit
         or inside
         or re.search(r"(?:自动挖掘|全面分析|批量分析).*(?:bad\s*case|失效案例|分割结果)", q, re.I)
     ):
@@ -573,7 +648,7 @@ def local(prompt, page, en=False):
         q,
         flags=re.I,
     )
-    if inside:
+    if inside or event_intent:
         from . import event_commands
 
         reply = event_commands.local(ds, q, page, en)

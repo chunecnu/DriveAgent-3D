@@ -893,7 +893,13 @@ class Topics:
         worst = next(v for v in rows if v["frame"] == e["focus"])
         group = self.names[e["cls"]]
         when = "—" if e["recovery"] is None else str(e["recovery"])
+        from .conditions import EN, LABELS
+
         where = f"{e['scene'][:18]} · {group} · {e['first']}–{e['last']}"
+        if a["query"].get("tags"):
+            where += " · " + " × ".join(
+                (EN if self.en else LABELS)[v] for v in a["query"]["tags"]
+            )
         interval = (
             f"{z['ci_low']:.1f}–{z['ci_high']:.1f}%" if z["ci_low"] is not None else "—"
         )
@@ -938,6 +944,76 @@ class Topics:
                 for v in rows
             ],
             "case0",
+        )
+
+    def long_tail(self):
+        from .conditions import LABELS, EN
+
+        t = self.t
+        a = self.meta["tail_analysis"]
+        z = a["summary"]
+        rows = a["leading"][:4]
+        if not rows:
+            return
+        words = EN if self.en else LABELS
+
+        def describe(v):
+            return " · ".join(words[k] for k in v["conditions"].split(","))
+
+        first = rows[0]
+        if self.r.spec["dataset"] == "semantickitti":
+            caution = t(
+                "单序列仅用时间块复核。需另找独立采集序列验证。",
+                "Single sequence. Verify on independent drives.",
+            )
+        elif first["status"] == "replicated":
+            caution = t(
+                "首组在留出场景复现。按同距离、不同点数复核是否仍然成立。",
+                "Replicated on held-out scenes. Recheck at matched range across support bins.",
+            )
+        else:
+            caution = t(
+                "首组未通过独立场景检验。先复核目标关联，补足同场景的对照样本。",
+                "First candidate unconfirmed. Check identity and collect matched within-scene controls.",
+            )
+        return Brief(
+            t(
+                f"发现 {z['candidates']} 个长尾候选，{z['replicated']} 个通过留出验证",
+                f"{z['candidates']} tail candidates · {z['replicated']} replicated",
+            ),
+            t(
+                f"按发现集排序，同类占比上限 {z['max_share_pct']}%。全漏按实例帧统计，同一目标可能多次出现。验证集采用场景内配对符号检验与多重校正。",
+                f"Discovery share ≤ {z['max_share_pct']}%. Repeated observations count separately. Held-out paired sign tests use multiplicity correction.",
+            ),
+            t("全量实例帧全漏率", "All-miss rate across observations"),
+            comparison(
+                (t("组合内", "Selected"), t("同类其余", "Other")),
+                [
+                    (f"#{i} {v['category']}", v["miss_rate"], v["other_rate"])
+                    for i, v in enumerate(rows, 1)
+                ],
+            ),
+            t(
+                f"首组 {first['category']} 在 {first['scene'][:16]} 的第 {first['focus']} 帧全漏 {first['points']} 点。先核对该帧点云与相邻观测。",
+                f"Review {first['category']} in {first['scene'][:16]} at scan {first['focus']}. All {first['points']} points were missed.",
+            ),
+            caution,
+            t(
+                ("类别", "组合", "全漏 / 观测", "目标", "场景或块", "校正 p"),
+                ("Class", "Combination", "Misses / obs.", "Tracks", "Units", "Adj. p"),
+            ),
+            [
+                (
+                    v["category"],
+                    describe(v),
+                    f"{v['all_missed']} / {v['observations']}",
+                    v["tracks"],
+                    v["units"],
+                    "—" if v["adjusted_p"] is None else f"{v['adjusted_p']:.3g}",
+                )
+                for v in rows
+            ],
+            "overview",
         )
 
     def batch(self):
@@ -1200,6 +1276,7 @@ def build(r, meta, facts, en, previews):
 
 # Keep reasons for absent charts visible, without printing empty pages.
 UNAVAILABLE = {
+    "long_tail": ("没有匹配的长尾候选", "No matching tail combinations"),
     "events": ("没有符合条件的实例事件", "No matching object events"),
     "batch": ("未选择复测结果", "No batch results"),
     "classes": ("没有可统计的真值点", "No labeled points in scope"),

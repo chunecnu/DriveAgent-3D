@@ -23,12 +23,25 @@ def reroute(s, tab):
     st.rerun()
 
 
-def apply(s, rules, scene, a, b, filters, *, tab="cases", clips=None):
+def apply(s, rules, scene, a, b, filters, *, tab="cases", clips=None, reset_event=False):
     old = s["spec"]
+    event_tab = s.get("tab") == "events"
+    previous = {} if reset_event else dict(s.get("event_query", {}))
+    showing = s.get("show_tail", False)
+    if (
+        event_tab
+        and previous.get("max_points")
+        and (rules.min_points if isinstance(rules, Rules) else rules.get("min_points", 1))
+        > previous["max_points"]
+    ):
+        raise ValueError("Point thresholds conflict")
     with st.spinner("正在生成评测结果 / Computing…"):
         spec = prepare(old["dataset"], old["model"], rules, scene, a, b, clips=clips)
         with report(spec) as r:
             choose(spec["dataset"], r, filters)
+    if event_tab:
+        s.update(event_query=previous, show_tail=showing)
+        tab = "events"
     reroute(s, tab)
 
 
@@ -103,8 +116,8 @@ def filter_dialog(s, names, en):
     with st.form("audit_rule"):
         st.caption(
             t(
-                "案例列表与导出筛选 · 留空表示不限",
-                "Case list and export · leave blank for all",
+                "以下选项仅筛选原始案例。事件请用「场景与条件」，下方实例阈值对两处都生效。",
+                "These filters only apply to raw cases. Use Conditions for events. Both views share the observation thresholds below.",
             )
         )
         l, r = st.columns(2)
@@ -238,6 +251,7 @@ def filter_dialog(s, names, en):
                 spec["end"],
                 {} if clear else filters,
                 clips=spec.get("clips"),
+                reset_event=clear,
             )
         except (ValueError, OSError, sqlite3.Error):
             st.error(
@@ -287,6 +301,8 @@ def read_chunk(path, index, chunk):
 
 def export_dialog(s, count, en, default, generate=False):
     t = lambda zh, eng: eng if en else zh
+    tail = s.get("tail_result", {})
+    tail_id = tail.get("summary", {}).get("selection_id")
     entries = s.get("event_result", {}).get("events", [])
     i = s.get("event_rank", 0)
     eid = entries[i]["event_id"] if 0 <= i < len(entries) else None
@@ -386,7 +402,8 @@ def export_dialog(s, count, en, default, generate=False):
             default=[
                 *DEFAULT,
                 *(["checks"] if s.get("checks") else []),
-                *(["events"] if s.get("event_result") else []),
+                *(["events"] if s.get("event_result") and not s.get("show_tail") else []),
+                *(["long_tail"] if tail else []),
                 *(["retest"] if s.get("retests") else []),
                 *(["batch"] if s.get("batch") else []),
             ],
@@ -402,7 +419,8 @@ def export_dialog(s, count, en, default, generate=False):
         else 250000
     )
     signature = (
-        "review-event-v4",
+        "review-event-v5",
+        tail_id,
         eid,
         dict(s.get("event_query", {})),
         fmt,
@@ -449,6 +467,9 @@ def export_dialog(s, count, en, default, generate=False):
                     s.get("retests", []),
                     event_query=s.get("event_query"),
                     event_id=eid,
+                    tail_query=tail.get("query"),
+                    tail_id=tail_id,
+                    share=s.get("tail_share", 20),
                     batch=s.get("batch"),
                     size=size,
                     en=en,

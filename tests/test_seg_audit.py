@@ -395,6 +395,66 @@ class AuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             events.Rules(front_only=1)
 
+    def test_combined_conditions_break_gaps_and_respect_privacy(self):
+        from drive_agent_3d.seg_eval.audit import conditions as cond, incidents
+
+        with patch.object(cond, "MANUAL", self.root), rp.report(self.spec) as r:
+            (self.root / "semantickitti.json").write_text(
+                json.dumps(
+                    [dict(scene="08", first=a, last=b, tags=["night"]) for a, b in [(0, 2), (4, 6)]]
+                )
+            )
+            q = dict(tags=["night", "points_1-5", "front"], codes=[11], max_points=2)
+            subset = incidents.analyze(r, q)
+            self.assertEqual([(v["first"], v["last"]) for v in subset["events"]], [(0, 2), (4, 6)])
+            self.assertEqual(subset["summary"]["sample_size"], 6)
+            self.assertEqual(subset["provenance"]["environment_sources"], {"night": ["manual"]})
+            with patch.object(cond, "public_site", return_value=True):
+                self.assertEqual(incidents.analyze(r, q)["summary"]["sample_size"], 0)
+            with self.assertRaises(ValueError):
+                incidents.analyze(r, dict(tags=["left", "front"]))
+            with self.assertRaises(ValueError):
+                incidents.analyze(r, dict(tags=["invented"]))
+            with patch.object(cond, "MANUAL", self.root):
+                out = agent.run(
+                    DS, "events", model="old", tags=["night"], category="person", max_points=2
+                )
+                self.assertEqual(out["summary"]["events"], 2)
+            self.assertEqual(
+                incidents.analyze(r, dict(tags=["moving"]))["summary"]["sample_size"], 0
+            )
+            self.assertGreater(
+                incidents.analyze(r, dict(tags=["steady"]))["summary"]["sample_size"], 0
+            )
+            self.assertEqual(
+                incidents.analyze(r, dict(tags=["front", "stopped"]))["summary"]["sample_size"], 6
+            )
+
+    def test_long_tail_validation_and_agent(self):
+        from drive_agent_3d.seg_eval.audit import long_tail as lt, conditions
+
+        self.assertAlmostEqual(lt.sign_p(5, 5), 1 / 32)
+        self.assertEqual(
+            lt._test(
+                {1: (3, 6), 2: (0, 4), 3: (5, 5)}, {1: (3, 3), 2: (0, 2), 3: (5, 5)}, {1, 2, 3}
+            ),
+            (1, 0, 0.5),
+        )
+        page = {"页面": "分割评测", "数据源": "SemanticKITTI", "评测模型": "old"}
+        data = agent.run(DS, "discover", model="old", category="person")
+        self.assertEqual(data["summary"]["cohort_observations"], 7)
+        self.assertEqual(data["summary"]["candidates"], 0)
+        self.assertIn("0 个长尾组合", agent.local("发现行人长尾组合", page))
+        self.assertIn("0 个事件", agent.local("查找夜间行人连续全漏事件", page))
+        self.assertEqual(
+            conditions.intrinsic(dict(x=-20, y=0, distance=20, points=10)),
+            ("range_20-30", "points_6-10", "rear"),
+        )
+        with self.assertRaises(ValueError):
+            agent.run(DS, "tail_open", rank=1)
+        with self.assertRaises(ValueError):
+            agent.run(DS, "discover", share=0)
+
     def test_local_events(self):
         page = {"页面": "分割评测", "数据源": "SemanticKITTI", "评测模型": "old"}
         for q in (

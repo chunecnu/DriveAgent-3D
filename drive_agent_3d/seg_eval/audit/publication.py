@@ -140,6 +140,12 @@ def _case_copy(a, names, en):
             f"该实例共 {c['support']:,} 个真值点，命中 {c['support'] - miss:,} 个。漏分点最常被判为{dest}。",
             f"{c['support'] - miss:,} hits out of {c['support']:,} labels. Most frequent wrong prediction: {dest}.",
         )
+        if dest is None:
+            note = t(
+                f"该实例 {c['support']:,} 个真值点中漏分 {miss:,} 个。多种误分类别并列。",
+                f"{miss:,} of {c['support']:,} labels missed. Several destinations are tied.",
+            )
+            dest = t("各误分类别", "the tied classes")
         action = t(
             f"固定这个实例和帧段，核对{dest}与{name}在相邻帧的变化。复测同时记录命中点、连续全漏长度和新增漏分。",
             f"Inspect {name} vs {dest} on adjacent scans. Retest the same object for hits, sustained misses and new errors.",
@@ -365,6 +371,27 @@ def document(r, meta, tables, en, focus=None, *, appendix=False, photos=False):
         else []
     )
     event = meta.get("event_analysis", {}).get("selected")
+    tail = meta.get("tail_analysis", {}).get("leading", [])
+    if tail and not event:
+        v = tail[0]
+        event = dict(
+            kind="object",
+            id=0,
+            uid=v["instance"],
+            cls=r.names.index(v["category"]),
+            scene=v["scene"],
+            focus=v["focus"],
+            first=v["focus"],
+            last=v["focus"],
+            distance=v["distance"],
+            tags="01",
+            errors=v["points"],
+            support=v["points"],
+            major=r.names.index(v["major"]) if v["major"] else None,
+            span_s=0,
+            source_ids=[],
+            priority=None,
+        )
     if event:
         examples = [
             event,
@@ -447,7 +474,7 @@ def document(r, meta, tables, en, focus=None, *, appendix=False, photos=False):
         r.summary["rows"], key=lambda v: (v["iou"] is None, v["iou"] or 0, -v["gt"])
     )
     charts = figures.build(r, facts, d, order, en, pages)
-    extra = [name for name in parts if name in ("events", "batch")]
+    extra = [name for name in parts if name in ("events", "batch", "long_tail")]
     briefs = (
         topics.build(
             r, meta if appendix else {**meta, "sections": extra}, facts, en, previews

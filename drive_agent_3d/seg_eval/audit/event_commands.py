@@ -18,11 +18,16 @@ def event_page(s, r, offset, limit):
         model=r.spec["model"],
         revision=r.spec["revision"],
         rules=r.spec["rules"],
+        scene=r.spec["scene"],
+        first=r.spec["start"],
+        last=r.spec["end"],
+        clip_count=len(r.spec.get("clips", [])),
         query=data["query"],
         coverage=r.info["coverage"],
         expected=r.info["expected"],
         identity=r.info["evidence"],
         summary=data["summary"],
+        provenance=data["provenance"],
         offset=offset,
         next_offset=offset + size if offset + size < len(items) else None,
         scope="All matching object events. Cohort recall uses all eligible GT observations including successes. Event counts do not include frame-only errors.",
@@ -237,7 +242,15 @@ def local(ds, q, page, en):
             + " · ".join(f"{x['frame']}　{x['hits']} / {x['points']}" for x in v["evidence"])
         )
     # Only intercept commands whose every condition can be parsed locally.
-    if not re.search(r"事件|\bevents\b", q, re.I):
+    if re.fullmatch(r"(?:筛选|查看|打开)第\s*\d+\s*个(?:长尾)?组合|open combination \d+", q, re.I):
+        rank = int(re.search(r"\d+", q)[0])
+        d = run(ds, "tail_open", rank=rank)
+        z = d["summary"]
+        return t(
+            f"第 {rank} 个组合命中 {z['sample_size']:,} 个实例帧，其中 {z['event_frames']:,} 次全漏，归为 {z['events']:,} 个事件。可继续说「打开第 1 个事件的最差帧」。",
+            f"Combination {rank} · {z['event_frames']:,} / {z['sample_size']:,} observations fully missed across {z['events']:,} events. Try ‘Open event 1’.",
+        )
+    if not re.search(r"事件|长尾|\bevents\b|long.tail", q, re.I):
         return None
     values = {}
     text = re.sub(r"[\s，,。]", "", q.lower())
@@ -264,8 +277,35 @@ def local(ds, q, page, en):
             hits.append(name)
     if hits:
         values["category"] = ",".join(hits)
+    tags = []
+    for alias, name in (
+        ("夜间|夜晚|night", "night"),
+        ("雨天|雨夜|雨中|rain", "rain"),
+        ("路口|intersection", "intersection"),
+        ("左侧", "left"),
+        ("右侧", "right"),
+        ("自车转向|转弯", "turning"),
+        ("密集交通|车流密集", "busy"),
+        ("附近有车|靠近车辆", "near_vehicle"),
+        ("横向移动", "lateral"),
+    ):
+        if take(alias):
+            tags.append(name)
+    if "雨夜" in q and "night" not in tags:
+        tags.append("night")
+    if tags:
+        values["tags"] = tags
     if take("前方"):
         values["front"] = True
+    m = take(r"(\d+)[-到至–](\d+)(?:米|m)")
+    if m:
+        values.update(min_distance=int(m[1]), max_distance=int(m[2]))
+    m = take(r"(?:每帧)?(?:最多|至多|不超过)(\d+)(?:个)?(?:真值)?点")
+    if m:
+        values["max_points"] = int(m[1])
+    m = take(r"(?:每帧)?(?:最少|至少)(\d+)(?:个)?(?:真值)?点")
+    if m:
+        values["min_points"] = int(m[1])
     m = take(r"(\d+)(?:米|m)以?内")
     if m:
         values["max_distance"] = int(m[1])
@@ -283,6 +323,44 @@ def local(ds, q, page, en):
         "",
         text,
     )
+    if text in ("发现长尾组合", "长尾组合", "长尾", "发现长尾", "discoverlongtail", "longtail"):
+        from . import conditions
+
+        result = run(ds, "discover", page=page, **values)
+        info = result["summary"]
+        labels = conditions.EN if en else conditions.LABELS
+        lines = [
+            t(
+                f"共 {info['cohort_observations']:,} 个实例帧，筛出 **{info['candidates']} 个长尾组合**，其中 {info['replicated']} 个通过留出场景检验。",
+                f"{info['cohort_observations']:,} observations, **{info['candidates']} candidates**, {info['replicated']} replicated in held-out scenes.",
+            )
+        ]
+        for i, v in enumerate(result["results"][:3], 1):
+            name = " × ".join(labels[k] for k in v["conditions"].split(","))
+            lines.append(
+                f"{i}. {v['category']} · {name}　"
+                + t(
+                    f"全漏 {v['all_missed']} / {v['observations']} 次，较同类其余观测 {v['gap_pp']:+.1f} 个百分点。",
+                    f"{v['all_missed']} / {v['observations']} fully missed, {v['gap_pp']:+.1f} pp vs rest of class.",
+                )
+            )
+        if ds == "semantickitti":
+            lines.append(
+                t(
+                    "只有一条序列，按 100 帧分块，仅供排查。",
+                    "One sequence only. 100-scan blocks are exploratory.",
+                )
+            )
+        if ds == "waymo":
+            lines.append(t("实例由聚类与位姿关联估计。", "Estimated identities."))
+        if result["results"]:
+            lines.append(
+                t(
+                    "按发现集排序，可继续说「打开第 1 个长尾组合」。",
+                    "Ranked on discovery data. Try ‘Open combination 1’.",
+                )
+            )
+        return "\n\n".join(lines)
     if text not in ("事件", "events"):
         return None
     out = run(ds, "events", page=page, **values)
@@ -318,6 +396,13 @@ def local(ds, q, page, en):
                 f"最差帧 {v['focus']}，漏分 {v['errors']:,} 点",
                 f"worst scan {v['focus']}, {v['errors']:,} misses",
             )
+        )
+    unknown = set(values.get("tags", [])).intersection({"rain", "night", "intersection"}) - set(
+        out["provenance"].get("environment_sources", {})
+    )
+    if unknown:
+        lines.append(
+            t("没有匹配的环境标签，实际情况未知。", "Environment not tagged. Conditions unknown.")
         )
     if z["events"]:
         lines.append(

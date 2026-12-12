@@ -25,13 +25,23 @@ def prompt_starters(*, compact=False):
         "3D 单目标跟踪": ("跳到跟踪误差最大的一帧", "查看前后两帧"),
         "场景问答": ("把最近的车和行人高亮", "前方有几辆车？"),
     }.get(task, ("当前可以查看哪些感知任务？", "打开语义分割页面"))
+    if task == "分割评测":
+        session = st.session_state.get("audit_sessions", {}).get(st.session_state.get("dataset_choice"), {})
+        if session.get("tab") == "events":
+            if session.get("show_tail"):
+                prompts = (("Open combination 1", "Discover pedestrian long tail", "Export PDF")
+                           if language() == "en" else ("打开第 1 个长尾组合", "发现行人长尾组合", "导出图文分析报告"))
+            else:
+                prompts = (("Find pedestrian sustained miss events", "Open event 1", "Discover pedestrian long tail")
+                           if language() == "en" else ("归并全验证集行人连续全漏事件", "查看当前事件证据", "发现行人长尾组合"))
     if task == "Waymo" and st.session_state.get("waymo_workspace") == "evaluation":
         prompts = ("比较两个模型在当前范围的 mIoU", "哪些类别的 IoU 提升最多？")
     buttons = "".join(f'<button type="button" data-drive-prompt="{escape(q, quote=True)}">{escape(q)}</button>' for q in prompts)
     if compact:
         st.html(f'<div class="studio-suggestions" hidden>{buttons}</div>')
     else:
-        st.html(f'<details class="studio-prompts" open><summary>插入示例指令</summary>{buttons}</details>')
+        title="Example prompts" if language()=="en" else "插入示例指令"
+        st.html(f'<details class="studio-prompts" open><summary>{title}</summary>{buttons}</details>')
 
 
 def dataset_messages(messages, dataset):
