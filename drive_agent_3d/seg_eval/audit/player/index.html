@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="viewer.css?v=2"></head>
+<body><div id="all">
+  <div class="bar" id="tools">
+    <div class="switch" role="group" aria-label="Scope">
+      <button id="case">案例聚焦</button><button id="whole">整帧对比</button>
+    </div>
+    <div id="legend"></div>
+    <select id="mode" aria-label="Layers"><option>错误点</option><option>原始标注</option><option>模型预测</option><option>同步对照</option></select>
+    <button id="focus">聚焦</button><button id="bev">俯视</button><button id="roi">框选</button>
+    <input id="size" type="range" min="1" max="5" value="2" step=".5" aria-label="Point size">
+    <button id="full" title="全屏">⛶</button>
+  </div>
+  <div class="bar" id="browse" hidden>
+    <select id="scene" aria-label="Scene"></select>
+    <label><span id="native-label"></span> <input type="number" id="native" step="1" aria-label="Native frame"></label>
+    <span id="metrics"></span>
+  </div>
+  <div id="evidence" class="bar">
+    <button id="primary"></button><button id="clear-filter" hidden></button>
+    <div class="actions">
+      <button id="pairs" aria-expanded="false"></button><button id="classes" aria-expanded="false"></button>
+    </div>
+  </div>
+  <div id="detail" hidden></div>
+  <div id="canvas">
+    <canvas id="cloud" tabindex="0"></canvas>
+    <div id="labels"></div><div id="box" hidden></div><div id="markers"></div>
+    <span id="pan"></span><div id="tip" hidden></div>
+  </div>
+  <div class="bar" id="bar">
+    <button id="prev">‹</button><button id="play">▶</button><button id="next">›</button>
+    <input aria-label="Frame" type="range" id="slider" min="0" max="1" value="0">
+    <span id="info"></span><select id="speed" aria-label="Speed"><option value=".5">0.5×</option><option selected value="1">1×</option><option value="2">2×</option></select>
+  </div>
+  <div id="foot"><span id="count"></span><span id="help"></span></div>
+</div><script src="comparison.js?v=2"></script><script src="viewer.js?v=2"></script></body></html>

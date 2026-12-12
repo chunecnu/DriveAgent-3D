@@ -1,0 +1,16 @@
+[Unit]
+Description=DriveAgent-3D public HTTPS website
+Requires=driveagent-public-web.service
+After=driveagent-public-web.service driveagent-members.service
+Conflicts=driveagent-members.service
+
+[Service]
+WorkingDirectory=%h/DriveAgent-3D
+ExecStart=%h/DriveAgent-3D/.runtime/ngrok/ngrok http http://127.0.0.1:18502 --config=%h/DriveAgent-3D/.runtime/ngrok/agent.yml --inspect=false
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

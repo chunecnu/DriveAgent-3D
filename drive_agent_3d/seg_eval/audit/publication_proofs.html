@@ -1,0 +1,62 @@
+{# Inline evidence. All coordinates, scans and labels belong to this section's plot. #}
+{% macro address(v) -%}
+<span class="scan-id" title="{{ v.scene }}">{{ v.scene|replace('segment-','')|replace('_with_camera_labels','') }}</span> · {{ t('第 ','Scan ') }}{{ scan(v.n) }}{{ t(' 帧','') }}
+{%- endmacro %}
+
+{% macro visual(z) %}
+{% if z.views is defined %}
+<div class="sample-title"><b>{{ z.caption }}</b>　{{ color('#ff6543') }}{{ t('漏分','Miss') }}　{{ color('#55ddbe') }}{{ t('命中','Hit') }}</div>
+<div class="twins">
+{% for v in z.views %}<figure>
+<img src="{{ v.image }}" alt="{{ v.name }} · {{ v.uid }} · {{ v.hits }}/{{ v.points }}">
+<figcaption><b>{{ '%.2f'|format(v.distance) }} m　{{ t('命中','Hits') }} {{ fmt(v.hits) }}/{{ fmt(v.points) }}</b>
+<div>{{ address(v) }}</div><span class="identity">ID {{ v.uid }}</span></figcaption></figure>{% endfor %}
+</div>
+{% else %}
+<div class="sample-title"><b>{{ z.caption }}</b>　{{ t('俯视','Plan') if z.plan else t('立面','Elevation') }} · {{ t('半径','Radius') }} 2 m</div>
+<div class="twins">
+{% for im in z.images %}<figure><img src="{{ im }}" alt="{{ z.src }} → {{ z.dst }} · {{ t('标注','GT') if loop.first else t('预测','Prediction') }} · {{ z.scene }} / {{ z.n }}">
+<figcaption>{{ t('原始标注','Ground truth') if loop.first else t('模型预测','Prediction') }}</figcaption></figure>{% endfor %}
+</div>
+<div class="sample-labels">{{ color('#59dfc2') }}{{ z.src }}　→　{{ color('#ffbb64') }}{{ z.dst }}{% if z.other %}　　 {{ color('#baa1ff') }}{{ z.other }}{% endif %}</div>
+<div class="locator">{{ address(z) }}<div>{{ z.where }}</div></div>
+{% endif %}
+{% endmacro %}
+
+{% macro interpretation(z, short=false) %}
+<div class="argument">
+<p><b>{{ t('错在哪里','Observation') }}</b>　{{ z.lead }}{% if not short and z.observation is defined %} {{ z.observation }}{% endif %}</p>
+<p><b>{{ t('可能原因','Hypothesis') }}</b>　{{ z.why }}</p>
+{% if not short %}<p><b>{{ t('如何验证','Verification') }}</b>　{{ z.check }}</p>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro evidence(key,short=false) %}
+{% set z=proofs[key] %}
+<div class="on-page" data-proof="{{ key }}">
+{{ visual(z) }}
+{{ interpretation(z,short) }}
+{% if key=='matrix' or (key=='range' and ordered|length>19) %}{{ support(key) }}{% endif %}
+</div>
+{% endmacro %}
+
+{% macro spread(key) %}
+{% if proofs.get(key) %}<div class="with-proof"><div class="base-figure">{{ caller() }}</div>{{ evidence(key) }}</div>
+{% else %}{{ caller() }}{% endif %}
+{% endmacro %}
+
+{% macro support(key) %}
+{% if proofs.get(key) and proofs[key].reach %}<p class="replication">{{ proofs[key].reach }}</p>{% endif %}
+{% endmacro %}
+
+{% macro class_rows() %}
+<div class="scroll"><table class="scoreboard">
+<thead><tr>{% for h in t(['类别','真值点','IoU','精确率','召回率','漏分','误报'],['Class','GT','IoU','Precision','Recall','FN','FP']) %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+<tbody>{% for v in ordered %}
+<tr{% if charts.gap and charts.gap.category==v.category %} class="highlighted"{% endif %}>
+<td>{{ lab(v.category) }}</td><td>{{ fmt(v.gt) }}</td>
+<td>{% if v.iou is not none %}<span class="iou-mini">{{ bar(v.iou,100,'sea') }}</span>{% endif %}{{ pct(v.iou) }}</td>
+<td>{{ pct(v.precision) }}</td><td>{{ pct(v.recall) }}</td><td>{{ fmt(v.fn) }}</td><td>{{ fmt(v.fp) }}</td></tr>
+{% endfor %}</tbody></table></div>
+<p class="caption">{{ t('按 IoU 升序，横条满格为 100%。精确率与召回率差距只比较真值和预测均不少于 100 点的类。','Sorted by IoU on a 0–100% scale. Precision–recall gaps require 100 labels and 100 predictions.') }}</p>
+{% endmacro %}

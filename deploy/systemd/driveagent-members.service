@@ -1,0 +1,14 @@
+[Unit]
+Description=DriveAgent-3D members-only HTTPS endpoint
+Requires=driveagent-studio.service
+After=driveagent-studio.service
+
+[Service]
+WorkingDirectory=%h/DriveAgent-3D
+ExecStart=%h/DriveAgent-3D/.runtime/ngrok/ngrok http http://127.0.0.1:8501 --config=%h/DriveAgent-3D/.runtime/ngrok/agent.yml --traffic-policy-file=%h/DriveAgent-3D/.runtime/ngrok/members.json --inspect=false
+Restart=on-failure
+RestartSec=15
+UMask=0077
+
+[Install]
+WantedBy=default.target

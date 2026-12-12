@@ -1,0 +1,26 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="player.css"><link rel="stylesheet" href="fusion.css"><link rel="stylesheet" href="studio.css?v=stream-3"></head><body>
+<section id="camera-band" hidden aria-label="环视相机" data-en-aria-label="Surround cameras">
+  <div class="sensor-heading"><strong data-en="Surround cameras">环视相机</strong><button type="button" id="camera-boxes" aria-pressed="true" data-en="Projected boxes">投影框</button><button type="button" id="camera-collapse" aria-expanded="true">收起</button></div>
+  <div id="camera-grid"></div>
+</section>
+<div id="fusion-heading" hidden><strong data-en="3D scene">三维场景</strong><span id="fusion-source"></span><button type="button" id="map-toggle" aria-pressed="true" data-en="BEV inset">鸟瞰窗</button></div>
+<div id="viewer"><canvas id="cloud"></canvas><canvas id="overlay" tabindex="0" aria-label="点云回放，拖动旋转，按 Shift 拖动平移，滚轮缩放" data-en-aria-label="Point cloud replay. Drag to rotate, Shift-drag to pan, scroll to zoom."></canvas>
+<div id="fusion-map" hidden><span data-en="Local BEV">局部鸟瞰</span><canvas id="map-canvas" width="220" height="152" aria-label="鸟瞰窗口，点击检测框选中目标" data-en-aria-label="Bird’s-eye view. Select a box to inspect the object."></canvas></div>
+<button type="button" id="fusion-selection" title="清除选框" data-en-title="Clear selected box" hidden></button>
+<select id="viewpoint" aria-label="三维视角" data-en-aria-label="3D viewpoint" title="切换自车视角" data-en-title="Change vehicle viewpoint"><option value="orbit">BEV 俯视</option><option value="oblique" data-en="Oblique 3D">斜俯视 · 3D</option><option value="driver" data-en="First person · Driver">第一人称 · 驾驶位</option><option value="follow" data-en="Third person · Follow">第三人称 · 跟车</option></select><div class="camera-pad">
+<button id="closer" aria-label="放大" data-en-aria-label="Zoom in">+</button>
+<button id="farther" aria-label="缩小" data-en-aria-label="Zoom out">−</button>
+<button id="home" title="恢复正上方视角和初始缩放" data-en-title="Reset to the overhead view and default zoom" data-en="Reset BEV">复位 BEV</button></div>
+<div class="tools"><button id="grid" aria-label="网格" data-en-aria-label="Grid" aria-pressed="true" title="网格" data-en-title="Grid"></button>
+<button id="expand" aria-label="全屏" data-en-aria-label="Full screen" title="全屏" data-en-title="Full screen" aria-pressed="false"></button>
+<button id="ids" aria-pressed="true" data-en="IDs">编号</button><button id="layers" aria-expanded="false" data-en="Legend">图例</button></div><output id="scene-count"></output><div id="legend" hidden></div><div id="error" hidden></div></div>
+<dialog id="camera-dialog"><div class="sensor-heading"><strong id="camera-title"></strong><button type="button" id="camera-close" data-en="Close">关闭</button></div><div id="large-camera"></div></dialog>
+<footer><button id="prev" title="上一帧" data-en-title="Previous frame" aria-label="上一帧" data-en-aria-label="Previous frame">‹</button><button id="play" aria-label="播放" title="播放"><span aria-hidden="true">▷</span></button><button id="next" title="下一帧" data-en-title="Next frame" aria-label="下一帧" data-en-aria-label="Next frame">›</button><select id="segment" aria-label="跳转场景" data-en-aria-label="Jump to scene" hidden></select><input list="boundaries" id="timeline" type="range" aria-label="回放时间轴" data-en-aria-label="Replay timeline" min="0" step="0.001" value="0"><datalist id="boundaries"></datalist><output id="frame"></output><select id="speed" aria-label="播放速度" data-en-aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select><button type="button" id="strip" aria-controls="frame-cards" aria-expanded="true" title="帧预览" data-en-title="Frame strip" aria-label="帧预览" data-en-aria-label="Frame strip"></button></footer>
+<div id="review-scroll"><section id="instance-review" aria-label="实例逐帧分析" data-en-aria-label="Frame-by-frame instance analysis" hidden>
+<output id="instance-readout"></output>
+<div id="recall-series"><b data-en="Instance recall">实例召回率</b><span id="series-a"></span><span id="series-b"></span></div>
+<div id="recall-chart"><canvas id="recall-lines" aria-label="两模型的逐帧召回率，点击跳转，也可使用逐帧按钮" data-en-aria-label="Recall by frame for both models. Click to seek or use the frame buttons."></canvas><div id="recall-cursor"></div></div>
+</section>
+<section id="inspection" aria-label="逐帧结果" data-en-aria-label="Frame results" hidden><div class="inspection-head"><button id="rail-title" aria-expanded="true" aria-controls="frame-cards">逐帧浏览</button><div id="layer-controls" role="group" aria-label="高亮图层" data-en-aria-label="Highlight layers"></div></div><div id="frame-profile" hidden><div class="profile-head"><span id="profile-metric"></span><output id="profile-value"></output></div><div id="profile-bars"></div><div id="profile-axis"></div></div><div id="frame-cards" role="group" aria-label="选择关键帧" data-en-aria-label="Select a keyframe"></div></section>
+<small id="returns-note"></small><small id="hint">拖动旋转 · Shift 或右键拖动平移 · 滚轮缩放</small></div><script src="appearance.js"></script><script src="vehicle_camera.js"></script><script src="fusion.js"></script><script src="studio.js?v=stream-2"></script><script src="scene_stream.js?v=3"></script><script src="player.js?v=stream-1"></script></body></html>

@@ -1,0 +1,801 @@
+"""Regression fixtures use tiny synthetic point arrays, never the workstation data."""
+
+import asyncio
+from contextlib import ExitStack
+import csv
+import io
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+import numpy as np
+
+from drive_agent_3d.seg_eval.sources import Scan, TAXONOMY
+from drive_agent_3d.seg_eval.audit import (
+    agent,
+    build,
+    catalog as cat,
+    events,
+    export,
+    report as rp,
+    review as rv,
+)
+from drive_agent_3d.seg_eval.audit.findings import class_evidence
+
+DS = "semantickitti"
+
+
+class AuditTests(unittest.TestCase):
+    def setUp(self):
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.root = Path(self.stack.enter_context(TemporaryDirectory()))
+
+        def replace(obj, name, value):
+            return self.stack.enter_context(patch.object(obj, name, value))
+
+        for module in (rp, cat, build):
+            replace(module, "CACHE", self.root)
+        replace(cat, "INBOX", self.root)
+        replace(rv, "SAVED", self.root / "private")
+        replace(agent.st, "session_state", {})
+        self.scans = [
+            Scan("08", n, n * 0.1, str(n), self.root / "08" / "lidar" / str(n), self.root / "label")
+            for n in range(7)
+        ]
+        replace(build, "inventory", lambda _: {"08": self.scans})
+        replace(build.sk, "trajectory", lambda *args: ([np.eye(4)] * 7, None))
+        replace(cat, "locate", lambda ds, scene, n, *args: self.scans[n])
+
+        def truth(ds, frame):
+            return (
+                np.array([[2, 0, 0], [2, 0.04, 0], [2, 0.11, 0], [11, 0, 0], [-41, 0, 0]], dtype="f4"),
+                np.array([5, 5, 8, 8, -1], "i1"),
+                np.array([17, 17, 0, 0, 0], "i4"),
+            )
+
+        self.raw = truth
+
+        def prediction(ds, f, model, *args):
+            if model == "new":
+                return np.array([5, 0, 8, 0, 5], "i1")
+            if model == "missing" and f.n == 3:
+                raise FileNotFoundError()
+            return np.array([0, 0, 5, 8, 0], "i1")
+
+        for module in (build, cat):
+            replace(module, "read_truth", truth)
+            replace(module, "prediction", prediction)
+        build.build(DS, models=["old", "new", "missing"], target=self.root / (DS + ".sqlite"))
+        self.spec = rp.prepare(DS, "old", dict(errors=1))
+
+    def test_ordered_clip_scope(self):
+        import sqlite3
+
+        from drive_agent_3d.seg_eval.audit.frame_curve import selected_clips, counts
+
+        native = [("b", 28), ("b", 29), ("a", 0), ("a", 1)]
+        clips = selected_clips(native)
+        self.assertEqual(clips, [["b", 28, 29], ["a", 0, 1]])
+        where, args = rp.scope(dict(clips=clips))
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE frames(scene TEXT, n INTEGER)")
+        db.executemany("INSERT INTO frames VALUES (?,?)", native + [("a", 28), ("b", 0), ("c", 1)])
+        rows = db.execute("SELECT f.scene, f.n FROM frames f WHERE 1" + where, args)
+        self.assertCountEqual(rows, native)
+
+        spec = rp.prepare(DS, "old", clips=[["08", 2, 4]])
+        with rp.report(spec) as r:
+            self.assertEqual(r.info["expected"], 3)
+            self.assertEqual(r.summary["points"], 12)
+            self.assertEqual([row[0] for row in counts(spec, "08", 5, len(r.names))], [2, 3, 4])
+        for invalid in ([["08", 0, 2], ["08", 2, 5]], [["08", 3, 7]], [["08", 5, 3]]):
+            with self.assertRaises(ValueError):
+                rp.prepare(DS, "old", clips=invalid)
+
+    def test_valid_count_and_no_union(self):
+        with rp.report(self.spec) as r:
+            self.assertEqual(r.summary["points"], 28)
+            self.assertEqual(r.summary["classes"], 3)
+            self.assertIsNone(r.summary["rows"][1]["iou"])
+            self.assertAlmostEqual(r.summary["miou"], 100 / 6)
+            np.testing.assert_array_equal(r.matrix, r.cube[7:11].sum(0))
+            np.testing.assert_array_equal(r.matrix, r.cube[11:15].sum(0))
+            self.assertEqual(r.cube[0].sum(), 21)
+            self.assertEqual(r.cube[1].sum(), 7)
+            v = class_evidence(r, [5])[0]
+            self.assertEqual((v["missed_as"], v["fp_from"]), ("car", "road"))
+            self.assertIsNone(v["worst_recall"])
+            self.assertEqual(sum(t["points"] for t in export.rows(r, "range_pairs", {}, [], [])), 21)
+            self.assertEqual(
+                list(r.assess([dict(category="person", metric="recall", threshold=1)]))[0]["status"],
+                "fail",
+            )
+            with self.assertRaises(ValueError):
+                list(r.assess([dict(metric="fn", threshold=0)]))
+
+    def test_native_frame_series_and_window(self):
+        from drive_agent_3d.seg_eval.audit import frame_curve as curve
+
+        self.assertEqual(curve.interval([100, 500], 0, 4070), (100, 500))
+        self.assertEqual(curve.interval([0, 0], 0, 4070), (0, 0))
+        for window in ([500, 100], [-1, 30], [0, 4071], [False, 8], [0.1, 1], None):
+            self.assertEqual(curve.interval(window, 0, 4070), (0, 4070))
+        scans = ([n, 20, 16, 10] for n in range(4071))
+        selected = list(curve.rows(scans, 100, 500, "person"))
+        self.assertEqual([v["n"] for v in selected], list(range(100, 501)))
+        self.assertEqual(selected[0]["recall"], 50)
+        self.assertEqual(selected[-1]["precision"], 62.5)
+
+        spec = rp.prepare(DS, "missing", scene="08", start=2, end=4)
+        with rp.report(spec) as r:
+            data = list(curve.counts(spec, "08", 5, len(r.names)))
+            self.assertEqual(data, [[2, 2, 1, 0], [3, None, None, None], [4, 2, 1, 0]])
+            records = list(curve.rows(data, 2, 4, "person"))
+            self.assertEqual(records[0]["recall"], 0)
+            self.assertEqual(records[0]["fn"], 2)
+            self.assertIsNone(records[1]["recall"])
+            self.assertIsNone(records[1]["fn"])
+            empty = curve.counts(spec, "08", 1, len(r.names))
+            self.assertIsNone(next(curve.rows(empty, 2, 4, r.names[1]))["recall"])
+            with self.assertRaises(ValueError):
+                list(curve.counts(spec, "03", 5, len(r.names)))
+
+    def test_heatmap_full_taxonomy_and_selection(self):
+        from drive_agent_3d.seg_eval.audit import charts
+
+        for dataset in ("nuscenes", "semantickitti", "waymo"):
+            names = list(TAXONOMY[dataset])
+            matrix = np.zeros((len(names), len(names)))
+            np.fill_diagonal(matrix, np.nan)
+            matrix[0, -1] = 1234567
+            with patch.object(charts.st, "plotly_chart") as chart, patch.object(charts.st, "html"):
+                chart.return_value.selection.points = [{"customdata": [0, len(names) - 1]}]
+                result = charts.heat(matrix, names, names, "GT", dataset, confusion=True)
+                self.assertEqual(result, [0, len(names) - 1])
+                fig = chart.call_args.args[0]
+                for axis in (fig.layout.xaxis, fig.layout.yaxis):
+                    self.assertEqual(list(axis.ticktext), names)
+                    self.assertTrue(axis.automargin)
+                self.assertGreater(fig.layout.yaxis.range[0], fig.layout.yaxis.range[1])
+                np.testing.assert_equal(fig.data[0].z, matrix)
+                self.assertEqual(fig.data[0].zmax, 1234567)
+        for dark in (True, False):
+            scale, legend = charts.confusion_scale(1234567, dark)
+            self.assertEqual([n for n, _ in legend], [0, 1, 10, 100, 1000, 10000, 100000, 1000000])
+            self.assertEqual((scale[0][0], scale[-1][0]), (0, 1))
+
+    def test_temporal_missing_and_scope(self):
+        with rp.report(rp.prepare(DS, "missing")) as r:
+            cases = list(r.cases(dict(codes=[11])))
+            self.assertEqual([(x["first"], x["last"]) for x in cases], [(0, 2), (4, 6)])
+            self.assertEqual(r.identities(), 1)
+            self.assertEqual(r.count(dict(codes=[11], unique=True)), 1)
+            self.assertEqual(r.info["coverage"]["missing"], 1)
+            self.assertEqual(
+                list(r.assess([dict(metric="miou", threshold=0)]))[0]["status"], "insufficient"
+            )
+        with rp.report(rp.prepare(DS, "old", dict(min_points=3))) as r:
+            self.assertFalse(r.count(dict(kind="object")))
+            self.assertEqual(r.summary["points"], 28)
+        with rp.report(rp.prepare(DS, "old", scene="08", start=2, end=4)) as r:
+            self.assertEqual(r.summary["points"], 12)
+            self.assertEqual(r.count(dict(codes=[11])), 1)
+        with self.assertRaises(ValueError):
+            rp.prepare(DS, "old", scene="08", start=2, end=8)
+
+    def test_whole_review_keeps_point_order_and_only_scores_labeled_returns(self):
+        from base64 import b64decode
+        from drive_agent_3d.seg_eval.audit import player
+
+        with rp.report(self.spec) as r, cat.opened(DS, "old") as (db, meta):
+            data = cat.aligned(db, meta, "old", "08", 0)
+            frame = player.packet(data)
+            packed = np.frombuffer(b64decode(frame["labels"]), dtype="u1").reshape(-1, 3)
+            np.testing.assert_array_equal(packed[:, 0], [5, 5, 8, 8, 255])
+            np.testing.assert_array_equal(packed[:, 1], [0, 0, 5, 8, 0])
+            np.testing.assert_array_equal(packed[:, 2], [1, 1, 1, 3, 0])
+            self.assertEqual(frame["hits"], 3)
+            self.assertEqual(len(b64decode(frame["q"])), 5 * 6)
+            stats = rv.point_summary(*data[2:4], r.names)
+            self.assertEqual((stats["correct"], stats["errors"], stats["ignored"]), (1, 3, 1))
+            self.assertEqual(stats["accuracy"], 25.0)
+            self.assertAlmostEqual(stats["miou"], r.summary["miou"])
+            self.assertEqual(stats["transitions"], [
+                dict(truth="person", prediction="car", points=2),
+                dict(truth="road", prediction="person", points=1),
+            ])
+            case = next(r.cases(dict(codes=[11])))
+            _, area, bad = rv.view_data(db, meta, "old", case, 0)
+            part = rv.point_summary(*data[2:4], r.names, bad)
+            self.assertEqual(part["errors"], 2)
+            self.assertEqual(part["transitions"], stats["transitions"][:1])
+            self.assertEqual(player.packet(data, area, bad, case)["hits"], 2)
+
+    def test_whole_navigation_respects_scope_and_skips_unavailable_scans(self):
+        spec = rp.prepare(DS, "old", scene="08", start=1, end=5)
+        with rp.report(spec) as r, cat.opened(DS, "old") as (db, _):
+            self.assertEqual(rv.frame_addresses(r, db, "old"), [("08", n) for n in range(1, 6)])
+            self.assertEqual(rv.frame_addresses(r, db, "missing"), [("08", n) for n in (1, 2, 4, 5)])
+        spec = rp.prepare(DS, "missing", clips=[["08", 2, 4]])
+        with rp.report(spec) as r, cat.opened(DS, "missing") as (db, _):
+            self.assertEqual(rv.frame_addresses(r, db, "missing"), [("08", 2), ("08", 4)])
+        for names in TAXONOMY.values():
+            gt = np.array([0, len(names) - 1, -1], dtype="i1")
+            pred = np.array([0, len(names) - 1, 0], dtype="i1")
+            perfect = rv.point_summary(gt, pred, names)
+            self.assertEqual((perfect["miou"], perfect["errors"], perfect["ignored"]), (100, 0, 1))
+            self.assertEqual(perfect["transitions"], [])
+            self.assertIsNone(rv.point_summary(gt[2:], pred[2:], names)["accuracy"])
+
+    def test_agent_distinguishes_frame_and_case(self):
+        page = {"数据源": "SemanticKITTI", "页面": "分割评测", "评测模型": "old"}
+        with rp.report(self.spec) as r:
+            agent.choose(DS, r)
+            c = next(r.cases(dict(codes=[11])))
+            agent.select(agent.state(DS), 0, c)
+        self.assertEqual(agent.run(DS, "inspect")["errors"], 2)
+        self.assertIn("正确 1", agent.local("打开第0帧整帧对比", page))
+        text = agent.local("这一帧的错误点原来是什么，预测成了什么？", page)
+        self.assertIn("person → car", text)
+        self.assertIn("road → person", text)
+        self.assertEqual(agent.run(DS, "inspect")["errors"], 3)
+        with self.assertRaises(ValueError):
+            agent.run(DS, "compare_frame", start=7)
+        self.assertEqual(agent.state(DS)["frame_review"]["n"], 0)
+        with self.assertRaises(ValueError):
+            agent.run(DS, "save")
+        agent.select(agent.state(DS), 0, c)
+        self.assertNotIn("frame_review", agent.state(DS))
+        self.assertEqual(agent.run(DS, "inspect")["errors"], 2)
+
+    def test_empty_counts_are_not_an_acceptance_pass(self):
+        with rp.report(self.spec) as r:
+            checks = [
+                dict(metric="fn", category="car", threshold=0),
+                dict(metric="fp", category="car", threshold=0),
+                dict(metric="fp", category="road", band="10-20", threshold=0),
+                dict(metric="fn", category="road", band="10-20", threshold=0),
+                dict(metric="fp", category="person", band="70+", threshold=0),
+            ]
+            got = [(v["status"], v["value"]) for v in r.assess(checks)]
+        self.assertEqual(got, [("insufficient", None), ("fail", 14), ("insufficient", None),
+                               ("pass", 0), ("insufficient", None)])
+
+    def test_ties_do_not_pick_the_smallest_label(self):
+        from drive_agent_3d.seg_eval.metrics import dominant
+        from drive_agent_3d.seg_eval.temporal import stability
+
+        self.assertIsNone(dominant(np.array([1, 0, 1])))
+        self.assertIsNone(dominant(np.array([0, 0])))
+        self.assertEqual(dominant(np.array([0, 2])), 1)
+        run = [
+            dict(n=i, time=i / 10, major_b=c, recall_b=r, distance=4)
+            for i, (c, r) in enumerate([(1, 100), (None, 50), (0, 0), (1, 100)])
+        ]
+        stats = stability(run, "b", 0.18)
+        self.assertEqual((stats["flips"], stats["transitions"]), (1, 1))
+        self.assertEqual(stats["recovery_s"], [0.1])
+        with rp.report(rp.prepare(DS, "new")) as r:
+            self.assertFalse(r.count(dict(kind="object", codes=[3])))
+            track = next(export.rows(r, "tracks", {}, [], []))
+            self.assertEqual(track["transitions"], 0)
+            self.assertIsNone(track["flip_percent"])
+            self.assertIsNone(next(export.rows(r, "objects", {}, [], []))["major"])
+
+    def test_retest_agent_reads_saved_region_instead_of_reselecting_pair(self):
+        with rp.report(self.spec) as r:
+            agent.choose(DS, r)
+            case = next(r.cases(dict(kind="pair", cls=8)))
+            item = rv.save(self.spec, case)
+        s = agent.state(DS)
+        agent.select(s, 0, case)
+        s["changes"] = dict(key=item["key"], model="new")
+        result = agent.run(DS, "inspect")
+        self.assertEqual((result["region"], result["errors"], result["fixed"],
+                          result["new"], result["remaining"]), (2, 1, 1, 1, 0))
+        self.assertEqual(result["transitions"], [dict(truth="road", prediction="car", points=1)])
+        with cat.opened(DS, "new") as (db, meta):
+            data = cat.aligned(db, meta, "new", "08", case["focus"])
+            _, masks = rv.saved_frame(s["changes"], case, data)
+            self.assertEqual([int(x.sum()) for x in masks], [1, 1, 0])
+            with self.assertRaises(ValueError):
+                rv.saved_frame(s["changes"], {**case, "scene": "07"}, data)
+        s["current"] = 1 if case["focus"] != 1 else 2
+        with self.assertRaises(ValueError):
+            agent.run(DS, "inspect")
+
+    def test_invalid_scope_does_not_turn_into_the_whole_archive(self):
+        for scene, lo, hi in (("", None, None), ("08", True, 3), ("08", 1.5, 3)):
+            with self.assertRaises(ValueError):
+                rp.prepare(DS, "old", scene=scene, start=lo, end=hi)
+
+    def test_revision_covers_instance_ownership(self):
+        target = self.root / "other.sqlite"
+        with patch.object(build.Objects, "groups", return_value=()):
+            build.build(DS, models=["old", "new", "missing"], target=target)
+        from contextlib import closing
+
+        with closing(cat.db_open(target)) as db:
+            self.assertNotEqual(self.spec["revision"], cat.meta_of(db, DS)["revision"])
+
+    def test_chart_selection_can_be_inspected_and_compared(self):
+        from drive_agent_3d.seg_eval.audit.charts import point_case
+
+        with rp.report(self.spec) as r:
+            agent.choose(DS, r)
+            case = point_case("08", 0, 5, 2, 2, group="0-10")
+            agent.select(agent.state(DS), -1, case)
+        result = agent.run(DS, "inspect")
+        self.assertEqual(result["errors"], 2)
+        self.assertIsNone(result["case"]["priority"])
+        self.assertIsNone(result["case"]["case_id"])
+        self.assertEqual(result["case"]["codes"], "")
+        self.assertIsInstance(agent.run(DS, "similar")["results"], list)
+        # Previously saved chart selections have no rank, score or geometry.
+        for key in ("x", "y", "distance", "cells", "score"):
+            case.pop(key)
+        self.assertEqual(agent.run(DS, "inspect")["region"], 2)
+        self.assertIsInstance(agent.run(DS, "similar")["results"], list)
+
+    def test_saved_pair_and_fp_respect_point_group(self):
+        from drive_agent_3d.seg_eval.audit.charts import point_case
+
+        with cat.opened(DS, "old") as (db, meta):
+            for opts in (dict(dest=5), dict(fp=True)):
+                case = point_case("08", 0, 8, 0, 1, group="10-20", **opts)
+                _, _, errors = rv.view_data(db, meta, "old", case, 0)
+                self.assertFalse(errors.any())
+
+    def test_no_silent_scope_expansion_or_stale_frame(self):
+        agent.state(DS)["current"] = 6
+        with rp.report(self.spec) as r:
+            agent.choose(DS, r)
+        self.assertNotIn("current", agent.state(DS))
+        with self.assertRaises(ValueError):
+            agent.run(DS, "summary", model="old", start=0, end=1, whole=True)
+        with self.assertRaises(ValueError):
+            events.Rules(front_only=1)
+
+    def test_masks_and_retest(self):
+        with rp.report(self.spec) as r, cat.opened(DS, "old") as (db, meta):
+            case = next(r.cases(dict(codes=[11])))
+            data, area, mask = rv.view_data(db, meta, "old", case, 0)
+            self.assertEqual(mask.tolist(), [True, True, False, False, False])
+            self.assertEqual(rv.exact_roi(data[2], data[3], r.names, [1, 0, 1, 0, 1])["points"], 2)
+            for kind in ("edge", "fp", "pair"):
+                c = next(r.cases(dict(kind=kind, cls=5)))
+                self.assertEqual(rv.view_data(db, meta, "old", c, c["focus"])[2].sum(), c["errors"])
+            rec = rv.save(self.spec, case)
+            self.assertEqual(next(rv.saved(DS))["key"], rec["key"])
+            new = next(rv.retest(DS, "new", [rec["key"]]))
+            self.assertEqual((new["fixed"], new["new"], new["remaining"]), (7, 0, 7))
+            partial = next(rv.retest(DS, "missing", [rec["key"]]))
+            self.assertEqual(partial["status"], "incomplete")
+            with rv.archive(rec["key"]) as z, self.assertRaises(ValueError):
+                rv.changed(z, rec["records"][0], case, data[1][::-1], data[2], data[3])
+            pair = next(r.cases(dict(kind="pair", cls=8)))
+            pair_id = rv.save(self.spec, pair)["key"]
+            pair_result = next(rv.retest(DS, "new", [pair_id]))
+            self.assertEqual((pair_result["fixed"], pair_result["new"]), (1, 1))
+            with rv.archive(pair_id) as z:
+                record = json.loads(z.read("manifest.json"))["records"][0]
+                changed = rv.changed(z, record, pair, data[1], data[2], np.zeros(5))
+                self.assertEqual(tuple(int(m.sum()) for m in changed), (0, 1, 1))
+        with self.assertRaises(ValueError):
+            rv.archive("../abc")
+        with (
+            patch.object(cat, "prediction", return_value=np.zeros(5, "i1")),
+            self.assertRaises(ValueError),
+        ):
+            with cat.opened(DS, "old") as (db, meta):
+                cat.aligned(db, meta, "old", "08", 1)
+
+    def test_all_six_formats_and_shards(self):
+        from openpyxl import load_workbook
+        import pyarrow.parquet as pq
+
+        for fmt in export.FORMATS:
+            path = self.root / ("result." + export.suffix(fmt))
+            counts = export.export(self.spec, path, fmt, size=3, filters=dict(codes=[11]))
+            self.assertEqual(counts["classes"], 19)
+            self.assertEqual(counts["cases"], 1)
+            self.assertEqual(counts["frames"], 7)
+            if fmt in ("csv", "parquet"):
+                with ZipFile(path) as z:
+                    self.assertIsNone(z.testzip())
+                    parts = [k for k in z.namelist() if k.startswith("frames-")]
+                    self.assertEqual(len(parts), 3)
+                    self.assertEqual(json.loads(z.read("manifest.json"))["row_counts"], counts)
+                    if fmt == "csv":
+                        self.assertEqual(
+                            len(
+                                list(
+                                    csv.DictReader(io.StringIO(z.read(parts[-1]).decode("utf-8-sig")))
+                                )
+                            ),
+                            1,
+                        )
+                    else:
+                        self.assertEqual(
+                            pq.read_table(io.BytesIO(z.read(parts[-1])))["n"].to_pylist(), [6]
+                        )
+            elif fmt == "json":
+                self.assertEqual(len(json.loads(path.read_text())["tables"]["frame_classes"]), 7 * 19)
+            elif fmt == "xlsx":
+                wb = load_workbook(path, read_only=True)
+                self.assertIn("frames_3", wb.sheetnames)
+                wb.close()
+            elif fmt == "html":
+                self.assertIn("mIoU", path.read_text())
+            elif fmt == "pdf":
+                self.assertTrue(path.read_bytes().startswith(b"%PDF"))
+        self.assertEqual(export.clean("=abc"), "'=abc")
+
+    def test_diagnostic_publication(self):
+        from drive_agent_3d.seg_eval.audit import diagnosis, plates
+
+        with rp.report(self.spec) as r:
+            f = diagnosis.point_facts(r, {"classes": [5]})
+            self.assertEqual(f["errors"], 21)
+            self.assertEqual(f["pairs"][0]["n"], 14)
+            self.assertEqual(f["pairs"][0]["dest"], "car")
+            a = diagnosis.select_examples(r, f, {"classes": [5], "codes": [11]})
+            self.assertEqual(len(a), 1)
+            plate = plates.plate(r, a[0], hero=True)
+            self.assertEqual(plate["error"], 2)
+            self.assertEqual(sum(x - y for n, x, y in plate["trace"]), 14)
+            self.assertEqual(plate["details"], [("car", 2)])
+            self.assertEqual(set(plate["images"]), {"plan", "detail", "hero"})
+            fp = next(r.cases({"cls": 5, "kind": "fp"}))
+            self.assertEqual(plates.plate(r, fp)["details"], [("road", 1)])
+            self.assertEqual(diagnosis.select_examples(r, f, {"id": -1}, focus=a[0]["id"]), [])
+        out = self.root / "review.html"
+        export.export(self.spec, out, "html", filters={"codes": [11], "classes": [5]})
+        contents = out.read_text()
+        self.assertIn("行人连续 7 帧全漏", contents)
+        from html.parser import HTMLParser
+
+        class Links(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.targets = set()
+                self.anchors = set()
+
+            def handle_starttag(self, tag, attrs):
+                values = dict(attrs)
+                if tag == "a":
+                    self.targets.add(values["href"].removeprefix("#"))
+                if "id" in values:
+                    self.anchors.add(values["id"])
+
+        links = Links()
+        links.feed(contents)
+        self.assertIn("返回目录", contents)
+        self.assertIn("case0", links.targets)
+        self.assertNotIn("case1", links.targets)
+        self.assertTrue(links.targets <= links.anchors)
+        self.assertIn("tab-classes", links.anchors)
+        # The original ten case views remain, with separate local evidence beside the plots.
+        self.assertGreater(contents.count('src="data:image/png;base64,'), 10)
+        for topic in ("classes","matrix","flow","range","density","space","frames",
+                      "tab-classes","tab-slices","tab-objects","tab-tracks"):
+            section = contents.split(f'id="{topic}"',1)[1].split("</section>",1)[0]
+            self.assertIn(f'data-proof="{topic}"',section)
+            self.assertIn('src="data:image/png;base64,',section)
+            for hint in ("错在哪里","可能原因","如何验证"):
+                self.assertIn(hint,section)
+        self.assertIn('class="selected-bin"',contents)
+        self.assertIn("study0", links.targets)
+        self.assertIn("study0", links.anchors)
+        for hint in ("错在哪里", "可能原因", "如何验证", "局部样本有限"):
+            self.assertIn(hint, contents)
+        self.assertEqual(contents.count('class="wordmark"'),contents.count("<section "))
+        self.assertIn('viewBox="0 0 27 27"',contents)
+        for target in ("matrix","flow","range","space","density","frames","sequence"):
+            self.assertIn(target, links.targets)
+        self.assertIn("整帧正误", contents)
+        self.assertIn("双向误分", contents)
+        self.assertNotIn(self.root.as_posix(), contents)
+        export.export(self.spec, out, "html", filters={"id": -1}, en=True)
+        self.assertIn("No cases match", out.read_text())
+        self.assertNotIn('src="data:image', out.read_text())
+        export.export(self.spec, out, "html", parts=["classes"])
+        self.assertNotIn('id="case0"', out.read_text())
+        with patch.object(cat, "prediction", return_value=np.zeros(5, "i1")):
+            export.export(self.spec, out, "html", filters={"codes": [11]})
+        self.assertIn("原始点云不可用", out.read_text())
+        self.assertNotIn('id="study0"', out.read_text())
+        self.assertNotIn('href="#study0"', out.read_text())
+        self.assertNotIn('src="data:image', out.read_text())
+
+    def test_chapter_examples_are_verified_in_mask_and_clip(self):
+        from drive_agent_3d.seg_eval.audit import chapter_evidence as ce
+
+        spec = rp.prepare(DS, "missing", clips=[["08",3,5]])
+        goals = {"near":ce.Probe(5,0,0,"person to car"),
+                 "far":ce.Probe(5,0,1,"empty band"),
+                 "other":ce.Probe(8,5,0,"road to person"),
+                 "rear":ce.Probe(5,0,9,"ignored GT only")}
+        with rp.report(spec) as r, cat.opened(DS,spec["model"],spec["revision"]) as (db,meta):
+            result = ce.point_evidence(r,db,meta,goals,{},False)
+            self.assertEqual(set(result),{"near","other"})
+            a = result["near"]
+            self.assertEqual((a["scene"],a["n"],a["indices"],a["local"]),("08",4,(5,0),2))
+            self.assertEqual(result["other"]["local"],1)
+            self.assertIn("2 帧",a["reach"])
+            # Neither a stale histogram nor another scope can donate an image.
+            raw = cat.aligned(db,meta,spec["model"],"08",4)
+            with self.assertRaises(ValueError):
+                ce.point_note(r,raw,"matrix",ce.Probe(5,0,0,"",("08",4)),1,None,False)
+            with patch.object(cat,"prediction",return_value=np.zeros(5,"i1")):
+                self.assertFalse(ce.point_evidence(r,db,meta,goals,{},True))
+
+    def test_chapter_density_is_an_instance_bin_not_a_point_range(self):
+        from drive_agent_3d.seg_eval.audit import chapter_evidence as ce, diagnosis, publication
+
+        with rp.report(self.spec) as r, cat.opened(DS,"old",self.spec["revision"]) as (db,meta):
+            f = diagnosis.point_facts(r,{"classes":[5]})
+            d = diagnosis.distance_profile(r,f)
+            d["min_points"]=1
+            publication._range_notes(d,False)
+            _, rows = ce.object_samples(r,db,meta,f,d,{"density":True},{})
+            self.assertEqual(len(rows),1)
+            self.assertEqual((rows[0]["uid"],rows[0]["points"]),("17",2))
+            v = ce.object_view(r,db,meta,rows[0],False)
+            self.assertEqual((v["hits"],v["dest"]), (0,"汽车"))
+            self.assertEqual(ce.density_note([v],d,False)["cells"],[("0–10","1–5")])
+            with self.assertRaises(ValueError):
+                ce.object_view(r,db,meta,dict(rows[0],uid="unknown"),False)
+
+    def test_readable_density_and_weighted_margins(self):
+        from drive_agent_3d.seg_eval.audit import figures, publication
+
+        a = np.zeros((7, 6, 2), dtype=np.int64)
+        a[0, 0] = (2, 2)
+        a[1, 0] = (38, 0)
+        a[1, 5] = (35, 35)
+        grid = figures.density(dict(matrix=a, min_points=1, density_labels=publication.DENSITY_LABELS))
+        self.assertEqual(len(grid["rows"]), 2)
+        self.assertEqual(len(grid["empty"]), 5)
+        self.assertEqual(grid["totals"][0]["rate"], 5)  # 2 / 40, not mean(100, 0)
+        self.assertEqual(grid["rows"][1][1][0]["rate"], 0)
+        self.assertIsNone(grid["rows"][0][1][1]["rate"])
+        self.assertNotEqual(grid["rows"][0][1][0]["fill"], grid["rows"][1][1][5]["fill"])
+        # Even the darkest labeled bin supports small dark numbers on paper.
+        def luminance(color):
+            channel = np.array(list(bytes.fromhex(color[1:]))) / 255
+            linear = np.where(channel <= .04045, channel / 12.92, ((channel + .055) / 1.055) ** 2.4)
+            return linear @ np.array([.2126, .7152, .0722])
+        for col in figures.WASH:
+            self.assertGreater((luminance(col) + .05) / (luminance("#294959") + .05), 4.5)
+
+    def test_topic_counts_cover_all_scans_and_keep_missing_separate(self):
+        import sqlite3
+        from types import SimpleNamespace
+        from drive_agent_3d.seg_eval.audit import topics
+
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript(rp.DDL)
+        scans = [("s", i, "ok", 100, 100, 0, 100., 100.) for i in range(100)]
+        scans.extend([("s", 100, "ok", 100, 100, 10, 80., 90.),
+                      ("s", 101, "ok", 100, 100, 100, 0., 0.),
+                      ("s", 102, "missing", 100, None, None, None, None)])
+        db.executemany("INSERT INTO frame_stats VALUES(?,?,?,?,?,?,?,?)", scans)
+        db.executemany("INSERT INTO grouped VALUES(0,0,?,0,1,?,?,?,?,?)",
+                       [(0, 2, 2, 10, 0, 0.), (5, 1, 0, 110, 110, 100.)])
+        model = SimpleNamespace(names=["person"], db=db)
+        reader = topics.Topics(model, {"expected": 103}, {"selected": []}, False)
+        result = reader.frames()
+        self.assertIn("2 帧的错点率", result.title)
+        self.assertIn("1 帧未计入", result.lead)
+        self.assertEqual([v[1] for v in result.chart["rows"]], [100, 0, 0, 1, 0, 0, 0, 1])
+        _, n, points, objects, missed = topics.object_totals(model, [0])[0]
+        self.assertEqual((n,missed), (3,2))
+        self.assertAlmostEqual(points, 100*110/120)
+        self.assertAlmostEqual(objects, 100/3)
+
+    def test_topic_print_navigation_and_coverage(self):
+        from weasyprint import HTML
+        from drive_agent_3d.seg_eval.audit import topics
+
+        spec = rp.prepare(DS, "old", clips=[["08", 2, 4]])
+        with rp.report(spec) as r:
+            self.assertEqual(topics.frame_failures(r, [5], minimum=2), [(5, 3, 0, 0, (2, "08", 2))])
+            self.assertEqual(topics.frame_failures(r, [5], minimum=3), [])
+        path = self.root / "full.html"
+        export.export(spec, path, "html", filters={"classes": [5]}, checks=[dict(metric="miou",threshold=60)],
+                      parts=[*export.DEFAULT, "checks"])
+        text = path.read_text()
+        self.assertNotIn("<header", text)
+        self.assertNotIn("明细与复现条件", text)
+        self.assertIn('href="#tab-cases"', text)
+        self.assertIn('href="#tab-checks"', text)
+        doc = HTML(string=text).render()
+        index = next(i for i,page in enumerate(doc.pages) if "tables" in page.anchors)
+        for i, page in enumerate(doc.pages):
+            boxes = list(page._page_box.descendants())
+            marks = [v for v in boxes if v.element is not None and v.element.get("class") == "wordmark"]
+            self.assertEqual(len(marks), 1)
+            mark = marks[0]
+            self.assertEqual("".join(getattr(v, "text", "") for v in mark.descendants()), "DriveAgent-3D")
+            logo = next(v for v in mark.descendants() if (v.element_tag or "").endswith("svg"))
+            self.assertEqual(logo.width, logo.height)
+            self.assertLess(mark.position_y + mark.height, next(
+                v.position_y for v in boxes if v.element_tag == "h1" and getattr(v, "text", None)))
+            footer = next(v for v in boxes if v.element_tag == "footer")
+            words = "".join(getattr(v,"text","") for v in footer.descendants())
+            self.assertEqual("".join(words.split()), f"返回目录↑{i+1:02}/{len(doc.pages):02}")
+            self.assertFalse(any(b.element_tag in ("header","details") for b in boxes))
+            links = {target for kind,target,*_ in page.links if kind == "internal"}
+            self.assertIn("tables" if i>index else "overview", links)
+            self.assertFalse(any(getattr(b,"text","") and b.position_y+b.height>footer.position_y
+                                 for b in boxes if b.position_y < footer.position_y))
+        self.assertLessEqual(len(doc.pages)-index, len(export.DEFAULT)+2)
+
+    def test_publication_error_evidence_and_temporal_scope(self):
+        from drive_agent_3d.seg_eval.audit import plates, diagnosis, figures, publication
+
+        spec = rp.prepare(DS, "old", dict(errors=1), clips=[["08", 2, 3]])
+        with rp.report(spec) as r:
+            c = next(r.cases({"cls": 5, "kind": "pair", "focus": 2}))
+            with patch.object(rv, "public_site", return_value=True):
+                plate = plates.plate(r, c, comparison=True, photos=True)
+            self.assertIsNone(plate["photo"])
+            self.assertEqual([s["n"] for s in plate["strip"]], [2, 3])
+            self.assertEqual([s["bad"] for s in plate["strip"]], [2, 2])
+            stats = plate["whole"]["stats"]
+            self.assertEqual((stats["valid"], stats["ignored"]), (4, 1))
+            self.assertEqual((stats["correct"], stats["errors"]), (1, 3))
+            self.assertEqual(stats["transitions"][0], dict(truth="person", prediction="car", points=2))
+            publication._case_copy(plate, r.names, False)
+            self.assertIn("占该类漏分的 100.0%", plate["note"])
+            pair = diagnosis.point_facts(r, {})["pairs"][0]
+            flow = figures.crossflow(r, pair, False)
+            self.assertAlmostEqual(flow["fwd"], 100.0)
+            self.assertIsNone(flow["rev"])  # No GT car in this fixture
+            self.assertEqual(flow["most"]["ab"], 4)
+            self.assertIsNone(flow["high"])  # Too few labeled points
+            self.assertEqual(figures.spatial(r, False)["edge"], int(r.cube[-1].sum()))
+            self.assertIsNone(figures.concentration(r, False))
+
+    def test_pooled_error_bins_peaks_and_order(self):
+        import sqlite3
+        from types import SimpleNamespace
+        from drive_agent_3d.seg_eval.audit import figures
+
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript(rp.DDL)
+        rows = [("a", i, "ok", 100, 100, 0, 100, 100) for i in range(180)]
+        rows.extend([("z", 0, "ok", 10, 10, 10, 0, 0), ("z", 1, "missing", 5, None, None, None, None)])
+        db.executemany("INSERT INTO frame_stats VALUES(?,?,?,?,?,?,?,?)", rows)
+        stats = figures.frames(db, dict(clips=[["z", 0, 1], ["a", 0, 179]]))
+        self.assertEqual(stats["n"], 181)
+        self.assertEqual(stats["size"], 2)
+        self.assertAlmostEqual(stats["bins"][0][2], 100 * 10 / 110)
+        self.assertEqual(stats["bins"][0][3], 100)
+        self.assertEqual(stats["bins"][-1], (181, 181, 0, 0))
+        self.assertEqual(stats["worst"][0][:2], ("z", 0))
+        r = SimpleNamespace(db=db, info={"scenes": 2}, summary={"points": 18010})
+        chart = figures.concentration(r, True)
+        self.assertEqual(chart["scans"], 1)
+        self.assertEqual(chart["share"], 100.0)
+        self.assertAlmostEqual(chart["load"], 100 * 10 / 18010)
+        self.assertTrue(chart["lift"] > 1)
+        db.execute("UPDATE frame_stats SET errors=0 WHERE status='ok'")
+        self.assertIsNone(figures.concentration(r, False))
+
+    def test_illustrated_data_exports_and_checks(self):
+        from openpyxl import load_workbook
+
+        dest = self.root / "review.xlsx"
+        export.export(self.spec, dest, "xlsx", illustrated=True, size=5)
+        wb = load_workbook(dest)
+        self.assertEqual(wb.sheetnames[0], "诊断摘要")
+        self.assertEqual(wb.worksheets[0]["A3"].hyperlink.location, "'classes'!A1")
+        self.assertEqual(len(wb.worksheets[0]._images), 2)
+        cells = [str(cell.value) for cell in wb.worksheets[0]["A"]]
+        self.assertTrue(any(v.startswith("可能原因") for v in cells))
+        self.assertTrue(any(v.startswith("验证方法") for v in cells))
+        self.assertIn("cases_2", wb.sheetnames)
+        self.assertIn("SheetIndex", wb.defined_names)
+        self.assertEqual(wb["classes"]["A1"].hyperlink.location, "SheetIndex")
+        targets = {c.hyperlink.location for c in wb.worksheets[0]["A"] if c.hyperlink}
+        for name in wb.sheetnames[1:]:
+            self.assertIn(f"'{name}'!A1", targets)
+        wb.close()
+        artifact = self.root / "result.zip"
+        for fmt in ("csv", "parquet"):
+            counts = export.export(
+                self.spec, artifact, fmt, illustrated=True, size=2, filters={"codes": [11]}
+            )
+            with ZipFile(artifact) as z:
+                self.assertIn("返回目录", z.read("report.html").decode("utf-8"))
+                self.assertEqual(json.loads(z.read("manifest.json"))["row_counts"], counts)
+        html = self.root / "validation.html"
+        export.export(
+            rp.prepare(DS, "missing"),
+            html,
+            "html",
+            parts=["checks", "cases"],
+            checks=[dict(metric="miou", threshold=0)],
+        )
+        self.assertIn("覆盖不完整", html.read_text())
+        self.assertIn("1 项证据不足", html.read_text())
+        self.assertIn('href="#checks"', html.read_text())
+
+    def test_report_request(self):
+        page = {"数据源": "SemanticKITTI", "页面": "分割评测", "评测模型": "old"}
+        agent.run(DS, "mine", model="old", category="行人", codes=[11])
+        self.assertIn("PDF", agent.local("给我生成一份带目录的图文分析报告", page))
+        self.assertEqual(agent.state(DS)["export"], "pdf")
+        self.assertEqual(agent.state(DS)["filters"]["classes"], [5])
+        self.assertIn("HTML", agent.local("导出 HTML", page))
+        self.assertIn("CSV", agent.local("导出 CSV", page))
+        self.assertEqual(agent.state(DS)["export"], "csv")
+        self.assertIn("行人", agent.local("总结当前核心结论", page))
+        self.assertIsNone(agent.local("请生成仅含自行车的报告", page))
+        self.assertEqual(agent.state(DS)["export"], "csv")
+
+    def test_agent_context_and_access(self):
+        from agents.tool_context import ToolContext
+
+        page = {"数据源": "SemanticKITTI", "页面": "分割评测", "评测模型": "old"}
+        text = agent.local("批量评测 行人 连续至少3帧全漏 按时长排序", page)
+        self.assertIn("**1**", text)
+        self.assertEqual(agent.state(DS)["selected"]["uid"], "17")
+        self.assertIn("2", agent.local("当前帧误分去向", page))
+        tool = agent.tools(page)[0]
+        args = dict(action="mine", dataset=DS, model="old", category="行人", codes=[11])
+        receipt = asyncio.run(
+            tool.on_invoke_tool(
+                ToolContext(
+                    None, tool_name=tool.name, tool_call_id="t1", tool_arguments=json.dumps(args)
+                ),
+                json.dumps(args),
+            )
+        )
+        self.assertEqual(receipt["matches"], 1)
+        self.assertEqual(receipt["distinct_instances"], 1)
+        with (
+            patch("drive_agent_3d.public_site.public_site", return_value=True),
+            patch("drive_agent_3d.waymo_device.device_view", return_value=None),
+            self.assertRaises(PermissionError),
+        ):
+            cat.registry("waymo")
+
+
+class AuditInputs(unittest.TestCase):
+    def test_import_contract_and_rules(self):
+        for k, names in TAXONOMY.items():
+            self.assertEqual(
+                cat.checked_prediction(
+                    np.array([101, 123]), 2, len(names), {"101": 0, "123": 1}
+                ).tolist(),
+                [0, 1],
+            )
+            with self.assertRaises(ValueError):
+                cat.checked_prediction(np.array([len(names)]), 1, len(names))
+            with self.assertRaises(ValueError):
+                cat.checked_prediction(np.array([0]), 2, len(names))
+            with self.assertRaises(ValueError):
+                cat.manifest(k, "../foo")
+            f = Scan("s", 0, 0, "token", Path("x"), Path("y"))
+            with self.assertRaisesRegex(ValueError, "point_order"):
+                cat.prediction(
+                    k, f, "X", np.eye(3), dict(order={"s/token": cat.order_digest(np.eye(3)[::-1])})
+                )
+        with self.assertRaises(ValueError):
+            events.Rules(minimum=1)
+        with self.assertRaises(ValueError):
+            events.Rules(far=3, near=10)
+        with self.assertRaises(ValueError):
+            events.Rules(min_distance=3, max_distance=2)
+        with self.assertRaises(ValueError):
+            rp.case_sql({"codes": [17]})

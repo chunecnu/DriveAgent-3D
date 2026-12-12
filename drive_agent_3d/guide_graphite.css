@@ -1,0 +1,6 @@
+[data-testid=stApp],[data-testid=stMain],[data-testid=stSidebarContent]{background:#232628;color:#edf0ed;color-scheme:dark}
+[data-testid=stMain] :is(h1,h2,p,li,td,th),.guide-brand,.guide-nav a,.guide-row span{color:#edf0ed}
+.guide-nav h2,.guide-row small,.guide-path,.guide-path a,.guide-lead,.guide-footer a{color:#b7bfbd}
+.guide-nav a:is(:hover,[aria-current=page]),.guide-row:hover{background:#303537;color:#edf0ed}
+.guide-rows,.guide-row,.guide-brand{border-color:#474e50}
+[data-testid=stCode],.guide-row{background:#282c2e}

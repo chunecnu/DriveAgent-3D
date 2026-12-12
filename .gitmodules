@@ -1,0 +1,9 @@
+[submodule "vendor/openoccupancy"]
+	path = vendor/openoccupancy
+	url = https://github.com/JeffWang987/OpenOccupancy.git
+[submodule "vendor/trackany3d"]
+	path = vendor/trackany3d
+	url = https://github.com/sallymmx/TrackAny3D.git
+[submodule "vendor/occprophet"]
+	path = vendor/occprophet
+	url = https://github.com/JLChen-C/OccProphet.git

@@ -1,0 +1,27 @@
+/* The sensor strip and both projections live inside the player's clock. */
+#camera-band,#fusion-heading,#camera-dialog { color:var(--ink); background:var(--panel); }
+#camera-band { flex:none; padding:0 8px 8px; border-bottom:1px solid var(--rule); }
+.sensor-heading,#fusion-heading { display:flex; align-items:center; gap:8px; min-height:31px; padding:3px 2px; }
+.sensor-heading strong,#fusion-heading strong { margin-right:auto; font-size:12px; letter-spacing:.02em; font-weight:600; }
+.sensor-heading button,#fusion-heading button,#fusion-selection { background:var(--quiet); color:var(--ink); border:1px solid var(--rule); border-radius:3px; font-size:11px; padding:3px 7px; }
+.sensor-heading button[aria-pressed=false],#fusion-heading button[aria-pressed=false]{color:var(--sub); background:transparent}
+#camera-grid {display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px}
+.camera-tile,#large-camera {position:relative; aspect-ratio:16 / 9; overflow:hidden; isolation:isolate; background:var(--canvas)}
+.camera-tile {display:block; width:100%; border:0; border-radius:2px; padding:0; color:white}
+.camera-tile:hover,.camera-tile:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.camera-tile img,#large-camera img,.camera-tile canvas,#large-camera canvas {display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.camera-tile .cam-label {position:absolute;z-index:2;left:3px;bottom:3px;color:#fff;background:var(--hud);padding:1px 5px;border-radius:2px;font:500 10px/1.5 system-ui}
+.camera-missing {position:absolute;inset:0;display:grid;place-items:center;color:var(--hud-ink);font-size:11px}
+#fusion-heading {padding:3px 9px;background:var(--panel);border-bottom:1px solid var(--rule)}
+#fusion-heading strong {margin:0}#fusion-source{flex:1;font-size:11px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#fusion-map {position:absolute;left:9px;bottom:10px;width:clamp(120px,22%,210px);aspect-ratio:220/152;background:var(--hud);border:1px solid var(--hud-rule);box-shadow:0 2px 7px #0004;border-radius:4px}
+#fusion-map span {position:absolute;top:4px;left:7px;font-size:10px;color:var(--hud-ink);z-index:1;pointer-events:none}
+#map-canvas{cursor:crosshair}
+#fusion-selection {position:absolute;bottom:9px;right:9px;background:var(--hud);color:#ffe28b;max-width:60%}
+#camera-dialog {box-sizing:border-box;padding:7px;border:1px solid var(--rule);border-radius:4px;width:min(94vw, calc((100vh - 68px)*1.7778));max-width:94vw}
+#camera-dialog::backdrop {background:#202426bd}
+body.fusion footer {background:var(--panel);min-height:40px}
+body.fusion #inspection,body.fusion #hint {display:none}
+body.fusion #viewer {border-radius:0}
+@media(max-width:560px){#camera-grid {grid-template-columns:repeat(6,minmax(84px,1fr));overflow-x:auto;scrollbar-width:thin}#fusion-map{width:118px}#fusion-heading{min-height:26px}}
+@media(max-height:330px){body.fusion #camera-grid{max-height:55px}#fusion-map{width:94px}body.fusion .sensor-heading,body.fusion #fusion-heading{min-height:22px}}

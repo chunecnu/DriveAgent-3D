@@ -1,0 +1,82 @@
+html[data-drive-tone] {
+    --wb-paper:#f3f4f5; --wb-panel:#fff; --wb-quiet:#f0f2f4; --wb-ink:#1b2025;
+    --wb-sub:#57616c; --wb-rule:#dce0e3; --wb-scale:#a4adad; --wb-head:54px; --wb-rail:62px;
+    --wb-font:system-ui,"Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+}
+html[data-drive-tone="dark"] {
+    --wb-paper:#191c20; --wb-panel:#26292e; --wb-quiet:#33373e; --wb-ink:#f0f1f3;
+    --wb-sub:#b7bfbd; --wb-rule:#393e44; --wb-scale:#748183; color-scheme:dark;
+}
+html[data-drive-tone] :is([data-testid=stAppViewContainer],[data-testid=stApp],[data-testid=stMain],
+    [data-testid=stSidebarContent],[data-baseweb=popover],[data-baseweb=menu],[role=listbox]) {
+    --st-background-color:var(--wb-panel); --st-secondary-background-color:var(--wb-quiet);
+    --st-text-color:var(--wb-ink); --st-border-color:var(--wb-rule);
+    color:var(--wb-ink); background:var(--wb-paper);
+}
+html[data-drive-tone] [data-testid=stMainBlockContainer] {
+    max-width:100%; padding:calc(var(--wb-head) + 17px) clamp(12px,1.5vw,24px) 32px calc(var(--wb-rail) + clamp(12px,1.5vw,24px));
+}
+html[data-drive-tone] [data-testid=stMainBlockContainer] > [data-testid=stVerticalBlock] {gap:8px}
+html[data-drive-tone] [data-testid=stHeader] {display:none}
+html[data-drive-tone] [data-testid=stMain] :is(h1,h2) {
+    font:600 clamp(20px,1.7vw,28px)/1.25 var(--wb-font); letter-spacing:-.035em; color:var(--wb-ink);
+}
+html[data-drive-tone] :is([data-testid=stWidgetLabel], [data-testid=stMarkdownContainer], [data-testid=stMarkdownContainer] p,
+    [data-testid=stMain] h3,[data-testid=stMain] h4, [data-testid=stExpander] summary, [data-testid=stMetricValue]) {color:var(--wb-ink)}
+html[data-drive-tone] :is([data-testid=stCaptionContainer], [data-testid=stCaptionContainer] p,
+    .studio-metadata dt,.studio-stagebar > span,.fusion-heading span,.studio-prompts,.st-key-scene_toolbar [data-testid=stWidgetLabel] p) {color:var(--wb-sub)}
+html[data-drive-tone] :is(.studio-metadata dd,.studio-layout-options button,.studio-prompts button) {color:var(--wb-ink)}
+html[data-drive-tone] [data-testid=stWidgetLabel] p {font-size:13px}
+html[data-drive-tone] :is([data-testid=stSelectbox],[data-testid=stMultiSelect],[data-testid=stTextInput],[data-testid=stNumberInput]) :is([role=group],[data-baseweb=input],[data-baseweb=base-input]),
+html[data-drive-tone] :is([data-testid=stChatInput],[data-testid=stTextArea] textarea) {
+    color:var(--wb-ink); background:var(--wb-panel); border-color:var(--wb-rule); border-radius:4px;
+}
+html[data-drive-tone] [role=combobox], html[data-drive-tone] textarea {color:var(--wb-ink); caret-color:var(--wb-ink); -webkit-text-fill-color:var(--wb-ink)}
+html[data-drive-tone] :is(input,textarea)::placeholder {color:var(--wb-sub); -webkit-text-fill-color:var(--wb-sub); opacity:1}
+html[data-drive-tone] button:is([data-testid^=stBaseButton-secondary],[data-testid=stPopoverButton]),
+html[data-drive-tone] [data-testid=stExpander] details {background:var(--wb-panel);color:var(--wb-ink);border-color:var(--wb-rule)}
+html[data-drive-tone] :is([data-baseweb=popover],[role=listbox],[data-testid=stPopoverBody]) {background:var(--wb-panel);color:var(--wb-ink);border-color:var(--wb-rule)}
+html[data-drive-tone] [role=option] {background:var(--wb-panel);color:var(--wb-ink)}
+html[data-drive-tone] [role=option]:is(:hover,[aria-selected=true]) {background:var(--wb-quiet)}
+html[data-drive-tone] [data-testid=stMainBlockContainer] .st-key-workbench_header {
+    position:fixed; inset:0 0 auto; width:100%; min-height:var(--wb-head); z-index:120; overflow:visible;
+    background:var(--wb-panel); color:var(--wb-ink); border-bottom:1px solid var(--wb-rule);
+    display:flex; flex-flow:row nowrap; align-items:center; gap:12px; padding:6px 17px;height:var(--wb-head);
+}
+.drive-wordmark {display:inline-flex;align-items:center;gap:9px;color:var(--wb-ink);font:680 18px/1.2 var(--wb-font);letter-spacing:-.055em;white-space:nowrap}
+.drive-wordmark i {display:inline-flex;align-items:center;justify-content:center;gap:3px;width:27px;height:27px;background:#1b2228;border-radius:6px}
+.drive-wordmark b {width:3px;height:8px;background:white;transform:skewY(-22deg)}
+.drive-wordmark b:nth-child(2){height:15px}.drive-wordmark b:last-child{height:11px;background:#fd8033}
+.st-key-workbench_header > [data-testid=stElementContainer]:has(.drive-wordmark) {flex:0 0 auto;width:auto;margin-right:10px}
+.st-key-workbench_header > :is(.st-key-header_prefs,:has(> .st-key-header_prefs)) {margin-left:auto}
+.st-key-header_prefs {flex-wrap:nowrap;white-space:nowrap}
+.st-key-workbench_header [data-testid=stWidgetLabel] {display:none}
+.st-key-workbench_header [data-testid=stSelectbox] [role=group] {min-height:32px!important;background:transparent!important;border-color:transparent!important}
+.st-key-workbench_header [data-testid=stSelectbox] [role=group]:is(:hover,:focus-within) {border-color:var(--wb-rule)!important}
+.drive-guide-link {font:500 12px/1.5 var(--wb-font);white-space:nowrap;text-decoration:none!important;color:var(--wb-sub)!important}
+.st-key-ui_language {order:-1}
+html[data-drive-tone] :is(.st-key-ui_language,.st-key-ui_tone) button {color:var(--wb-sub);border-color:var(--wb-rule);background:var(--wb-panel);font-size:12px;min-height:30px}
+html[data-drive-tone] :is(.st-key-ui_language,.st-key-ui_tone) button:is([aria-pressed=true],[data-testid*=segment_controlActive],[kind*=Active]) {color:var(--wb-panel);background:var(--wb-ink)}
+html[data-drive-tone] :is(.st-key-ui_language,.st-key-ui_tone) button:is([aria-pressed=true],[data-testid*=segment_controlActive],[kind*=Active]) p {color:var(--wb-panel)}
+.drive-rail {position:fixed;z-index:115;left:0;top:var(--wb-head);bottom:0;width:var(--wb-rail);background:var(--wb-panel);border-right:1px solid var(--wb-rule);display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:15px 5px}
+.drive-rail :is(button,a) {width:100%;min-height:54px;display:grid;place-content:center;justify-items:center;gap:4px;border:1px solid transparent;border-radius:7px;color:var(--wb-sub);background:transparent;font:500 12px/1.3 var(--wb-font);cursor:pointer}
+.drive-rail svg {width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.drive-rail button:is(:hover,[aria-expanded=true]) {color:var(--wb-ink);border-color:transparent;background:var(--wb-quiet)}
+.drive-rail button[hidden],html[data-drive-tone] [data-drive-group][hidden] {display:none!important}
+html[data-drive-tone] [data-testid=stSidebar] {
+    display:none;position:fixed!important;left:var(--wb-rail)!important;top:var(--wb-head)!important;bottom:0!important;
+    height:calc(100% - var(--wb-head));width:min(308px,calc(100vw - var(--wb-rail)))!important;min-width:0!important;
+    z-index:118;transform:none!important;margin:0!important;visibility:visible!important;border:0;
+}
+html[data-drive-drawer]:not([data-drive-drawer=""]) [data-testid=stSidebar] {display:block}
+html[data-drive-tone] :is([data-testid=stSidebarHeader],[data-testid=stSidebarResizeHandle],[data-testid=stExpandSidebarButton],[data-testid=stSidebarCollapsedControl]) {display:none!important}
+html[data-drive-tone] [data-testid=stSidebarContent] {padding-top:0; background:var(--wb-panel);border-right:1px solid var(--wb-rule)}
+html[data-drive-tone] [data-testid=stSidebarUserContent] {padding:12px 15px 28px}
+.drive-drawer-title {display:flex;align-items:center;justify-content:space-between;padding-bottom:10px;border-bottom:1px solid var(--wb-rule);font-size:16px}
+.drive-drawer-title button {background:transparent;color:var(--wb-sub);border:0;font-size:21px;cursor:pointer;padding:1px 8px}
+.drive-rail i {display:block;width:20px;height:20px;background:currentColor;mask-size:contain;mask-position:center;mask-repeat:no-repeat}
+html[data-drive-tone] .st-key-ui_language button[aria-checked=true],html[data-drive-tone] .st-key-ui_tone button[aria-checked=true] {background:var(--wb-ink);color:var(--wb-panel);border-color:var(--wb-ink)}
+html[data-drive-tone] :is(.st-key-ui_language,.st-key-ui_tone) button[aria-checked=true] p {color:var(--wb-panel)}
+html[data-drive-tone] [data-testid=stChatInput] > div,html[data-drive-tone] [data-testid=stChatInput] textarea {background:var(--wb-panel);color:var(--wb-ink)}
+html[data-drive-tone] [role=group] button[aria-haspopup=listbox] {color:var(--wb-sub)}
+html[data-drive-tone] [data-testid=stExpander] details {border-color:var(--wb-rule)}

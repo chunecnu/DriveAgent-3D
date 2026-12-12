@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="{{ 'en' if en else 'zh-CN' }}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'">
+<title>{{ ds }} · {{ data.model }} | {{ t('点云分割评测报告','LiDAR segmentation review') }}</title>
+<meta name="author" content="DriveAgent-3D">
+<style>{{ css|safe }}</style></head><body>
+{% set low=f.low %}{% set many=f.many %}{% set pair=f.pairs[0] if f.pairs else none %}
+{% set fp=charts.top_fp %}{% set missing=meta.expected-meta.coverage.ok %}
+{% set tabs={'overview':t('评测摘要','Summary'),'classes':t('类别表现','Classes'),'matrix':t('混淆矩阵','Confusion'),
+'range':t('距离分布','Range'),'space':t('方位与边界','Geometry'),'density':t('实例密度','Density'),
+'flow':t('双向误分','Class pair'),'sequence':t('跨帧对照','Sequence'),'cameras':t('相机投影','Cameras'),
+'concentration':t('帧段集中度','Concentration'),'frames':t('逐帧波动','Scans'),'case0':t('案例一','Case 1'),'case1':t('案例二','Case 2'),
+'study0':t('案例一诊断','Diagnosis 1'),'study1':t('案例二诊断','Diagnosis 2'),
+'checks':t('验收与复测','Retest'),'actions':t('复核清单','Follow-up')} %}
+{% macro num(n) %}{{ '%02d'|format(n) }}{% endmacro %}
+{% macro scan(n) %}{{ '%06d'|format(n) if data.dataset=='semantickitti' else n }}{% endmacro %}
+{% macro brand() %}<div class="wordmark"><svg xmlns="http://www.w3.org/2000/svg" width="23" height="23" viewBox="0 0 27 27" aria-hidden="true"><rect width="27" height="27" rx="2" fill="#182f40"/><path d="M6 10.1 9 8.9v8l-3 1.2z M12 6.6 15 5.4v15l-3 1.2z M18 8.6 21 7.4v11l-3 1.2z" fill="#fff"/></svg>DriveAgent-3D</div>{% endmacro %}
+{% macro bottom(id) %}
+<footer><a href="#{{ 'tables' if id.startswith('tab-') else 'overview' }}">{{ t('返回目录','Contents') }} ↑</a>
+<strong>{{ num(all_pages.index(id)+1) }} <em>/</em> {{ num(all_pages|length) }}</strong></footer>
+{% endmacro %}
+{% macro note(name) %}<div class="note"><b>{{ name }}</b><div>{{ caller() }}</div></div>{% endmacro %}
+{% macro bar(n,total,col='') %}<span class="bar"><i class="{{ col }}" style="width:{{ (n*100/total) if total else 0 }}%"></i></span>{% endmacro %}
+{% macro stat(name,v) %}<div><span>{{ name }}</span><strong>{{ v }}</strong></div>{% endmacro %}
+{% macro heading(text,sub='') %}<h1>{{ text }}</h1>{% if sub %}<p class="lead">{{ sub }}</p>{% endif %}{% endmacro %}
+{% macro color(col) %}<i class="swatch" style="background:{{ col }}"></i>{% endmacro %}
+{% macro absent() %}<div class="empty">{{ t('原始点云不可用或与归档不一致，已保留统计结果。','Point cloud unavailable or out of sync. Only verified statistics are shown.') }}</div>{% endmacro %}
+{% macro graph(plot) %}<figure class="plot">{{ plot }}</figure>{% endmacro %}
+{% macro pairname(v) %}{{ lab(v.truth) }} <em>→</em> {{ lab(v.dest) }}{% endmacro %}
+{% from "publication_proofs.html" import evidence, spread, support, class_rows with context %}
+<nav aria-label="{{ t('报告目录','Contents') }}">
+{% for id in pages %}<a href="#{{ id }}">{{ tabs[id] }}</a>{% endfor %}{% if topics %}<a href="#tables">{{ t('专题分析','Deep dives') }}</a>{% endif %}
+</nav>
+<main>
+<section id="overview">{{ brand() }}
+{% if pair %}
+<h1>{{ pairname(pair) }}<span class="dot"> </span>{{ t('占全部错点的','accounts for') }} <b>{{ pct(pair.all_share,2) }}</b>{{ t('',' of all errors') }}</h1>
+<p class="lead">{{ t('这一方向共','This direction accounts for') }} <strong>{{ fmt(pair.n) }}</strong> {{ t('点，占'+lab(pair.truth)+'漏分的','points, or') }} {{ pct(pair.share) }}{{ t('。反向误分',' of all missed '+lab(pair.truth)+' points. Reverse errors total') }} {{ fmt(pair.reverse) }} {{ t('点。','points.') }}</p>
+{% elif not low %}{{ heading(t('当前类别没有可计算的 IoU','No IoU for the requested classes'),head[0]) }}
+{% elif not f.errors %}{{ heading(t('全部有效点预测正确','All valid labels recovered'),head[0]) }}
+{% elif fp and fp.fp %}{{ heading(t('所选类别没有漏分，需核对误报','No misses in the selected classes'),head[0]) }}
+{% else %}{{ heading(t('所选类别的有效点全部命中，无误报','All selected labels recovered without false positives'),head[0]) }}{% endif %}
+<div class="scope">{{ ds }}　·　{{ scope }}　·　{{ data.model }}　·　{{ meta.classes }} {{ t('个有效类别','scored classes') }}
+{% if f.selected %}　 /　 {{ t('关注类别','Focus') }}　{% for index in f.selected[:3] %}{{ lab(meta.names[index]) }} {% endfor %}{{ '…' if f.selected|length>3 else '' }}{% endif %}
+{% if missing %}<b class="em">　{{ t('覆盖不完整','Incomplete coverage') }}　{{ fmt(missing) }} {{ t('帧未计入','excluded scans') }}</b>{% endif %}
+</div>
+<div class="metrics">
+{{ stat(t('平均交并比  mIoU','Mean IoU'),pct(meta.miou,2)) }}
+{{ stat(t('点准确率','Point accuracy'),pct(meta.accuracy,2)) }}
+{{ stat(t('有效点数','Scored points'),fmt(meta.points)) }}
+{{ stat(t('错误点数','Misclassified points'),fmt(f.errors)) }}
+{{ stat(t('有效帧 / 选定帧','Valid / requested scans'),fmt(meta.coverage.ok)+' / '+fmt(meta.expected)) }}
+</div>
+<div class="split cover">
+<div class="findings">
+{% if low %}<h2>{{ t('最低 IoU','Lowest IoU') }}　{{ lab(low.category) }} <b>{{ pct(low.iou,2) }}</b></h2>
+<p>{% if low.gt %}{{ t('真值','Labeled') }} {{ fmt(low.gt) }} {{ t('点，漏分','points,') }} {{ fmt(low.fn) }} {{ t('点，误报','missed,') }} {{ fmt(low.fp) }} {{ t('点。','false positives.') }}
+{% if low.missed_points %}{{ t('其中 ','') }}{{ pct(low.fn_share_pct) }}{{ t(' 的漏分被判为',' of misses predicted as ') }}{{ lab(low.missed_as) }}{{ t('。','.') }}{% endif %}
+{% else %}{{ head[0] }}{% endif %}</p>{% endif %}
+{% if many %}<h2>{{ t('漏分最多','Most missed points') }}　{{ lab(many.category) }} <b>{{ fmt(many.fn) }}</b></h2>
+<p>{{ t('占全部错点的','Share of all errors') }} {{ pct(ratio(many.fn,f.errors)) }}{{ t('，最常被判为','. Most often predicted as ') }}{{ lab(many.missed_as) }}{{ t('，共',' (') }} {{ fmt(many.missed_points) }} {{ t('点。','points).') }}</p>{% endif %}
+{% if 'frames' in pages and f.errors %}
+{% set fr=charts.frames %}<h2>{{ t('错点最集中的','Highest error counts') }} {{ fmt(fr.n_top) }} {{ t('帧','scans') }} <b>{{ pct(fr.top_share) }}</b></h2>
+<p>{{ t('按错点数取前 10%（向上取整），共','Top 10% rounded up contain') }} {{ fmt(fr.top_errors) }} {{ t('个错点。单帧错误率中位数为','errors. Median scan error rate') }} {{ pct(fr.median,2) }}{{ t('。','.') }}</p>
+{% endif %}
+{% if 'cases' in parts and not plates %}<p>{{ t('没有符合筛选条件的案例。','No cases match the filters.') }}</p>{% endif %}
+</div>
+{% if plates %}{% set a=plates[hero] %}
+<figure class="hero"><a href="#case{{ hero }}">
+{% if a.images %}<img src="{{ a.images.hero }}" alt="{{ a.title }}">{% else %}{{ absent() }}{% endif %}
+<figcaption>{{ t('选定案例','Selected case') if pinned else tabs['case'~hero] }}　/　{{ t('帧','Scan') }} {{ scan(a.case.focus) }}　 <strong>{{ a.title }}</strong></figcaption>
+</a>{% if a.study %}<a class="cover-study" href="#study{{ hero }}">{{ a.study.title }}　{{ t('查看诊断','Inspect') }} →</a>{% endif %}</figure>
+{% else %}<div class="hero">{% if f.pairs %}<h2>{{ t('主要误分方向','Leading confusions') }}</h2>
+{% for v in f.pairs[:5] %}<p class="pairrow">{{ pairname(v) }}<b>{{ fmt(v.n) }}</b></p>{{ bar(v.n,pair.n) }}{% endfor %}
+{% else %}{{ graph(charts.classes) }}{% endif %}</div>{% endif %}
+</div>
+<div class="contents"><div class="index-title">{{ t('目录','Contents') }}</div>
+<div class="index {{ 'extended' if pages|length>14 else 'long' if pages|length>12 else '' }}">{% for id in pages[1:] %}
+<a href="#{{ id }}"><b>{{ num(loop.index+1) }}</b> {{ tabs[id] }}</a>
+{% endfor %}
+{% if topics %}<a href="#tables"><b>{{ num(pages|length+1) }}</b> {{ t('专题分析','Deep dives') }}</a>{% endif %}</div></div>
+{{ bottom('overview') }}</section>
+
+<section id="classes">{{ brand() }}
+{% set g=charts.gap %}
+{% if g and (g.precision-g.recall)|abs > 0.05 %}
+<h1>{{ lab(g.category) }}{{ t('的精确率与召回率相差',' · Precision and recall differ by') }} <b>{{ '%.1f'|format((g.precision-g.recall)|abs) }}</b> {{ t('个百分点','points') }}</h1>
+<p class="lead">{% if g.precision>g.recall %}{{ t('预测为该类的点中，有','Of predictions for this class,') }} {{ pct(g.precision) }} {{ t('是正确的，但','are correct. Yet') }} {{ fmt(g.gt) }} {{ t('个真值点中仍有','labels include') }} {{ fmt(g.fn) }} {{ t('个被漏分。','misses.') }}
+{% else %}{{ t('该类召回率达到','Recall is') }} {{ pct(g.recall) }}{{ t('，但预测出的',' while') }} {{ fmt(g.predicted) }} {{ t('个点中有','predictions include') }} {{ fmt(g.fp) }} {{ t('个是误报。','false positives.') }}{% endif %}</p>
+{% else %}{{ heading(t('全类别表现','Class performance'),head[0]) }}{% endif %}
+{% if proofs.classes is defined %}
+{% call spread('classes') %}{{ class_rows() }}{{ support('classes') }}{% endcall %}
+{% else %}
+{{ graph(charts.classes) }}
+<p class="caption">{{ t('按 IoU 升序。','Ascending IoU.') }} {{ color('#42698c') }}{{ t('精确率','Precision') }}　{{ color('#147a79') }}{{ t('召回率','Recall') }}　{{ t('横线连接两项指标，— 表示无分母。','Lines join both scores. A dash indicates no denominator.') }}{% if g %} {{ t('标题只比较真值和预测都达到 100 点的类别。','Gap analysis requires 100 labels and 100 predictions.') }}{% endif %}</p>
+{% endif %}{{ bottom('classes') }}</section>
+
+{% if 'matrix' in pages %}
+<section id="matrix">{{ brand() }}
+<h1>{{ t('误分去向','Confusion patterns') }}{% if pair %}　{{ t('前','Top') }} {{ [5,f.pairs|length]|min }} {{ t('个方向占全部错点的','directions account for') }} <b>{{ pct(charts.top_share) }}</b>{{ t('',' of all errors') }}{% endif %}</h1>
+<div class="split mainfig {{ 'with-proof' if proofs.get('matrix') }}"><div class="matrix">
+<h2>{{ t('行读原始标注，列读模型预测','Rows show labels, columns show predictions') }}</h2>
+{{ graph(charts.confusion) }}
+{% if proofs.get('matrix') %}
+<div class="scale">{{ t('错点数 · 白色对角线为正确预测','Error counts · white diagonal marks correct predictions') }} <div>{% for col in charts.blues %}<span><i style="background:{{ col }}"></i>{{ ['0','1','10','100','1k','10k','100k','1M+'][loop.index0] }}</span>{% endfor %}</div></div>
+<p class="matrix-total">{{ pairname(pair) }}　<b>{{ fmt(pair.n) }}</b> {{ t('点，占该类漏分的','errors,') }} {{ pct(pair.share) }}{{ t('。',' of source-class misses.') }}</p>
+</div>{{ evidence('matrix') }}
+{% else %}
+</div>
+<div class="rail"><h2>{{ t('按错点数排序','Ranked by error count') }}</h2>
+{% for v in f.pairs[:5] %}<div class="direction"><strong>{{ pairname(v) }}{% for a in plates %}{% if a.study and meta.names[a.patch.src]==v.truth and meta.names[a.patch.dst]==v.dest %} <a class="pair-jump" href="#study{{ loop.index0 }}">{{ t('案例','Case') }} {{ loop.index }} ↗</a>{% endif %}{% endfor %}</strong>
+{{ bar(v.n,pair.n) }}
+<small>{{ fmt(v.n) }} {{ t('点','points') }}　·　{{ t('占该类漏分','of class misses') }} {{ pct(v.share) }}</small>
+</div>{% endfor %}
+<div class="scale">{{ t('错误点数','Errors') }} <div>{% for col in charts.blues %}<span><i style="background:{{ col }}"></i>{{ ['0','1','10','100','1k','10k','100k','1M+'][loop.index0] }}</span>{% endfor %}</div></div>
+<p class="caption">{{ t('颜色越深，错误点越多。白色对角线为正确预测，不参与排序。','Darker cells contain more errors. The white diagonal excludes correct predictions.') }}</p>
+{% if not pair %}<p>{{ head[0] }}</p>{% endif %}
+</div>{% endif %}</div>{{ bottom('matrix') }}</section>{% endif %}
+
+{% if 'flow' in pages %}
+{% set h=charts.flow %}
+<section id="flow">{{ brand() }}
+<h1>{{ lab(pair.truth) }}{{ t('与',' and ') }}{{ lab(pair.dest) }}{{ t('互相错分',' · Both directions') }} <b>{{ fmt(pair.n+pair.reverse) }}</b> {{ t('点','points') }}</h1>
+<p class="lead">{{ pct(h.fwd,2) }} {{ t('的',' of true ') }}{{ lab(pair.truth) }}{{ t('被判为',' points become ') }}{{ lab(pair.dest) }}{{ t('。反过来看，','. In reverse, ') }}{{ pct(h.rev,2) }} {{ t('的',' of true ') }}{{ lab(pair.dest) }}{{ t('被判为',' points become ') }}{{ lab(pair.truth) }}{{ t('。','.') }}</p>
+{% call spread('flow') %}
+{% if proofs.get('flow') %}
+<table class="directions"><thead><tr><th>{{ t('距离','Range') }}</th><th colspan="2">{{ pairname(pair) }}</th><th colspan="2">{{ lab(pair.dest) }} → {{ lab(pair.truth) }}</th></tr></thead>
+<tbody>{% for g in h.bands %}<tr{% if g==h.most %} class="highlighted"{% endif %}><td>{{ g.name }} m</td>
+{% for count,rate in [(g.ab,g.risk),(g.ba,g.back)] %}<td><span class="volume">{{ bar(count,h.maximum,'sea' if loop.last else '') }}</span>{{ fmt(count) }}</td><td>{{ pct(rate,2) }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+{% else %}{{ graph(h.plot) }}{% endif %}
+<p class="caption">{{ t('左右两组条形用同一刻度表示错点数。百分比以对应距离段内、箭头左侧类别的全部真值点为分母。','Both panels share a common count scale. Percentages divide errors by all true source-class points at that range.') }}</p>
+<div class="split equal flow-note"><div><h2>{{ t('错误量集中在','Most errors at') }} {{ h.most.name }} m</h2>
+<p>{{ pairname(pair) }}　{{ fmt(h.most.ab) }} {{ t('点，占这一误分方向的','points,') }} {{ pct(ratio(h.most.ab,pair.n)) }}{{ t('。',' of this direction.') }}
+{% if h.high %}{{ t('在至少有 100 个真值点的区间内，误分比例最高的是','Among bins with 100 or more labels, the highest rate is at ') }} {{ h.high.name }} m{{ t('，为',', ') }} {{ pct(h.high.risk,2) }}{{ t('。','.') }}{% endif %}</p></div>
+<div><h2>{{ t('边界与内部','Boundary and interior') }}</h2>
+<p>{{ t('在上述正向错点中，','For the forward direction, ') }}{{ fmt(h.edge) }} {{ t('点距其他类别真值不超过 0.2 m，','errors lie within 0.2 m of another class. ') }}{{ fmt(pair.n-h.edge) }} {{ t('点在其余区域。','lie farther away.') }}{% if h.edge*2<pair.n %}{{ t('只检查交界处，会遗漏多数错点。','Checking only boundaries would miss most errors.') }}{% else %}{{ t('优先核对类别交界处，再单独复查内部。','Review class boundaries first, then the interior.') }}{% endif %}</p></div>
+</div>
+{{ support('flow') }}{% endcall %}{{ bottom('flow') }}</section>{% endif %}
+
+{% if 'range' in pages %}
+<section id="range">{{ brand() }}
+<h1>{{ d.title }}</h1>
+{% if proofs.get('range') %}<p class="lead">{{ d.lead }}</p>{% endif %}
+<div class="split mainfig {{ 'with-proof' if proofs.get('range') }}"><div class="dist">
+<h2>{{ t('点级召回率','Point recall') }} <small>%　/　{{ t('传感器三维距离','3D range') }} (m)</small></h2>
+<div class="scroll"><table class="recall-grid">
+<thead><tr><th scope="col">{{ t('类别','Class') }}</th>{% for g in charts.grid.labels %}<th scope="col">{{ g|replace('-','–') }}</th>{% endfor %}</tr></thead>
+<tbody>{% for name,cells in charts.grid.rows %}<tr><th scope="row">{{ name }}</th>
+{% for v in cells %}<td{% if proofs.get('range') and name==proofs.range.src and loop.index0==proofs.range.region %} class="selected-bin"{% endif %} style="background:{{ v.fill }}" title="TP / GT　{{ fmt(v.hits) }} / {{ fmt(v.gt) }}">{{ '%.1f'|format(v.rate) if v.gt else '—' }}{{ '*' if 0<v.gt<100 else '' }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+<p class="caption">{{ t('颜色越深，召回率越低。* 少于 100 个真值点，— 无真值点。','Darker = lower recall. * Fewer than 100 labels. A dash means no labels.') }}</p>
+
+{% if proofs.get('range') and ordered|length<=19 %}{{ support('range') }}{% endif %}
+</div>{% if proofs.get('range') %}{{ evidence('range') }}{% else %}<div class="rail">
+<h2>{{ lab(d.name) }}　{{ t('各距离段的漏分量','Misses by range') }}</h2>
+{% set lost=charts.lost %}
+{% for row in d.bins %}
+<div class="rank"><span>{{ row.group }} m</span>{{ bar(row.fn,lost.fn) }}<b>{{ fmt(row.fn) }}</b></div>{% endfor %}
+<div class="read"><strong>{{ t('召回率差异','Recall gap') }}</strong><p>{{ d.lead }}</p></div>
+{% if lost.fn %}<div class="read"><strong>{{ t('优先减少漏分点','Highest volume') }}</strong><p>{{ lost.group }} m {{ t('共漏分','accounts for') }} {{ fmt(lost.fn) }} {{ t('点，占该类全部漏分的','misses, or') }} {{ pct(ratio(lost.fn,d.total.fn)) }}{{ t('。',' of class misses.') }}</p></div>{% endif %}
+</div>{% endif %}</div>{{ bottom('range') }}</section>{% endif %}
+
+{% if 'space' in pages %}
+{% set s=charts.space %}
+<section id="space">{{ brand() }}
+<h1>{% if f.errors %}{{ t('距异类标注点 0.2 m 以内的错点占','Errors within 0.2 m of a different label account for') }} <b>{{ pct(ratio(s.edge,f.errors)) }}</b>{% else %}{{ t('方位、高度和边界','Geometry and boundaries') }}{% endif %}</h1>
+<p class="lead">{{ t('按相邻真值点划分，共有','Grouped by label proximity,') }} {{ fmt(s.edge) }} {{ t('个边界错点，另有','errors lie near a boundary and') }} {{ fmt(f.errors-s.edge) }} {{ t('个内部错点。','away from one.') }}</p>
+{% call spread('space') %}
+<div class="split equal geometry">
+{% for g in s.groups %}
+<div>
+<h2>{{ t('车辆方位','Ego direction') if loop.first else t('高度分布','Height') }} <small>{{ t('按自车方向','Ego coordinates') if loop.first else t('z 轴 · 米','z · meters') }}</small></h2>
+{% if proofs.get("space") %}
+<table class="sector"><thead><tr><th>{{ t("区域","Group") }}</th><th>{{ t("错点数","Errors") }}</th><th>{{ t("错误率","Error rate") }}</th></tr></thead>
+<tbody>{% for row in g.rows %}<tr{% if row==g.hot %} class="highlighted"{% endif %}>
+<td>{{ row.name }}</td><td>{{ fmt(row.errors) }}</td><td>{{ pct(row.rate,2) }}</td></tr>{% endfor %}</tbody></table>
+{% else %}{{ graph(g.plot) }}{% endif %}
+<p>{% if g.hot and g.hot.errors %}{{ g.hot.name }}{{ t('的错误率最高，',' has the highest rate, with ') }}{{ fmt(g.hot.valid) }} {{ t('个有效点中错分','points including') }} {{ fmt(g.hot.errors) }} {{ t('个。','errors.') }}{% if g.hot!=g.most %}{{ t('错点最多的区域是','Most errors occur in ') }}{{ g.most.name }}{{ t('。','.') }}{% endif %}{% else %}{{ t('没有足量的分组错误可比较。','No supported error comparison.') }}{% endif %}</p>
+</div>{% endfor %}
+</div>
+<div class="split boundary">
+<div><h2>{{ t('漏分点在边界和内部的分布','Misses by boundary proximity') }}</h2>
+{% for v in s.rows %}<div class="rank"><span>{{ lab(v.name) }}</span>{{ bar(v.n,v.fn,'border') }}<b>{{ pct(v.rate) }}</b></div>{% endfor %}</div>
+<div class="rail"><h2>{{ color('#477297') }}{{ t('边界','Edge') }}　{{ color('#c4dedb') }}{{ t('内部','Interior') }}</h2>
+{% if s.rows %}{% set v=s.rows[0] %}<p>{{ lab(v.name) }}{{ t('漏分',' misses total ') }} {{ fmt(v.fn) }} {{ t('点，其中','points, including') }} {{ fmt(v.fn-v.n) }} {{ t('个在内部。复核该类时，可分别抽查两组点，判断错误是否局限于交界处。','away from the boundary. Check both subsets when reviewing this class.') }}</p>{% endif %}
+<p class="caption">{{ t('每幅图的条长按本列最大值缩放。峰值只比较有效点数达到 100 的分组。','Bars scale to the maximum in each column. Peak rates require 100 valid points per group.') }}</p></div>
+</div>
+{{ support('space') }}{% endcall %}{{ bottom('space') }}</section>{% endif %}
+
+{% if 'density' in pages %}
+{% set grid=charts.density %}
+<section id="density" class="{{ 'tight' if grid.rows|length>6 else 'medium' if grid.rows|length==6 else '' }}">{{ brand() }}
+<h1>{{ lab(d.name) }}{{ t('全漏率',' · Full miss rate') }} <b>{{ pct(ratio(charts.fully,charts.observed),2) }}</b></h1>
+<p class="lead">{{ fmt(charts.observed) }} {{ t('次观测中，有','observations include') }} {{ fmt(charts.fully) }} {{ t('次未命中任何真值点。','with no hits.') }}{{ t('同一实例逐帧计数。',' Once per object per scan.') }}　{{ source }}</p>
+{% call spread('density') %}
+<div class="density-key"><h2>{{ t('水平距离与单个实例的真值点数','Horizontal range and points per object') }}</h2><span>{{ t('全漏率','Miss rate') }}　{{ t('全漏次数 / 观测次数','Misses / observations') }}</span></div>
+<table class="miss-grid">
+<thead><tr><th scope="col">{{ t('距离','Range') }}</th>{% for name in grid.labels %}<th scope="col">{{ name }} {{ t('点','pts') }}</th>{% endfor %}</tr></thead>
+<tbody>{% for band,cells in grid.rows %}<tr>
+<th scope="row">{{ band }} m</th>
+{% for v in cells %}<td{% if proofs.get('density') and (band,grid.labels[loop.index0]) in proofs.density.cells %} class="selected-bin"{% endif %} style="background:{{ v.fill }}" data-bin="{{ grid.labels[loop.index0] }} {{ t('点','pts') }}">
+{% if v.n %}<b>{{ pct(v.rate) }}{{ '*' if v.n<20 else '' }}</b><span>{{ fmt(v.miss) }} / {{ fmt(v.n) }}</span>{% else %}<em>—</em>{% endif %}</td>{% endfor %}
+</tr>{% endfor %}</tbody>
+<tfoot><tr><th scope="row">{{ t('全部距离','All ranges') }}</th>
+{% for v in grid.totals %}<td data-bin="{{ grid.labels[loop.index0] }} {{ t('点','pts') }}"><b>{{ pct(v.rate) }}{{ '*' if 0<v.n<20 else '' }}</b>{% if v.n %}{{ bar(v.miss,v.n,'sea') }}{% endif %}</td>{% endfor %}</tr></tfoot>
+</table>
+<p class="density-key footnote">{{ t('* 少于 20 次观测，灰底显示。— 没有观测。','* Fewer than 20 observations. A dash means no observations.') }}{% if grid.empty %}　{{ t('没有样本的距离段','No samples at') }}　{{ grid.empty|join(' / ') }} m{% endif %}</p>
+<p class="density-contrast"><b>{{ t('同距离比较','Within range') }}</b>{{ d.finding }}{% if topics.get('density') and topics.density.shot %} <a class="next-study" href="#tab-density">{{ t('高点数全漏案例','Dense miss') }} →</a>{% endif %}</p>
+{% if proofs.get('density') %}<p class="caption">{{ t('按距离接近、召回有差异选例。框选组的全漏率按全部观测计算。','Examples favor similar range and contrasting recall. Rates use all observations.') if proofs.density.views|length==2 else t('框选格为图示观测所在组。','The outline locates the example.') }}</p>{% endif %}{% endcall %}{{ bottom('density') }}</section>{% endif %}
+
+{% if 'concentration' in pages %}
+{% set v=charts.concentration %}{% set unit=t('个帧段','windows') if v.windows else t('个场景','scenes') %}
+<section id="concentration">{{ brand() }}
+<h1>{{ t('错点最多的','Top') }} {{ v.count }} {{ unit }}{{ t('占全部错点的',' account for') }} <b>{{ pct(v.share) }}</b>{{ t('',' of errors') }}</h1>
+<p class="lead">{{ t('这组数据包含','This subset covers') }} {{ fmt(v.scans) }} {{ t('帧，占有效点的','scans and') }} {{ pct(v.load) }}{{ t('，合计错分',' of valid points, with') }} {{ fmt(v.total) }} {{ t('点。','errors.') }}</p>
+{% call spread('concentration') %}
+<div class="split cumulative">
+<div class="curve"><h2>{{ color('#42698c') }}{{ t('累计错点占比','Cumulative errors') }}　{{ color('#147a79') }}{{ t('累计有效点占比','Cumulative valid points') }}</h2>{{ graph(v.plot) }}</div>
+<div class="rail"><h2>{{ t('该组错误率','Subset error rate') }}　<b>{{ pct(ratio(v.total,v.points),2) }}</b></h2>
+<p>{{ t('整体错误率为','Overall error rate') }} {{ pct(ratio(f.errors,meta.points),2) }}{{ t('。该组为整体的','. This group runs at') }} {{ '%.2f'|format(v.lift) }} {{ t('倍。','times that rate.') }}</p>
+<p class="caption">{{ t('按错点数降序累加，竖线为前 10%（向上取整）。','Sorted by descending errors. The line marks the top 10% rounded up.') }}
+{% if v.windows %}{{ t('按原始帧号每 100 帧一段。','Native scan numbers grouped in blocks of 100.') }}{% endif %}
+{{ t('只统计有有效点的帧。','Only scans with valid points count.') }}</p></div></div>
+<h2 class="sub">{{ t('优先复核范围','Where to inspect first') }}　<small>{{ t('从','Top groups from') }} {{ v.n }} {{ unit }}{{ t('中按错点数排序',' by error volume') }}</small></h2>
+<div class="scroll"><table class="compact">
+<thead><tr>{% for x in t(['场景 / 序列','帧号','有效帧','错误点数','错误率'],['Scene / sequence','Scans','Valid','Errors','Error rate']) %}<th>{{ x }}</th>{% endfor %}</tr></thead>
+<tbody>{% for z in v.rows %}<tr><td title="{{ z.scene }}">{{ z.scene|replace('segment-','')|replace('_with_camera_labels','') }}</td><td>{{ scan(z.a) }} – {{ scan(z.b) }}</td><td>{{ z.n }}</td><td><span class="vol">{{ bar(z.errors,v.peak) }}</span>{{ fmt(z.errors) }}</td><td><b>{{ pct(z.rate,2) }}</b></td></tr>{% endfor %}</tbody>
+</table></div>
+{% endcall %}{{ bottom('concentration') }}</section>{% endif %}
+{% if 'frames' in pages %}
+{% set v=charts.frames %}
+<section id="frames">{{ brand() }}
+<h1>{{ t('单帧错误率','Per-scan error rate') }}　{{ t('中位数','Median') }} <b>{{ pct(v.median,2) }}</b>　 P95 <b>{{ pct(v.p95,2) }}</b></h1>
+{% call spread('frames') %}
+<div class="plothead"><h2>{{ t('按所选帧次序排列','Scans in selection order') }} <small>{{ t('每柱最多','Up to') }} {{ v.size }} {{ t('帧','scans per bin') }}</small></h2><div>{{ color('#42698c') }}{{ t('区间错点占比','Pooled') }}　{{ color('#afcbd9') }}{{ t('单帧峰值','Peak') }}　{{ color('#147a79') }}{{ t('中位数','Median') }}</div></div>
+{{ graph(v.plot) }}
+<p class="caption">{{ t('横轴为有有效点的帧序号。区间按点数加权，分位数按帧计算。','The x-axis indexes scans with valid points. Bars pool points, percentiles weight each scan equally.') }}</p>
+<h2 class="sub">{{ t('单帧错误率最高的帧','Highest scan error rates') }} <small>{{ t('场景与帧号可在回放中直接定位','Native scene and scan IDs') }}</small></h2>
+<div class="scroll"><table class="compact">
+<thead><tr>{% for x in t(['场景 / 序列','帧号','有效点','错误点','错误率','帧 mIoU'],['Scene / sequence','Scan','Valid points','Errors','Error rate','Scan mIoU']) %}<th>{{ x }}</th>{% endfor %}</tr></thead>
+<tbody>{% for scene,n,valid,bad,miou,rate,pos in v.worst %}<tr><td title="{{ scene }}">{{ scene|replace('segment-','')|replace('_with_camera_labels','') }}</td><td>{{ scan(n) }}</td><td>{{ fmt(valid) }}</td><td>{{ fmt(bad) }}</td><td><b>{{ pct(rate,2) }}</b></td><td>{{ pct(miou,2) }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if f.errors %}{% call note(t('错点最多','Peak count')) %}{{ v.most[0]|replace('segment-','')|replace('_with_camera_labels','') }}　/　{{ scan(v.most[1]) }}　·　{{ fmt(v.most[3]) }} {{ t('个错点，占本帧有效点的','errors, or') }} {{ pct(ratio(v.most[3],v.most[2])) }}{{ t('。',' of valid points.') }}{% endcall %}{% endif %}
+{% endcall %}{{ bottom('frames') }}</section>{% endif %}
+
+{% for a in plates %}
+{% set id='case'~loop.index0 %}{% set c=a.case %}
+<section id="{{ id }}" class="case">{{ brand() }}
+<h1>{{ a.title }}</h1>
+<p class="address">{{ c.scene }}　/　{{ t('帧','Scan') }} {{ scan(c.focus) }}{% if a.n>1 %}　·　{{ t('片段','Window') }} {{ scan(c.first) }} – {{ scan(c.last) }}{% endif %}{% if c.kind=='object' %}　·　{{ t('估计实例','Estimated ID') if data.dataset=='waymo' else t('实例','Object') }} {{ c.uid }}{% endif %}　·　#{{ c.id }}</p>
+{% if a.images %}
+{% set whole=a.whole.stats %}
+<div class="trio">
+<div>{{ t('原始标注','Ground truth') }} <small>{{ t('有效点','Valid') }} {{ fmt(whole.valid) }}</small></div>
+<div>{{ t('模型预测','Prediction') }} <small>mIoU {{ pct(whole.miou,2) }}</small></div>
+<div>{{ t('整帧正误','Correctness') }} <small>{{ t('点准确率','Accuracy') }} {{ pct(whole.accuracy,2) }}</small></div>
+</div>
+<img class="triptych" src="{{ a.whole.uri }}" alt="{{ t('同一帧的标注、模型预测与逐点正误','Aligned full scan, labels, predictions and point correctness') }}">
+<div class="key"><div>{% for name in [meta.names[a.patch.src],meta.names[a.patch.dst]]|unique %}{{ color(a.whole.palette.get(name,'#8ba9bb')) }}{{ lab(name) }}　{% endfor %}{{ t('白框标记案例位置','White corners mark this case') }}</div>
+<div>{{ color('#3fb09f') }}{{ t('正确','Correct') }} {{ fmt(whole.correct) }}　{{ color('#fb6c54') }}{{ t('错误','Wrong') }} {{ fmt(whole.errors) }}　{{ color('#546472') }}{{ t('忽略','Ignored') }} {{ fmt(whole.ignored) }}</div></div>
+<div class="split evidence">
+<div class="photos"><div class="split">
+{% for pic,title in [('plan',t('俯视定位','Top view')),('detail',t('局部放大','Detail'))] %}<figure><img src="{{ a.images[pic] }}" alt="{{ title }}"><figcaption>{{ title }}　{% if pic=='plan' or not a.correct %}{{ color('#ffbe3b' if a.fp else '#ff6543') }}{{ t('误报','FP') if a.fp else t('漏分','Miss') }} {{ fmt(a.error) }}{% else %}{{ color('#55ddbe') }}{{ t('命中','Hit') }} {{ fmt(a.correct) }}{% endif %}</figcaption></figure>{% endfor %}
+</div></div>
+<div class="rail"><h2>{% if c.kind=='pair' %}{{ t('本帧'+a.name+'真值点的预测分布','Predictions on true '+a.name) }}{% else %}{{ t('定位帧误报来源' if a.fp else '定位帧误分去向','False positives by label' if a.fp else 'Errors by prediction') }}{% endif %}</h2>
+{% for name,n in a.details[:3] %}{% set denom=c.support if c.kind=="pair" else a.error %}
+<div class="rank"><span>{{ lab(name) }}</span>{{ bar(n,denom,'sea' if c.kind=='pair' and name==meta.names[c.cls] else '') }}<b>{{ fmt(n) }}　{{ pct(ratio(n,denom)) }}</b></div>{% endfor %}
+{% if a.n>1 and a.bars %}<div class="timeline">{% for start,end,n,fn in a.bars %}<div style="height:{{ n/a.peak*100 }}%" title="{{ start }} – {{ end }} · {{ fn }} / {{ n }}"><i style="height:{{ fn/n*100 if n else 0 }}%"></i></div>{% endfor %}</div><div class="timeline-key">{{ c.first }} <span>{{ color('#cf7661') }}{{ t('漏分','Miss') }}　{{ color('#409995') }}{{ t('命中','Hit') }}　{{ a.step }} {{ t('帧/柱','scans/bar') }}</span> {{ c.last }}</div>
+{% elif c.kind=='pair' %}{% set misses=c.support-a.correct %}
+<p class="caption">{{ t('该方向占该类全部漏分的','Share of class misses') }} <strong>{{ pct(ratio(a.error,misses)) }}</strong>　{{ fmt(a.error) }} / {{ fmt(misses) }} {{ t('点','pts') }}</p>
+{% elif whole.transitions %}{% set major=whole.transitions[0] %}
+<p class="caption">{{ t('整帧最多','Scan leader') }}　{{ lab(major.truth) }} → {{ lab(major.prediction) }}　{{ fmt(major.points) }} {{ t('点','pts') }}</p>{% endif %}
+</div></div>
+{% else %}{{ absent() }}{% endif %}
+{% if a.study %}
+<div class="note"><b>{{ t('点云解读','Reading') }}</b><div>{{ a.study.observation }} {{ a.study.history or a.study.caution }}
+<a class="next-study" href="#study{{ loop.index0 }}">{{ t('原因与验证','Test the hypothesis') }} →</a></div></div>
+{% else %}{% call note(t('统计范围','Scope')) %}{{ a.note }}{% endcall %}{% endif %}
+{{ bottom(id) }}</section>
+{% if a.study %}{% include 'publication_study.html' %}{% endif %}
+{% endfor %}
+{% include 'publication_evidence.html' %}
+{% include 'publication_extra.html' %}
+
+<section id="actions">{{ brand() }}
+<h1>{{ t('复核优先级与验收依据','Review priorities and retest measures') }}</h1>
+{% set studies=plates|selectattr('study')|list %}
+{% if studies %}
+{% for a in plates %}{% if a.study %}
+{% set u=a.study %}{% set c=a.case %}
+<div class="task"><b>{{ num(loop.index) }}</b><div><h2><a href="#study{{ loop.index0 }}">{{ u.src }} → {{ u.dst }}　/　{{ t('帧','Scan') }} {{ scan(c.focus) }}　{{ t('查看证据','Evidence') }} ↗</a></h2>
+<p>{% if c.kind=='object' %}
+{% if data.dataset=='waymo' %}{{ t('先核实每帧聚类是否属于同一目标，再沿估计轨迹检查。','Verify the cluster association before treating this as one track.') }}{% else %}{{ t('沿实例','Follow ID') }} {{ c.uid }} {{ t('逐帧核对轮廓。','scan by scan.') }}{% endif %}
+{% if a.n>1 %}{{ t('标出首次恢复命中的帧，复测时比较最长连续全漏帧数，同时记录误分类别有没有改变。','Find the first recovery. Compare the longest complete miss and note changes in the wrong label.') }}{% else %}{{ t('复核该实例的点级召回率，并检查同距离的其他实例是否同样失效。','Verify recall for this object and check independent objects at matched range.') }}{% endif %}
+{% elif a.fp %}{{ t('先从原始真值确认误报来源。复测既看误报有没有减少，也看原本命中的目标有没有被漏掉。','Verify original labels of false positives. Check whether reducing them creates new misses.') }}
+{% elif a.patch.near.errors %}{{ t('将紧邻点与其余点分别复测。若交界处改善但外围错误增加，叠加原始标注查看边界是否整体偏移。','Retest adjacent and remaining points separately. If their results diverge, look for a shifted boundary.') }}
+{% else %}{{ t('这处错误超出了两类相接的范围。抽查其他有相同真值类别、距离与点数相近的独立样本，确认是否重复出现。','Look beyond class boundaries. Check for recurrence on independent examples at matched range and point count.') }}{% endif %}</p>
+</div></div>
+{% endif %}{% endfor %}
+<div class="task"><b>{{ num(plates|length+1) }}</b><div><h2>{{ t('用相同的点验证修复','Verify on identical point sets') }}</h2>
+<p>{{ t('固定帧、点序和真值。只有错点回到真值类别才计为修复。改判为另一错误类别仍算错误。另列原本正确、复测后出错的点，再检查未参与排查的场景。','Keep scans, point order and labels fixed. A changed prediction only counts as a fix if it matches ground truth. Count newly wrong points separately, then test untouched scenes.') }}</p>
+</div></div>
+{% elif low %}
+<div class="task"><b>01</b><div><h2>{{ lab(low.category) }}　/　{{ t('先确认样本量与误分去向','Verify support and error destinations') }}</h2>
+<p>{{ head[0] }} {% if low.missed_points %}{{ t('复测重点核对','Retest') }} {{ lab(low.category) }} → {{ lab(low.missed_as) }} {{ t('的','for') }} {{ fmt(low.missed_points) }} {{ t('个错点，同时记录该类新增误报。','errors. Count new false positives separately.') }}{% endif %}</p></div></div>
+{% if pair %}
+<div class="task"><b>02</b><div><h2>{{ pairname(pair) }}　/　{{ t('双向核对','Check both directions') }}</h2>
+<p>{{ t('合计','Total') }} {{ fmt(pair.n+pair.reverse) }} {{ t('个错点，占全部错点的','errors,') }} {{ pct(ratio(pair.n+pair.reverse,f.errors)) }}{{ t('。用相同帧和点序复测，分别记录正向、反向、已修复和新增的错误。',' of all errors. Keep scans and point order fixed. Record each direction, fixes and regressions separately.') }}</p></div></div>
+{% endif %}
+{% if fp and fp.fp %}
+<div class="task"><b>{{ '03' if pair else '02' }}</b><div><h2>{{ lab(fp.category) }}　/　{{ t('控制误报','Monitor false positives') }}</h2>
+<p>{{ fmt(fp.fp) }} {{ t('个误报点中，有','false positives include') }} {{ fmt(fp.fp_points) }} {{ t('个来自','from ') }}{{ lab(fp.fp_from) }}{{ t('。复测时同时检查召回率，当前为','. Track recall alongside false positives. Current recall') }} {{ pct((rows|selectattr('category','equalto',fp.category)|first).recall,2) }}{{ t('。','.') }}</p></div></div>
+{% endif %}
+{% else %}<p>{{ head[0] }}</p>{% endif %}
+<div class="methods"><h2>{{ t('评测范围与口径','Scope and definitions') }}</h2>
+<p>{{ ds }}　/　{{ data.model }}　/　{{ scope }}　/　{{ fmt(meta.coverage.ok) }} {{ t('帧','scans') }}　·　{{ source }}</p>
+{% if 'cases' in parts %}<p>{{ t('案例筛选','Case filters') }}　{{ filt }}　·　{{ fmt(meta.matching) }} {{ t('个匹配案例，案例可能重叠。','matching cases, potentially overlapping.') }}</p>{% endif %}
+<p>{{ t('点级指标合并所选帧的有效标注点，忽略点不计。mIoU 对并集非零的类别取平均。案例筛选只影响案例和文字重点，不改变全局指标。','Pool valid labels across selected scans. Mean IoU excludes zero-union classes. Case filters focus the narrative and examples without altering pooled scores.') }}</p>
+{% if studies %}<p>{{ t('各图按本章范围取样。误分方向取该方向错点最多的帧，放大错点集中的局部。样例用于复核错误形态，发生率以整组统计为准。','Each sample follows its plot. Directional examples use the peak scan for that error and zoom in on a cluster. Use the aggregate for prevalence.') }}</p>{% endif %}
+<p>{{ t('归档版本','Revision') }}　{{ data.revision }}</p></div>
+{{ bottom('actions') }}</section>
+{% if topics %}{% include 'publication_appendix.html' %}{% endif %}
+</main></body></html>

@@ -1,0 +1,38 @@
+<div data-waymo-pair aria-live="polite">
+    <p data-pair-status></p>
+    <code data-pair-code></code>
+    <p data-pair-instruction></p>
+</div>
+<script>
+(async () => {
+    const panel = document.querySelector("[data-waymo-pair]");
+    if (!panel || panel.dataset.running) return;
+    panel.dataset.running = "1";
+    const en = document.documentElement.dataset.driveLang === "en";
+    const status = panel.querySelector("[data-pair-status]");
+    const code = panel.querySelector("[data-pair-code]");
+    const hint = panel.querySelector("[data-pair-instruction]");
+    status.textContent = en ? "Requesting a device code…" : "正在获取设备确认码…";
+    try {
+        const response = await fetch("/device/waymo/request", {method:"POST", cache:"no-store"});
+        if (!response.ok) throw new Error();
+        const grant = await response.json();
+        if (grant.state === "device") { location.reload(); return; }
+        status.textContent = en ? "Device code" : "这台设备的确认码";
+        code.textContent = grant.code;
+        hint.textContent = en ? "Enter this code in Waymo → Settings on the workstation. Keep this page open until replay starts."
+            : "将确认码发到当前 Codex 对话，或在工作站的 Waymo「设置 → 设备确认码」中确认。保持本页打开，确认后自动进入回放。";
+        const until = Date.now() + 600000;
+        while (panel.isConnected && Date.now() < until) {
+            await new Promise(done => setTimeout(done, 2500));
+            if (!panel.isConnected) return;
+            const result = await fetch("/device/waymo/status", {cache:"no-store"});
+            if (result.ok && (await result.json()).connected) { location.reload(); return; }
+        }
+        code.textContent = ""; hint.textContent = "";
+        status.textContent = en ? "Code expired. Refresh to reconnect." : "确认码已过期，刷新后可重新连接。";
+    } catch {
+        status.textContent = en ? "Could not connect. Refresh to try again." : "连接中断，请刷新后重试。";
+    }
+})();
+</script>

@@ -1,0 +1,44 @@
+<section class="curve">
+  <header>
+    <div class="value"><span class="metric-name"></span><strong></strong></div>
+    <div class="metrics" role="group">
+      <button type="button" data-m="recall"></button>
+      <button type="button" data-m="iou">IoU</button>
+      <button type="button" data-m="precision"></button>
+      <button type="button" data-m="f1">F1</button>
+    </div>
+  </header>
+  <div class="countline"></div>
+  <div class="scene-tools" hidden>
+    <select aria-label="Scene"></select>
+    <span></span>
+  </div>
+  <div class="plot">
+    <canvas class="main" tabindex="0"></canvas>
+    <canvas class="cursor" aria-hidden="true"></canvas>
+    <div class="tip" hidden></div>
+  </div>
+  <div class="key"><span class="note"></span><span class="hint"></span></div>
+  <div class="rail">
+    <canvas class="overview"></canvas>
+    <div class="selection">
+      <div class="handle start" role="slider" tabindex="0"></div>
+      <div class="handle end" role="slider" tabindex="0"></div>
+    </div>
+  </div>
+  <div class="tools">
+    <div class="interval">
+      <span class="range-name"></span>
+      <input class="from" type="number" step="1" inputmode="numeric">
+      <span>–</span>
+      <input class="to" type="number" step="1" inputmode="numeric">
+      <span class="length"></span>
+    </div>
+    <div class="pager">
+      <button class="prev" type="button"><svg viewBox="0 0 16 16"><path d="m10 3-5 5 5 5"/></svg></button>
+      <button class="next" type="button"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></button>
+      <button class="all" type="button"></button>
+    </div>
+  </div>
+  <div class="error" role="alert" hidden></div>
+</section>

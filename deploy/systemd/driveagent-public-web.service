@@ -1,0 +1,19 @@
+[Unit]
+Description=DriveAgent-3D anonymous research workspace
+
+[Service]
+WorkingDirectory=%h/DriveAgent-3D
+Environment=DRIVEAGENT_PUBLIC=1 DRIVEAGENT_PUBLIC_GPT=1
+Environment=PYTHON_DOTENV_DISABLED=1 OPENAI_AGENTS_DISABLE_TRACING=1
+Environment=CUDA_VISIBLE_DEVICES=-1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+UnsetEnvironment=OPENAI_API_KEY OPENAI_ADMIN_KEY OPENAI_BASE_URL
+ExecStart=%h/DriveAgent-3D/.venv/bin/python -B -m streamlit run deploy/public_web.py --server.address=0.0.0.0 --server.port=18502 --server.headless=true --server.fileWatcherType=none --server.enableWebsocketCompression=true --server.enableAgentApi=false --browser.gatherUsageStats=false --client.showErrorDetails=none
+Restart=on-failure
+RestartSec=5
+MemoryHigh=3G
+MemoryMax=6G
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

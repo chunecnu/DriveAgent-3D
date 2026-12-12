@@ -1,0 +1,33 @@
+{# Only constructed for a point-verified case. Colors in the first two views are identical. #}
+{% set i=loop.index0 %}{% set u=a.study %}{% set patch=a.patch %}
+<section id="study{{ i }}" class="study">{{ brand() }}
+<h1>{{ u.src }} <em>→</em> {{ u.dst }}　<span>{{ u.title }}</span></h1>
+<div class="study-address"><a href="#case{{ i }}">← {{ tabs[id] }}　#{{ c.id }}</a>　{{ c.scene }}　/　{{ t('帧','Scan') }} {{ scan(c.focus) }}　·　{{ u.where }}</div>
+<div class="patch-views">
+{% for title in t(['局部真值','同位置预测','错点'],['Ground truth','Prediction','Errors']) %}
+<figure><h2>{{ title }}{% if loop.last %}<small>{{ t('窗口内 / 案例本帧','Local / case scan') }}　{{ fmt(patch.local.errors) }} / {{ fmt(patch.extent) }} {{ t('点','pts') }}</small>{% endif %}</h2>
+<img src="{{ patch.images[loop.index0] }}" alt="{{ title }} · {{ u.src }} → {{ u.dst }} · {{ u.where }}">
+{% if loop.first %}<figcaption>{{ color(u.inks[0]) }}{{ u.src }}　{{ color(u.inks[1]) }}{{ u.dst }}{% if u.other %}　{{ color(u.inks[2]) }}{{ u.other }}{% endif %}</figcaption>
+{% elif loop.last %}<figcaption>{{ color(u.inks[3]) }}{{ t('紧邻','Near') }} {{ u.dst }}{{ t('真值',' GT') }} {{ fmt(patch.near.errors) }}　{{ color(u.inks[4]) }}{{ t('未紧邻','Other') }} {{ fmt(patch.away.errors) }}</figcaption>
+{% else %}<figcaption>{{ t('与真值同色，灰色为背景','Shared colors, gray for context') }}</figcaption>{% endif %}
+</figure>{% endfor %}
+</div>
+<div class="study-body">
+<div class="reading">
+{% for name,body in [(t('错在哪里','Observation'),u.observation+' '+u.caution),(t('可能原因','Hypothesis'),u.hypothesis),(t('如何验证','Verification'),u.check)] %}
+<div><h2>{{ name }}</h2><p>{{ body }}</p></div>
+{% endfor %}
+</div>
+<div class="rates">
+<h2>{{ u.src }} → {{ u.dst }} <small>{{ t('误分率','Error rate') }}</small></h2>
+{% set by_height=not patch.near.support and patch.high.support>0 %}
+{% set compare=[(t('高于中位数','Above median'),patch.high),(t('不高于中位数','At or below'),patch.low)] if by_height else [(t('紧邻','Near'),patch.near),(t('未紧邻','Other'),patch.away)] %}
+{% for name,sample in [(t('窗口内','Local'),patch.local)]+compare+([(t('同帧窗口外','Outside'),patch.outside)] if patch.outside.support else []) %}
+<div class="test-rate"><div>{{ name }}<span>{{ fmt(sample.errors) }} / {{ fmt(sample.support) }}</span><b>{{ pct(sample.rate) }}</b></div>
+{% if sample.support %}{{ bar(sample.errors,sample.support,'sea' if loop.index in [2,3] else '') }}{% endif %}</div>
+{% endfor %}
+<p class="small">{{ t('分母为各组'+u.src+'真值点数。','Denominator · true '+u.src+' points. ') }}{% if by_height %}{{ t('中位数按窗口内该类点的高度计算。','Split by local median height.') }}{% endif %}</p>
+</div>
+</div>
+<p class="patch-method">{{ t('俯视','Plan') if u.plan else t('立面','Elevation') }}{% if patch.height_gap %} · {{ t('虚线标记高度空档','Dashed lines mark the gap') }}{% endif %}　{{ t('取该方向错点最密的 1 m 网格，以离格心最近的错点为中心取水平半径 2 m。紧邻指距误判类别真值点不超过 20 cm（三维）。','2 m radius around the error nearest the center of the busiest 1 m cell. Near · within 20 cm of a true point of the predicted class in 3D.') }}</p>
+{{ bottom('study'~i) }}</section>

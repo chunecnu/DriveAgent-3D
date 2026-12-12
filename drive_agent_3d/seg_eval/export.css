@@ -1,0 +1,29 @@
+[data-testid=stDialog]:has(.seg-export-label) {align-items:center}
+[data-testid=stDialog] > div:has(.seg-export-label) {background:var(--wb-panel);max-width:min(456px,calc(100vw - 28px));margin:auto;overflow:hidden;border-radius:14px}
+[role=dialog]:has(.seg-export-label) {
+ --st-background-color:var(--wb-panel);--st-secondary-background-color:var(--wb-quiet);
+ --st-text-color:var(--wb-ink); --st-border-color:var(--wb-rule);
+ color:var(--wb-ink);background:var(--wb-panel);border-radius:14px;max-height:calc(100dvh - 36px);overflow-y:auto;
+ width:100%;font-family:var(--wb-font)
+}
+[role=dialog]:has(.seg-export-label) [data-testid=stVerticalBlock] {gap:14px}
+[role=dialog]:has(.seg-export-label) :is(h2,h3) {font-size:19px;letter-spacing:-.02em;color:var(--wb-ink)}
+.seg-export-label {color:var(--wb-ink);display:grid;gap:3px;padding:0 0 15px; border-bottom:1px solid var(--wb-rule);overflow-wrap:anywhere}
+.seg-export-label strong {font-size:14px;font-weight:600}
+.seg-export-label span {font-size:12px;color:var(--wb-sub);line-height:1.65}
+.seg-export-heading,[role=dialog]:has(.seg-export-label) [data-testid=stWidgetLabel] p {font-size:13px;font-weight:600}
+.seg-export-heading {color:var(--wb-ink)}
+[role=dialog]:has(.seg-export-label) [data-testid=stCaptionContainer] p {color:var(--wb-sub)!important}
+[role=dialog]:has(.seg-export-label) button:not([data-variant]):not([data-testid]) {color:var(--wb-ink)}
+[role=dialog]:has(.seg-export-label) button:not([data-variant]):not([data-testid]) svg {fill:currentColor}
+[role=dialog]:has(.seg-export-label) button[data-variant=segmented_control] {min-height:36px;font-size:13px;background:var(--wb-panel);color:var(--wb-ink);border-color:var(--wb-rule)}
+[role=dialog]:has(.seg-export-label) button[data-variant=segmented_control]:hover {background:var(--wb-quiet)}
+[role=dialog]:has(.seg-export-label) button[data-variant=segmented_control] :is(p, [data-testid=stMarkdownContainer]) {color:var(--wb-ink)!important}
+[role=dialog]:has(.seg-export-label) button[data-variant=segmented_control][aria-checked=true] {color:var(--wb-panel);background:var(--wb-ink);border-color:var(--wb-ink)}
+[role=dialog]:has(.seg-export-label) button[data-variant=segmented_control][aria-checked=true] :is(p, [data-testid=stMarkdownContainer]) {color:var(--wb-panel)!important}
+[role=dialog]:has(.seg-export-label) [class*="st-key-seg_export_"][class*="_checks"] {display:grid;gap:0;max-height:min(29dvh,240px);overflow-y:auto;margin-top:-7px}
+[role=dialog]:has(.seg-export-label) [data-testid=stCheckbox] label {padding-block:5px;width:100%}
+[role=dialog]:has(.seg-export-label) [data-testid=stCheckbox] [data-testid=stWidgetLabel] p {font-weight:400;font-size:14px}
+[role=dialog]:has(.seg-export-label) [data-testid=stDownloadButton] button {min-height:42px;background:var(--wb-ink);border:0;color:var(--wb-panel);border-radius:7px}
+[role=dialog]:has(.seg-export-label) [data-testid=stDownloadButton] button :is(p, [data-testid=stMarkdownContainer]) {color:var(--wb-panel)!important;font-weight:600}
+[role=dialog]:has(.seg-export-label) [data-testid=stDownloadButton] button:hover {opacity:.88}

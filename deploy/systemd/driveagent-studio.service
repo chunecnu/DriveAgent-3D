@@ -1,0 +1,12 @@
+[Unit]
+Description=DriveAgent-3D Streamlit workspace
+
+[Service]
+Type=simple
+WorkingDirectory=%h/DriveAgent-3D
+ExecStart=%h/DriveAgent-3D/.venv/bin/python -m streamlit run app.py --server.address=127.0.0.1 --server.port=8501 --server.headless=true --browser.gatherUsageStats=false
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

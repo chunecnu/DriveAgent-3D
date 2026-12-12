@@ -1,0 +1,34 @@
+{% if 'sequence' in pages %}
+<section id="sequence">{{ brand() }}
+<h1>{{ t('同一案例在不同帧的表现','Selected scans in context') }}</h1>
+<p class="lead">{{ t('每行使用同一自车坐标范围，车头向上。','Within each row, the ego frame and scale are fixed. Forward is up.') }}　{{ color('#ff6543') }}{{ t('漏分','Miss') }}　{{ color('#ffbe3b') }}{{ t('误报','FP') }}　{{ color('#55ddbe') }}{{ t('命中','Hit') }}</p>
+{% for a in plates %}{% if a.strip %}{% set c=a.case %}
+<div class="series"><h2><a href="#case{{ loop.index0 }}">{{ tabs['case'~loop.index0] }}　/　{{ a.name }}{% if c.kind=='object' %}　{{ t('实例','Object') }} {{ c.uid }}{% elif c.kind=='pair' %} → {{ lab(meta.names[c.major]) }}{% else %}　{{ t('误报','FP') }}{% endif %}</a>
+<small>{{ (t('估计关联，需复核身份','Estimated association, verify ID') if data.dataset=='waymo' else t('同一实例','Same object')) if c.kind=='object' else t('按类别统计，未关联个体','Class totals, no object tracking') }}</small></h2>
+<div class="split">{% for v in a.strip %}
+<figure><img src="{{ v.image }}" alt="{{ t('帧','Scan') }} {{ v.n }}">
+<figcaption><strong>{{ t('帧','Scan') }} {{ scan(v.n) }}</strong>　{{ t('误报','FP') if a.fp else t('漏分','Missed') if c.kind=='object' else t('该方向','Pair') }} {{ fmt(v.bad) }} / {{ fmt(v.denom) }}　<b>{{ pct(ratio(v.bad,v.denom)) }}</b></figcaption></figure>
+{% endfor %}</div>
+</div>
+{% endif %}{% endfor %}
+<p class="caption">{{ t('分母为相应帧的实例或来源类别真值点数。误报以该类预测点数为分母。','Denominators are object or source-class labels in each scan. False positives use predicted class counts.') }}</p>
+{{ bottom('sequence') }}</section>{% endif %}
+
+{% if 'cameras' in pages %}
+{% set cameras=plates|selectattr('photo')|list %}
+<section id="cameras">{{ brand() }}
+<h1>{{ t('相机视角下的错误位置','Camera projections') }}</h1>
+<p class="lead">{{ t('仅显示投影点数最多的相机。标记表示进入相机视锥的错点，没有判断遮挡。','The camera with the most projected points is shown for each case. Markers indicate projections without an occlusion test.') }}</p>
+{% for a in plates %}{% if a.photo %}{% set v=a.photo %}
+<div class="split photo {{ 'single-photo' if cameras|length==1 else '' }}">
+<div class="photo-pair split">
+<figure><img src="{{ v.raw }}" alt="{{ v.channel }}"><figcaption>{{ t('原始图像','Camera') }}　·　{{ v.channel }}</figcaption></figure>
+<figure><img src="{{ v.uri }}" alt="{{ v.channel }}"><figcaption>{{ t('错点投影','Projected errors') }}　·　Δt {{ '%+.1f'|format(v.dt*1000) }} ms</figcaption></figure>
+</div>
+<div class="explanation"><h2><a href="#case{{ loop.index0 }}">{{ tabs['case'~loop.index0] }}　/　{{ t('帧','Scan') }} {{ scan(a.case.focus) }}</a></h2>
+<p>{{ a.title }}</p>
+<p class="lead">{{ fmt(v.visible) }} / {{ fmt(a.error) }} {{ t('错点落入画面','errors projected') }}</p>
+{{ bar(v.visible,a.error,'sea') }}
+<p class="caption">{% if a.study and v.visible %}<a class="next-study" href="#study{{ loop.index0 }}">{{ t('对照局部真值','Verify against labels') }} →</a>　{{ t('先查原图中目标轮廓，再看投影是否越过轮廓。','Inspect the outline in the original, then compare projected points.') }}{% else %}{{ t('投影覆盖','Projection coverage') }}　{{ pct(ratio(v.visible,a.error)) }}{% endif %}</p>
+</div></div>{% endif %}{% endfor %}
+{{ bottom('cameras') }}</section>{% endif %}

@@ -1,0 +1,35 @@
+html[data-drive-tone] .st-key-audit_toolbar {padding-top:14px;gap:12px}
+html[data-drive-tone] .st-key-audit_toolbar .audit-heading {font-size:21px;line-height:36px;margin:0;padding:0 8px 0 0;white-space:nowrap;}
+html[data-drive-tone] .st-key-audit_toolbar :is(button,[data-baseweb=select]>div) {border-radius:4px;}
+html[data-drive-tone] .st-key-audit_export button {background:var(--wb-ink);color:var(--wb-panel);border-color:var(--wb-ink)}
+html[data-drive-tone] .st-key-audit_export button * {color:inherit}
+html[data-drive-tone] .st-key-audit_tabs {border-bottom:1px solid var(--wb-rule);padding-top:2px;margin-bottom:8px}
+html[data-drive-tone] .st-key-audit_tabs [role=radiogroup] {gap:26px;}
+html[data-drive-tone] .st-key-audit_tabs [role=radiogroup] label {padding:9px 0 11px;margin:0;cursor:pointer;border-bottom:2px solid transparent}
+html[data-drive-tone] .st-key-audit_tabs [data-testid=stRadioOption]>div>div:first-child {display:none}
+html[data-drive-tone] [data-testid=stMainBlockContainer]:has(.st-key-audit_toolbar) .st-key-drive_assistant {--history-auto:clamp(144px,calc(100dvh - 658px),330px)}
+html[data-drive-tone] .st-key-audit_tabs [role=radiogroup] label>div:last-child {padding:0;}
+html[data-drive-tone] .st-key-audit_tabs [role=radiogroup] label:has(input:checked) {border-bottom-color:var(--wb-ink)}
+html[data-drive-tone] .st-key-audit_tabs [role=radiogroup] label:has(input:checked) p {font-weight:650;color:var(--wb-ink)}
+html[data-drive-tone] .st-key-audit_tabs [role=radiogroup] label:focus-within {outline-offset:2px}
+html[data-drive-tone] .st-key-audit_tabs [role=radiogroup] label:hover p {color:var(--wb-ink)}
+html[data-drive-tone] [data-testid=stMainBlockContainer]:has(.st-key-audit_toolbar) .st-key-drive_visual {gap:8px;min-width:0}
+/* Keep the 22-column matrix readable even when the chat pane is widened. */
+.st-key-audit_confusion {min-width:0;overflow-x:auto;background:var(--wb-panel);
+    border:1px solid var(--wb-rule);border-radius:7px;padding:12px 10px 0;gap:4px}
+.st-key-audit_confusion [data-testid=stElementContainer]:has([data-testid=stPlotlyChart]) {min-width:620px}
+.audit-scale,.audit-scale>div,.audit-scale span {display:flex;flex-wrap:wrap;align-items:center}
+.audit-scale {justify-content:space-between;gap:8px;padding:0 6px 8px;font-size:14px;color:var(--wb-ink)}
+.audit-scale>div {gap:6px 12px;font:12px var(--wb-mono);color:var(--wb-sub)}
+.audit-scale span {gap:5px}
+.audit-scale i {width:12px;height:12px;border-radius:2px;box-shadow:inset 0 0 0 1px #7772}
+html[data-drive-tone] [data-testid=stMainBlockContainer]:has(.st-key-audit_toolbar) .st-key-drive_visual [data-testid=stMetricValue] {font:600 clamp(17px,1.48vw,25px) var(--wb-mono);}
+html[data-drive-tone] [data-testid=stMainBlockContainer]:has(.st-key-audit_toolbar) :is(.st-key-drive_visual,.st-key-drive_assistant) button {border-radius:4px;}
+html[data-drive-tone] .st-key-audit_tabs [role=radiogroup] label:has(input:focus-visible) {outline:2px solid var(--wb-sub)}
+html[data-drive-tone] [data-testid=stDialog] button[kind*=primary] [data-testid=stMarkdownContainer] p,html[data-drive-tone] [data-testid=stDialog] button[kind*=Primary] p {color:#fff}
+@media(max-width:850px){
+ html[data-drive-tone] .st-key-audit_tabs [role=radiogroup] {gap:12px}
+ html[data-drive-tone] .st-key-audit_tabs [role=radiogroup] label p {font-size:13px}
+ html[data-drive-tone] .st-key-audit_tabs [data-testid=stCaptionContainer] {display:none}
+ html[data-drive-tone] .st-key-audit_toolbar [data-testid=stSpace] {display:none}
+}

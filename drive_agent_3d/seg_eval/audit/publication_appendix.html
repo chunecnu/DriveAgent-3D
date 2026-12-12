@@ -1,0 +1,62 @@
+{# One deep dive for every supported question. Raw rows stay searchable offline. #}
+{% set topic_names={
+  'cases':t('案例优先级分布','Case priorities'),
+  'weaknesses':t('易混类别','Class confusion'),
+  'objects':t('实例召回率','Object recall'),
+  'frame_classes':t('逐帧漏分统计','Class misses by scan'),
+  'confusion':t('主要误分方向','Top confusions'),
+  'slices':t('空间分布','Spatial distribution'),
+  'density':t('稀疏与密集实例','Sparse and dense objects')
+} %}
+{% macro preview(key) %}
+{% set items=previews[key] %}
+{% if items %}
+<details class="raw"><summary>{{ t('查看原始明细','Source table') }}　·　{{ t('预览前','First') }} {{ items[:100]|length }} {{ t('行','rows') }}</summary>
+<div class="scroll"><table><thead><tr>{% for k in items[0].keys() %}<th>{{ k }}</th>{% endfor %}</tr></thead>
+<tbody>{% for v in items[:100] %}<tr>{% for k in items[0].keys() %}{% set value=v[k] %}<td>{{ '—' if value==none else '%.3f'|format(value) if value is float else value }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+</details>{% endif %}
+{% endmacro %}
+
+<section id="tables">{{ brand() }}
+<h1>{{ t('专题分析','Analysis by topic') }}</h1>
+<div class="topic-index">
+{% for key,item in topics.items() %}
+{% if item %}<a href="#tab-{{ key }}"><b>{{ topic_names.get(key,sections[key][en|int]) }}</b>
+<span>{{ item.title }}</span><strong>{{ num(all_pages.index('tab-'~key)+1) }}</strong></a>
+{% else %}<div><b>{{ topic_names.get(key,sections[key][en|int]) }}</b><span>{{ unavailable[key][en|int] }}</span></div>{{ preview(key) }}{% endif %}
+{% endfor %}
+</div>
+<details class="raw"><summary>{{ t('复现参数','Reproduction parameters') }}</summary><pre>{{ manifest }}</pre></details>
+{{ bottom('tables') }}</section>
+
+{% for key,item in topics.items() if item %}
+{% set proof=proofs.get('tab-'~key) %}
+<section class="topic{{ ' proof-topic' if proof }}" id="tab-{{ key }}">{{ brand() }}
+<h1>{{ item.title }}</h1>
+<p class="lead">{{ item.lead }}{% if key=='density' and item.shot %}　{{ source }}{% endif %}</p>
+<div class="split topic-body">
+  <figure>
+    <h2>{{ item.figure }}</h2>
+    {% if item.chart.kind!='columns' %}<div class="legend">{% for name in item.chart.labels %}<span>{{ color(colors[loop.index0]) }}{{ name }}</span>{% endfor %}</div>{% endif %}
+    {{ graph(topic_chart(item.chart,en,item.figure)) }}
+    {% if proof %}<figcaption>{{ item.finding }}{% if key == "tracks" %}　{{ item.check }}{% endif %}</figcaption>{% endif %}
+  </figure>
+  {% if proof %}{{ evidence('tab-'~key,true) }}{% else %}<div class="rail">
+    {% if item.shot %}<figure class="topic-shot"><img src="{{ item.shot[0] }}" alt="{{ item.shot[1] }}">
+    <figcaption>{{ item.shot[1] }}</figcaption></figure>{% endif %}
+    <p>{{ item.finding }}</p>
+    {% if not item.shot %}<p>{{ item.check }}</p>{% endif %}
+  </div>{% endif %}
+</div>
+<div class="topic-detail"><h2>{{ t('分方位统计','By direction') if key=='slices' else topic_names.get(key,sections[key][en|int]) }}</h2>
+{% if item.reference in pages %}<a href="#{{ item.reference }}">{{ tabs[item.reference] }}　{{ num(all_pages.index(item.reference)+1) }} ↗</a>{% endif %}</div>
+<div class="scroll">
+<table class="proof"><thead><tr>{% for name in item.columns %}<th scope="col">{{ name }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in item.rows %}<tr>{% for v in row %}<td>{{ fmt(v) if v is number else v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+</div>
+{% if proof %}<p class="caption follow"><b>{{ t('如何验证','Verification') }}</b>　{{ proof.check }}</p>{% endif %}
+{% if item.shot %}<p class="caption">{{ item.check }}</p>{% endif %}
+{% if key in ('density','objects','tracks') and not item.shot %}<p class="caption">{{ source }}</p>{% endif %}
+{{ preview(key) }}
+{{ bottom('tab-'~key) }}</section>
+{% endfor %}
