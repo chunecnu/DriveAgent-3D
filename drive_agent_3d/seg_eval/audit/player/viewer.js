@@ -425,7 +425,7 @@ function configure(){
   const labels=[mode?tr('分类正误','Correctness'):tr('错误点','Errors'),tr('原始标注','Ground truth'),tr('模型预测','Prediction'),tr('同步对照','Compare')];
   labels.forEach((s,i)=>$('mode').options[i].text=s);
   $('mode').selectedIndex=mode?frameMode:caseMode;
-  $('mode').title=args.model;
+  $('mode').title=args.modelLabel || args.model;
   $('cloud').setAttribute('aria-label',tr('点云 · 悬停或单击查看类别','Point cloud · hover or click to inspect'));
 }
 window.addEventListener('message',ev=>{

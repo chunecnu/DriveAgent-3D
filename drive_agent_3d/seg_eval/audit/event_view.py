@@ -4,8 +4,8 @@ import streamlit as st
 import plotly.graph_objects as go
 
 from . import agent, incidents, conditions, tail_view
-from .events import ZH, EN
-from .review import save
+from .events import EVENT_EN as EN, EVENT_ZH as ZH
+from .review import save, session_hint
 from .catalog import THINGS
 
 PAGE = 5
@@ -39,11 +39,21 @@ def filters(s, r, en):
     t = lambda zh, eng: eng if en else zh
     q = s.get("event_query", {})
     labels = EN if en else ZH
+    environment = conditions.Environment(r.spec)
     with st.form("event_form"):
-        tags, cap, share = tail_view.tag_fields(q, en, s.get("tail_share", 20))
+        tags, cap, share = tail_view.tag_fields(
+            q, en, s.get("tail_share", 20), environment
+        )
+        any_tags = st.multiselect(
+            t("任选条件 · 填写后至少满足一项", "Optional alternatives · match any"),
+            environment.choices(),
+            default=[tag for tag in q.get("any_tags", []) if tag in environment.choices()],
+            format_func=lambda tag: environment.label(tag, en),
+            placeholder=t("留空不限，例如左侧或右侧", "Optional, e.g. left or right"),
+        )
         codes = st.multiselect(
             t("事件类型 · 匹配任一标签", "Failure · match any"),
-            incidents.OBJECT_CODES,
+            (*incidents.OBJECT_CODES, incidents.ANY_MISS),
             default=q.get("codes", []),
             format_func=lambda v: labels[v - 1],
         )
@@ -74,32 +84,52 @@ def filters(s, r, en):
             100000,
             q.get("min_units", 5),
         )
+        isolate = st.checkbox(
+            t("长尾验证按实例隔离（探索性）", "Hold out distinct objects (exploratory)"),
+            value=q.get("split_by") == "instance",
+        )
         if st.form_submit_button(t("应用条件", "Apply"), type="primary"):
             try:
-                conditions.validate({"tags": tags, "max_points": cap})
+                conditions.validate({"tags": tags, "any_tags": any_tags, "max_points": cap})
+                if incidents.ANY_MISS in codes and len(codes) > 1:
+                    raise ValueError(
+                        t(
+                            "任一漏分点请单独选择，它已经包含全漏与部分漏分。",
+                            "Choose Any missed point by itself.",
+                        )
+                    )
+                problem = environment.problem(tags, en, any_tags)
+                if problem:
+                    raise ValueError(problem)
                 if cap and cap < r.spec["rules"]["min_points"]:
                     raise ValueError(t("点数上下限冲突", "Point thresholds conflict"))
             except ValueError as exc:
                 st.error(str(exc))
                 return
             s.update(tail_share=share)
-            for k in ("tail_parent", "tail_stamp", "tail_result"):
-                s.pop(k, None)
-            sync(
+            apply_filters(
                 s,
                 dict(
                     q,
-                    codes=codes,
+                    codes=[] if set(codes) == set(incidents.OBJECT_CODES) else codes,
                     tags=tags,
+                    any_tags=any_tags,
                     max_points=cap,
                     min_frames=length,
                     uid=uid.strip(),
                     min_samples=obs,
                     min_tracks=tracks,
                     min_units=units,
+                    split_by="instance" if isolate else "default",
                 ),
             )
             st.rerun()
+
+
+def apply_filters(s, query):
+    for k in ("tail_parent", "tail_stamp", "tail_result", "tail_combination"):
+        s.pop(k, None)
+    sync(s, query)
 
 
 def evidence(stats, r, en):
@@ -219,7 +249,28 @@ def details(s, r, event, en):
             + "　 "
             + tags
         )
+        count = event["last"] - event["first"] + 1
+        missed = event["fully_missed_frames"]
+        streak = event["longest_miss_frames"]
+        detail = t(
+            f"事件跨度 {count} 帧　全漏 {missed} 帧",
+            f"Event span {count} scans　Fully missed {missed}",
+        )
+        if streak:
+            interval = f"{event['longest_miss_first']}–{event['longest_miss_last']}"
+            span = event["longest_miss_span_s"]
+            detail += (
+                t(
+                    f"　最长连续全漏 {streak} 帧（{interval}，首尾相隔 {span:.2f} 秒）",
+                    f"　Longest complete miss {streak} scans ({interval}, {span:.2f} s between endpoints)",
+                )
+                if streak > 1
+                else t("　最长连续全漏 1 帧", "　Longest complete miss 1 scan")
+            )
+        st.caption(detail)
         curve(scan, event, r.spec["rules"]["low"], en)
+        if agent.private() is not None:
+            st.caption(session_hint(agent.private(), event, en))
         with st.container(horizontal=True):
             for k, title in (
                 ("onset", t("首次失效", "Onset")),
@@ -322,7 +373,7 @@ def render(s, r, en):
             )
         names = {
             "priority": t("按优先级", "Priority"),
-            "span": t("按持续时间", "Duration"),
+            "span": t("按事件跨度", "Event span"),
             "errors": t("按漏分点", "Missed points"),
             "time": t("按时间", "Time"),
             "distance": t("按距离", "Range"),
@@ -358,37 +409,76 @@ def render(s, r, en):
         s.update(event_rank=0)
         q.update(classes=classes, order=order)
     selected_tags = q.get("tags", [])
+    optional = q.get("any_tags", [])
+    environment = (
+        conditions.Environment(r.spec)
+        if (set(selected_tags) | set(optional)).intersection(conditions.ENV)
+        else None
+    )
     if (
         selected_tags
+        or optional
+        or q.get("split_by") == "instance"
         or q.get("max_points")
         or q.get("codes")
         or q.get("uid")
         or q.get("min_frames", 1) > 1
     ):
-        active = [tail_view.labels(en)[k] for k in selected_tags]
+        active = [
+            environment.label(k, en) if environment else tail_view.labels(en)[k]
+            for k in selected_tags
+        ]
+        if q.get("split_by") == "instance":
+            active.append(t("长尾按实例隔离", "Hold out objects"))
+        if optional:
+            active.append(
+                "(" + (" or " if en else "或").join(tail_view.labels(en)[k] for k in optional) + ")"
+            )
         if q.get("max_points"):
             active.append(t("真值点 ≤ ", "GT points ≤ ") + str(q["max_points"]))
         if q.get("uid"):
             active.append("#" + q["uid"])
         if not s.get("show_tail"):
-            active.extend(labels[k - 1] for k in q.get("codes", []))
+            if set(q.get("codes", [])) != set(incidents.OBJECT_CODES):
+                active.extend(labels[k - 1] for k in q.get("codes", []))
             if q.get("min_frames", 1) > 1:
                 active.append(t("片段 ≥ ", "Scans ≥ ") + str(q["min_frames"]))
         if active:
             with st.container(horizontal=True, vertical_alignment="center"):
                 st.caption("　·　".join(active))
                 if st.button(t("清除条件", "Clear"), type="tertiary"):
-                    sync(s, dict(classes=classes, order=order))
-                    for k in ("tail_parent", "tail_stamp", "tail_result"):
-                        s.pop(k, None)
+                    apply_filters(s, dict(classes=classes, order=order))
                     st.rerun()
+    # An earlier session or a narrower scene range may retain unobservable
+    # conditions. Never report a zero count or silently widen a requested scope.
+    if environment:
+        problem = environment.problem(selected_tags, en, optional)
+        if problem:
+            for k in ("event_stamp", "event_result", "tail_stamp", "tail_result"):
+                s.pop(k, None)
+            st.warning(problem)
+            available = set(environment.choices())
+            remaining = [k for k in selected_tags if k in available]
+            if environment.problem(remaining, en):
+                remaining = [k for k in remaining if k not in conditions.ENV]
+            if st.button(
+                t("移除不可用环境条件", "Remove unavailable environment filters")
+            ):
+                apply_filters(
+                    s,
+                    dict(
+                        q, tags=remaining, any_tags=[k for k in optional if k not in conditions.ENV]
+                    ),
+                )
+                st.rerun()
+            return
     if s.get("show_tail"):
         tail_view.render(s, r, en)
         return
     result = incidents.cached(s, r)
     z, items = result["summary"], result["events"]
     flag = {
-        "no_data": t("无有效数据", "No data"),
+        "no_data": t("无匹配观测", "No observations"),
         "insufficient": t("证据不足", "Limited"),
         "incomplete": t("覆盖不全", "Partial"),
         "supported": t("仅单序列", "One sequence")
@@ -405,13 +495,14 @@ def render(s, r, en):
                 t("样本与可信度", "Support"),
             ],
             [
-                f"{z['events']:,}",
-                f"{z['targets']:,}",
-                f"{z['missed']:,}",
+                f"{z['events']:,}" if z["sample_size"] else "—",
+                f"{z['targets']:,}" if z["sample_size"] else "—",
+                f"{z['missed']:,}" if z["sample_size"] else "—",
                 flag[z["evidence_status"]],
             ],
         ):
             col.metric(k, v)
+    st.caption(incidents.coverage_text(z, en))
     with st.expander(t("查看统计依据与置信区间", "Inspect denominator and interval")):
         evidence(z, r, en)
         if z["by_class"]:
@@ -430,15 +521,12 @@ def render(s, r, en):
             )
         tail_view.provenance(result.get("provenance"), en)
     if not items:
-        env = set(selected_tags) & conditions.ENV.keys()
-        unknown = env - result["provenance"].get("environment_sources", {}).keys()
-        if unknown:
+        if not z["sample_size"]:
             st.info(
                 t(
-                    "当前范围没有以下环境的正标签，实际环境未知。",
-                    "No positive tags for these conditions. Environment unknown. ",
+                    "没有符合当前条件的目标观测，无法判定是否失效。请检查类别、实例 ID、场景和帧段。",
+                    "No matching object observations. Check the class, object ID, scene and scan range.",
                 )
-                + " · ".join(tail_view.labels(en)[k] for k in sorted(unknown))
             )
             return
         st.info(
@@ -494,7 +582,7 @@ def render(s, r, en):
             failure=t("主要问题", "Failure"),
             scans=t("起止帧", "Scans"),
             seconds=st.column_config.NumberColumn(
-                t("时长", "Duration"), format="%.2f s"
+                t("事件跨度", "Event span"), format="%.2f s"
             ),
             focus=t("最差帧", "Worst"),
             missed=t("漏分点", "Misses"),

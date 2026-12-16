@@ -634,7 +634,7 @@ def object_topic(v, streak, en):
 def build(r, meta, facts, charts, d, briefs, en):
     # Case filters narrow the case list. Plot masks follow their own denominators
     # within the requested run/clips. Respect the report's point-media opt-out.
-    if "cases" not in meta["sections"] or not meta["matching"]:
+    if "cases" not in meta["sections"] or not meta.get("raw_case_count", meta["matching"]):
         return {}
     s = r.spec
     targets = probes(r, facts, charts, d, briefs, en)

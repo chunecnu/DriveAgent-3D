@@ -7,14 +7,15 @@ import json
 import numpy as np
 
 from ..metrics import dominant, ratio
-from .catalog import opened
+from .catalog import THINGS, opened
 from .events import Rules, priority, track_runs, observations, instance_events
 from . import conditions
 from .report import scope
 from .reliability import minimum, support, unit
 
 OBJECT_CODES = (1, 2, 3, 5, 6, 7, 8, 11, 12, 13, 14)
-PREFERENCE = (11, 1, 13, 12, 14, 3, 2, 8, 7, 5, 6)
+ANY_MISS = 17
+PREFERENCE = (ANY_MISS, 11, 1, 13, 12, 14, 3, 2, 8, 7, 5, 6)
 ORDERS = {"priority", "span", "errors", "time", "distance"}
 
 
@@ -36,6 +37,30 @@ def merged(cases):
         end = max(end, case["last"])
     if group:
         yield group
+
+
+def _miss_streak(part):
+    """Longest zero-hit run inside a contiguous event, with actual timestamps."""
+    missed = start = best = 0
+    span = 0.0
+    first = last = None
+    for i, row in enumerate(part):
+        if row["hits"]:
+            start = i + 1
+            continue
+        missed += 1
+        count = i - start + 1
+        seconds = row["time"] - part[start]["time"]
+        if (count, seconds) > (best, span):
+            best, span = count, seconds
+            first, last = part[start]["n"], row["n"]
+    return dict(
+        fully_missed_frames=missed,
+        longest_miss_frames=best,
+        longest_miss_first=first,
+        longest_miss_last=last,
+        longest_miss_span_s=span,
+    )
 
 
 def _episode(rows, cases, rules, receipt):
@@ -87,6 +112,7 @@ def _episode(rows, cases, rules, receipt):
         recovery=recovery,
         conditions=list(worst.get("conditions", conditions.intrinsic(worst))),
         span_s=part[-1]["time"] - part[0]["time"],
+        **_miss_streak(part),
         context_first=rows[max(0, lo - 2)]["n"],
         context_last=rows[min(len(rows) - 1, hi + 2)]["n"],
         tags=",".join(f"{v:02d}" for v in codes),
@@ -182,6 +208,20 @@ def selected_runs(db, meta, spec, rules, classes):
     return track_runs(db, meta, spec["model"], where, args, rules)
 
 
+def _any_miss_runs(run):
+    """Any FN, including high-recall scans. Never mask the observation denominator."""
+    start = None
+    for v in run:
+        if v["hits"] < v["points"]:
+            if start is None:
+                start = v["n"]
+        elif start is not None:
+            yield dict(first=start, last=v["n"] - 1, tags=str(ANY_MISS))
+            start = None
+    if start is not None:
+        yield dict(first=start, last=run[-1]["n"], tags=str(ANY_MISS))
+
+
 def analyze(r, query=None):
     """One cohort for scores and sampling. Only the event list uses error predicates."""
     q = dict(query or {})
@@ -189,7 +229,7 @@ def analyze(r, query=None):
     codes = set(q.get("codes", []))
     if any(type(i) is not int or not 0 <= i < len(r.names) for i in classes):
         raise ValueError("Unknown class")
-    if not codes.issubset(OBJECT_CODES):
+    if codes != {ANY_MISS} and not codes.issubset(OBJECT_CODES):
         raise ValueError("Use object codes only. Frame errors remain in Cases.")
     order = q.get("order", "priority")
     if order not in ORDERS:
@@ -200,7 +240,7 @@ def analyze(r, query=None):
     uid = q.get("uid")
     rules = Rules(**spec["rules"])
     required = conditions.validate(q)
-    custom = bool(required or q.get("max_points"))
+    custom = bool(required or q.get("any_tags") or q.get("max_points"))
     if q.get("max_points") and q["max_points"] < rules.min_points:
         raise ValueError("点数范围无交集 / Empty point range")
     rule_key = [
@@ -211,8 +251,10 @@ def analyze(r, query=None):
         sorted(required),
         q.get("max_points"),
     ]
+    if q.get("any_tags"):
+        rule_key.append(sorted(set(q["any_tags"])))
     receipt = fingerprint([spec, rule_key, conditions.revision(ds) if custom else None])
-    cases = {} if custom else _raw(r, classes)
+    cases = {} if custom or ANY_MISS in codes else _raw(r, classes)
     entries = []
     tracks = set()
     blocks = defaultdict(lambda: [0, 0])
@@ -243,17 +285,15 @@ def analyze(r, query=None):
                 b[0] += x["hits"]
                 b[1] += x["points"]
             raw = (
-                [
+                _any_miss_runs(run)
+                if ANY_MISS in codes
+                else [
                     dict(first=case[7], last=case[8], tags=case[2])
                     for case in instance_events(run, rules)
                     if case
                 ]
                 if custom
-                else [
-                    c
-                    for c in cases.get(obj, ())
-                    if v["n"] <= c["first"] <= run[-1]["n"]
-                ]
+                else [c for c in cases.get(obj, ()) if v["n"] <= c["first"] <= run[-1]["n"]]
             )
             for group in merged(
                 c
@@ -297,18 +337,34 @@ def analyze(r, query=None):
                 missed=sum(e["errors"] for e in events),
             )
         )
+    # Frame-level FN also include points without a usable instance ID and
+    # observations rejected by the object filters. Keep all three sets disjoint.
+    scope_rows = [
+        v
+        for i, v in enumerate(r.summary["rows"])
+        if (i in classes if classes else v["category"] in THINGS[ds])
+    ]
+    scope_fn = sum(v["fn"] for v in scope_rows)
+    cohort_fn = pts - hits
+    missed = sum(e["errors"] for e in entries)
+    if not 0 <= missed <= cohort_fn <= scope_fn:
+        raise ValueError("事件漏分与整帧统计不一致 / Inconsistent event coverage")
     stats = dict(
+        scope_gt=sum(v["gt"] for v in scope_rows),
+        scope_fn=scope_fn,
+        cohort_fn=cohort_fn,
+        outside_cohort_fn=scope_fn - cohort_fn,
+        non_event_fn=cohort_fn - missed,
+        event_fn_coverage_pct=ratio(missed, scope_fn),
         by_class=by_class,
-        overlapping_tag_counts={
-            f"BC-{code}": count for code, count in sorted(labels.items())
-        },
-        query_id=receipt,
+        overlapping_tag_counts={f"BC-{code}": count for code, count in sorted(labels.items())},
+        query_id=fingerprint([receipt, min_obs, min_tracks, q.get("min_units", 5), order]),
         events=len(entries),
         cases=sum(e["raw_cases"] for e in entries),
         targets=len({(e["scene"], e["cls"], e["uid"]) for e in entries}),
         raw_frames=sum(e["raw_frames"] for e in entries),
         event_frames=sum(e["last"] - e["first"] + 1 for e in entries),
-        missed=sum(e["errors"] for e in entries),
+        missed=missed,
         event_points=sum(e["support"] for e in entries),
         cohort_tracks=len(tracks),
         cohort_frames=len(scans),
@@ -323,15 +379,25 @@ def analyze(r, query=None):
     )
 
 
+def coverage_text(z, en):
+    total, inside, rest, excluded = (
+        z[k] for k in ("scope_fn", "missed", "non_event_fn", "outside_cohort_fn")
+    )
+    if en:
+        return f"Frame-level misses for selected classes {total:,} · in events {inside:,} · eligible outside events {rest:,} · filtered or unassigned {excluded:,}"
+    return f"所选类别整帧漏分 {total:,} 点 · 事件内 {inside:,} · 符合条件但未入事件 {rest:,} · 筛除或未关联实例 {excluded:,}"
+
+
 def cached(s, r):
     query = s.get("event_query", {})
     stamp = fingerprint(
         [
-            "event-v2",
+            "event-v3",
             r.spec,
             query,
+            "coverage-v1",
             conditions.revision(r.spec["dataset"])
-            if query.get("tags") or query.get("max_points")
+            if query.get("tags") or query.get("any_tags") or query.get("max_points")
             else None,
         ]
     )
@@ -356,6 +422,11 @@ def row(r, e):
         focus=e["focus"],
         recovery=e["recovery"],
         span_s=e["span_s"],
+        fully_missed_frames=e["fully_missed_frames"],
+        longest_miss_frames=e["longest_miss_frames"],
+        longest_miss_first=e["longest_miss_first"],
+        longest_miss_last=e["longest_miss_last"],
+        longest_miss_span_s=e["longest_miss_span_s"],
         distance=e["distance"],
         support=e["support"],
         hits=e["hits"],

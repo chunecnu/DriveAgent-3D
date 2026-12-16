@@ -8,6 +8,7 @@ import numpy as np
 import streamlit as st
 import streamlit.components.v1 as components
 from ... import nuscenes_classes, semantickitti, waymo_data
+from ...model_labels import model_label
 from ...public_site import public_site
 from ...replay_view import quantize_cloud
 from .catalog import opened, aligned
@@ -184,6 +185,7 @@ def render(s, r, c, en):
             caseType=c["kind"] if c else None,
             retest=bool(change) and not whole,
             model=model,
+            modelLabel=model_label(model),
             names=list(r.names),
             chinese=list(
                 {

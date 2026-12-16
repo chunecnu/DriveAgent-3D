@@ -6,7 +6,8 @@ import json
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import BadZipFile, ZipFile, ZIP_DEFLATED
+import zlib
 import numpy as np
 from .catalog import ROOT, THINGS, aligned, opened, indices, grid_indices, hash_arrays
 from .report import summary
@@ -111,7 +112,7 @@ def replay_interval(db, model, case, pad=2, focus=None, window=9):
     if not 0 <= pad <= 50 or not 1 <= window <= 25 or not a - pad <= center <= b + pad:
         raise ValueError("Invalid replay interval.")
     lo, hi = a - pad, b + pad
-    if case.get("event_id"):
+    if case.get("event_id") or case.get("diagnostic") in ("regression", "regression_frame"):
         lo, hi = max(lo, case["context_first"]), min(hi, case["context_last"])
     available = dict(
         db.execute(
@@ -160,31 +161,73 @@ def case_key(spec, case):
     return hashlib.sha256(json.dumps([spec, case], sort_keys=True).encode()).hexdigest()[:20]
 
 
-def _save_stream(spec, case, note, stream, filters, cursor):
+SEGMENT_SIZE = 200
+SESSION_CASES = 50
+SESSION_BYTES = 64 * 1024**2
+FULL = "浏览器会话的案例存储已满 / Session case storage full."
+
+
+def session_hint(private, case, en):
+    n, size = len(private), sum(map(len, private.values())) / 1024**2
+    count = (case["last"] - case["first"]) // SEGMENT_SIZE + 1
+    if en:
+        base = f"Browser session · {n}/{SESSION_CASES} cases · {size:.1f}/{SESSION_BYTES // 1024**2} MiB"
+        return base + (f" · {count} segments saved as one case" if count > 1 else "")
+    base = f"浏览器会话 · 已存 {n}/{SESSION_CASES} 例 · {size:.1f}/{SESSION_BYTES // 1024**2} MiB"
+    return base + (f" · 将自动分 {count} 段，合为一例复测" if count > 1 else "")
+
+
+def _save_stream(spec, case, note, stream, filters, cursor, *, budget=None):
+    length = case["last"] - case["first"] + 1
+    if length < 1:
+        raise ValueError("Invalid frame interval.")
+    chunk = SEGMENT_SIZE if budget is not None else length
+    split = length > chunk
     records = []
     with (
         opened(spec["dataset"], spec["model"], spec["revision"]) as (db, meta),
         ZipFile(stream, "w", compression=ZIP_DEFLATED) as z,
     ):
-        for n in range(case["first"], case["last"] + 1):
-            data, area, errors = view_data(db, meta, spec["model"], case, n)
-            f, xyz, t, p, ego, world = data
-            if not area.any():
-                raise ValueError("No annotated points in saved region.")
-            # Store the complete tested region including former correct points.
-            if case["kind"] == "pair":
-                # Only previously correct points can become new errors.
-                area = area & (errors | (p == case["cls"]))
-            packed = np.packbits(np.stack((area, errors)), axis=1)
-            z.writestr(f"{n}.bin", packed.tobytes())
-            records.append(
-                dict(
-                    n=n,
-                    token=f.token,
-                    points=len(t),
-                    hash=hash_arrays(xyz.astype("<f4"), t.astype("i1")),
+        # One atomic archive per parent. Separate numbered members let us read
+        # a single mask without decompressing a segment or merging child cases.
+        parts = []
+        for first in range(case["first"], case["last"] + 1, chunk):
+            last = min(first + chunk - 1, case["last"])
+            prefix = f"part-{len(parts):04d}/" if split else ""
+            begin = len(records)
+            for n in range(first, last + 1):
+                data, area, errors = view_data(db, meta, spec["model"], case, n)
+                f, xyz, t, p, ego, world = data
+                if not area.any():
+                    raise ValueError("No annotated points in saved region.")
+                # Store the complete tested region including former correct points.
+                if case["kind"] == "pair":
+                    # Only previously correct points can become new errors.
+                    area = area & (errors | (p == case["cls"]))
+                packed = np.packbits(np.stack((area, errors)), axis=1)
+                z.writestr(prefix + f"{n}.bin", packed.tobytes())
+                records.append(
+                    dict(
+                        n=n,
+                        token=f.token,
+                        points=len(t),
+                        hash=hash_arrays(xyz.astype("<f4"), t.astype("i1")),
+                    )
                 )
-            )
+                if prefix:
+                    records[-1]["member"] = prefix + f"{n}.bin"
+                if budget is not None and stream.tell() > budget:
+                    raise ValueError(FULL)
+            if split:
+                parts.append(
+                    dict(
+                        first=first,
+                        last=last,
+                        frames=len(records) - begin,
+                        parent=case.get("event_id") or case_key(spec, case),
+                        prefix=prefix,
+                    )
+                )
         info = dict(
             key=case_key(spec, case),
             spec=spec,
@@ -194,6 +237,8 @@ def _save_stream(spec, case, note, stream, filters, cursor):
             filters=filters or {},
             cursor=cursor,
         )
+        if parts:
+            info["segments"] = parts
         z.writestr("manifest.json", json.dumps(info, ensure_ascii=False))
     return info
 
@@ -203,12 +248,14 @@ def save(spec, case, note="", private=None, *, filters=None, cursor=-1):
     if public_site() or private is not None:
         if private is None:
             raise PermissionError("Session storage required")
-        if case["last"] - case["first"] >= 200 or len(private) >= 50:
-            raise ValueError("Save a shorter clip or fewer cases for this browser.")
+        key = case_key(spec, case)
+        if key not in private and len(private) >= SESSION_CASES:
+            raise ValueError(FULL)
+        budget = SESSION_BYTES - sum(len(v) for k, v in private.items() if k != key)
         buf = io.BytesIO()
-        info = _save_stream(spec, case, note, buf, filters, cursor)
-        if sum(map(len, private.values())) + buf.tell() > 64 * 1024**2:
-            raise ValueError("Session case storage full.")
+        info = _save_stream(spec, case, note, buf, filters, cursor, budget=budget)
+        if buf.tell() > budget:
+            raise ValueError(FULL)
         private[info["key"]] = buf.getvalue()
         return info
     SAVED.mkdir(parents=True, exist_ok=True)
@@ -233,23 +280,78 @@ def archive(key, private=None):
     return ZipFile(SAVED / (key + ".zip"))
 
 
-def saved(ds, private=None):
+def manifest(key, private=None):
+    """Validate the index once. Mask contents are checked against each live frame later."""
+    from ..sources import TAXONOMY
+
+    try:
+        with archive(key, private) as z:
+            info = json.loads(z.read("manifest.json"))
+        spec, case, records = info["spec"], info["case"], info["records"]
+        if (
+            info["key"] != key
+            or not isinstance(info["note"], str)
+            or not all(
+                isinstance(spec[k], str) and spec[k] for k in ("model", "revision", "dataset")
+            )
+            or not isinstance(spec["rules"], dict)
+            or type(case["cls"]) is not int
+            or not 0 <= case["cls"] < len(TAXONOMY[spec["dataset"]])
+            or not isinstance(case["scene"], str)
+            or not case["scene"]
+            or not case["kind"]
+            or any(type(case[k]) is not int for k in ("first", "last", "focus"))
+            or not case["first"] <= case["focus"] <= case["last"]
+            or not isinstance(records, list)
+            or not records
+            or len(records) != case["last"] - case["first"] + 1
+            or any(
+                type(record["n"]) is not int
+                or record["n"] != case["first"] + i
+                or not isinstance(record.get("member", ""), str)
+                or not {"points", "hash", "token"} <= record.keys()
+                for i, record in enumerate(records)
+            )
+        ):
+            raise ValueError("Invalid manifest")
+        return info
+    except PermissionError:
+        raise
+    except (
+        BadZipFile,
+        OSError,
+        KeyError,
+        ValueError,
+        TypeError,
+        AttributeError,
+        RuntimeError,
+        EOFError,
+        zlib.error,
+    ) as exc:
+        raise ValueError("案例无法读取 · Unreadable saved case") from exc
+
+
+def saved(ds, private=None, *, rejected=None):
     require_access(ds)
     ids = private if private is not None else sorted(p.stem for p in SAVED.glob("*.zip"))
     for key in ids:
-        with archive(key, private) as z:
-            info = json.loads(z.read("manifest.json"))
+        try:
+            info = manifest(key, private)
+        except ValueError:
+            if rejected is not None:
+                rejected.append(key)
+            continue
         if info["spec"]["dataset"] == ds:
             yield info
 
 
-def _saved_comparison(z, record, case, xyz, truth, p):
+def saved_comparison(z, record, case, xyz, truth, p):
     size = len(truth)
     if size != record["points"] or record["hash"] != hash_arrays(
         xyz.astype("<f4"), truth.astype("i1")
     ):
         raise ValueError("Point order or GT changed.")
-    packed = np.frombuffer(z.read(f"{record['n']}.bin"), np.uint8)
+    packed = np.frombuffer(z.read(record.get("member", f"{record['n']}.bin")), np.uint8)
     if len(packed) != 2 * ((size + 7) // 8) or p.shape != truth.shape:
         raise ValueError("Saved mask or prediction length changed.")
     area, old = np.unpackbits(packed.reshape(2, -1), axis=1, count=size).astype(bool)
@@ -260,11 +362,15 @@ def _saved_comparison(z, record, case, xyz, truth, p):
 
 
 def changed(z, record, case, xyz, truth, p):
-    return _saved_comparison(z, record, case, xyz, truth, p)[1]
+    return saved_comparison(z, record, case, xyz, truth, p)[1]
 
 
 def saved_frame(change, case, data, private=None):
     """Read the same immutable region for the viewer and the agent, including pair errors."""
+    if change.get("reference_spec"):
+        from .regression import replay
+
+        return replay(change, case, data)
     frame, xyz, truth, p = data[:4]
     with archive(change["key"], private) as z:
         info = json.loads(z.read("manifest.json"))
@@ -282,7 +388,7 @@ def saved_frame(change, case, data, private=None):
             return None  # Context frame, outside the measured interval.
         if record["token"] != frame.token:
             raise ValueError("Frame identity changed.")
-        return _saved_comparison(z, record, case, xyz, truth, p)
+        return saved_comparison(z, record, case, xyz, truth, p)
 
 
 def retest(ds, candidate, keys, private=None):

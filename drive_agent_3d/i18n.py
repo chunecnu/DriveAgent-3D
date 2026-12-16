@@ -4,6 +4,8 @@ import re
 
 import streamlit as st
 
+from .model_labels import model_label
+
 _COMMON = {
     "比较两个模型在当前范围的 mIoU":"Compare model mIoU in this window",
     "哪些类别的 IoU 提升最多？":"Which classes gained the most IoU?",
@@ -121,6 +123,6 @@ def ui_choice(widget, label, options, *, format_func=str, key=None, **kwargs):
 
     def display(value):
         rendered = format_func(value)
-        return tr(rendered, lang) if isinstance(rendered, str) else rendered
+        return model_label(tr(rendered, lang)) if isinstance(rendered, str) else rendered
 
     return widget(label, options, format_func=display, key=key, **kwargs)

@@ -7,6 +7,7 @@ from uuid import uuid4
 import numpy as np
 import streamlit as st
 
+from .model_labels import model_label
 from .i18n import ui_choice, dataframe
 from agents import Agent, function_tool
 
@@ -349,7 +350,7 @@ def render_semantickitti():
             )
             if run:
                 try:
-                    with st.spinner(f"正在使用 {model} 推理 {len(remaining)} 帧…"):
+                    with st.spinner(f"正在使用 {model_label(model)} 推理 {len(remaining)} 帧…"):
                         bar = models_panel.progress((count - len(remaining)) / count)
 
                         def update_progress(done):
@@ -699,7 +700,7 @@ def render_semantickitti():
             seek_token=seek_token,
         )
         if solo:
-            plot.caption(f'{solo["model"]} · {highlight_label} · {solo["first"]:06d}–{solo["last"]:06d}')
+            plot.caption(f'{model_label(solo["model"])} · {highlight_label} · {solo["first"]:06d}–{solo["last"]:06d}')
         if instance:
             plot.caption(
                 f'窗口第 {instance["window_position"]} 帧 · 扫描 {frame:06d} · {highlight_label} · '
@@ -718,7 +719,7 @@ def render_semantickitti():
                 fixed = f"{report['fixed']:,}" + (f"（{percent:.2f}%）" if percent is not None else "")
                 st.markdown(f"**旧漏分 {report['previous_missed']:,} 点**　修复 {fixed}　"
                             f"仍漏 {report['still_missed']:,}　新增漏分 {report['newly_missed']:,}")
-                st.caption(f"{review.models[0]} → {review.models[1]} · {report['source']} · "
+                st.caption(f"{model_label(review.models[0])} → {model_label(review.models[1])} · {report['source']} · "
                            f"可比 {report['comparable_frames']}/{count} 帧 · {report['comparable_points']:,} 个实例点观测")
                 if report["newly_missed_as"]:
                     st.caption("新增漏分去向　" + "、".join(

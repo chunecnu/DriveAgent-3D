@@ -9,25 +9,39 @@ def labels(en):
     return conditions.EN if en else conditions.LABELS
 
 
-def tag_fields(q, en, limit):
+def tag_fields(q, en, limit, environment):
     t = lambda a, b: b if en else a
+    choices = environment.choices()
+    selected = q.get("tags", [])
+    unavailable = [labels(en)[k] for k in [*selected, *q.get("any_tags", [])] if k not in choices]
+    if unavailable:
+        st.caption(
+            t("应用后将移除未标注的条件", "Applying removes untagged filters")
+            + " · "
+            + " · ".join(unavailable)
+        )
     tags = st.multiselect(
         t(
             "场景与观测条件 · 必须同时满足",
             "Scenario and observation filters · match all",
         ),
-        list(conditions.LABELS),
-        default=q.get("tags", []),
-        format_func=labels(en).get,
+        choices,
+        default=[k for k in selected if k in choices],
+        format_func=lambda k: environment.label(k, en),
         placeholder=t(
-            "搜索夜间、路口、转向、距离、点数…",
-            "Night, intersection, turn, distance, support…",
+            "不限条件，可按距离、点数、方向等筛选",
+            "Any range, point count, direction…",
         ),
     )
     st.caption(
         t(
-            "环境只匹配原始描述或人工补充的正标签。速度和邻近关系为几何估计。可在「筛选与阈值」调整距离、最少点数和前方范围。",
-            "Environment needs positive metadata. Motion and proximity are estimates. Set range and minimum points in Filters.",
+            "场景描述按英文整词匹配，覆盖整段场景，不能确认每一帧的环境。人工标签仅覆盖指定帧段。",
+            "A whole-word description match is a scene-level clue. Manual labels cover the specified scans.",
+        )
+        if environment.sources
+        else t(
+            "当前范围没有环境标注，已隐藏天气、昼夜和路口等条件。留空可查看全部事件。",
+            "No environment labels in this range. Weather, lighting and road context are hidden. Leave blank for all events.",
         )
     )
     c, d = st.columns(2)
@@ -38,7 +52,7 @@ def tag_fields(q, en, limit):
         q.get("max_points") or 0,
     )
     share = d.number_input(
-        t("长尾组合在同类中的占比上限 (%)", "Tail share cap within class (%)"),
+        t("发现集内同类占比上限 (%)", "Discovery share cap per class (%)"),
         1,
         100,
         limit,
@@ -94,6 +108,15 @@ def render(s, r, en):
     ):
         data = long_tail.current(s, r)
     z = data["summary"]
+    if not z["cohort_observations"]:
+        st.info(
+            t(
+                "没有符合当前条件的目标观测，无法评估长尾组合。请检查类别、场景和帧段。",
+                "No matching object observations for discovery. Check the class, scene and scan range.",
+            )
+        )
+        provenance(data["provenance"], en)
+        return
     with st.container(border=True):
         for col, k, v in zip(
             st.columns(4),
@@ -111,6 +134,14 @@ def render(s, r, en):
             ],
         ):
             col.metric(k, f"{v:,}")
+    st.caption(long_tail.split_text(z, en))
+    if z["replicated_reversals"]:
+        st.caption(
+            t(
+                f"原检验通过的组合中，有 {z['replicated_reversals']} 项改用同距离对照后差值不再为正。",
+                f"{z['replicated_reversals']} replicated gaps are non-positive against range-matched controls.",
+            )
+        )
     with st.expander(t("查看发现条件和验证方法", "Discovery and validation method")):
         st.write(
             t(
@@ -120,8 +151,8 @@ def render(s, r, en):
         )
         st.write(
             t(
-                "按发现集样本门槛、全漏率差排序。表内全量统计中的其他观测可能含未知环境。验证集在各场景内配对比较，剔除平局并对所有候选做 Bonferroni 校正，单侧符号检验校正后 p < 0.05 且方向一致才通过。单序列时间块仅供排查。",
-                "Ranked by discovery support and excess. The comparison may include unknown conditions. Held-out within-scene sign tests exclude ties and require Bonferroni p < 0.05 plus a positive pooled gap. A single sequence is exploratory.",
+                "按发现集样本门槛、全漏率差排序。表内全量统计中的其他观测可能含未知环境。按实例隔离时不做跨场景检验。默认验证集在各单元内配对比较，剔除平局并对所有候选做 Bonferroni 校正，单侧符号检验校正后 p < 0.05 且方向一致才通过。单序列时间块仅供排查。",
+                "Ranked by discovery support and excess. The comparison may include unknown conditions. Instance splits are exploratory. Default within-unit sign tests exclude ties and require Bonferroni p < 0.05 plus a positive pooled gap. A single sequence is exploratory.",
             )
         )
         provenance(data["provenance"], en)
@@ -135,6 +166,7 @@ def render(s, r, en):
         return
     states = {
         "replicated": t("通过", "Replicated"),
+        "instance_holdout": t("实例隔离", "Held-out objects"),
         "single_sequence": t("单序列", "Single sequence"),
         "incomplete": t("覆盖不全", "Incomplete"),
         "insufficient": t("证据不足", "Limited"),
@@ -208,6 +240,16 @@ def render(s, r, en):
     )
     i = pick.selection.rows[0] if pick.selection.rows else 0
     rank, item = visible[i]
+    st.caption(
+        t("留出组全漏率差值（百分点） · ", "Holdout all-miss gaps · ")
+        + long_tail.control_text(item, en)
+    )
+    st.caption(
+        t(
+            "括号内为可匹配的组合观测数 / 对照观测数。同点数按匹配档的组合观测数加权。— 表示无法对照。仅作描述，不参与显著性判定。",
+            "Matched candidate / control observations in parentheses. Point bins weighted by matched candidate counts. — No comparison. Descriptive only.",
+        )
+    )
     v = rows[i]
     with st.container(horizontal=True, vertical_alignment="center"):
         st.markdown(

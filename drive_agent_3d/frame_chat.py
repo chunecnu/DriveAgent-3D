@@ -5,6 +5,7 @@ import sqlite3
 
 import streamlit as st
 
+from .model_labels import model_label
 from . import APP_NAME
 from .public_gpt import PublicGPTError
 from .public_site import chat_enabled
@@ -97,7 +98,7 @@ def complete_chat_turn(state, prompt, analysis, agent_factory, *, context=None):
 
 def render_frame_chat(state, context, matrix, spatial=None, semantic=None, commands=None, nearest_action=None):
     st.subheader(APP_NAME)
-    st.caption(f"{context['scene']} · 第 {context['frame']} 帧 · {context['model']} · {context['protocol']}")
+    st.caption(f"{context['scene']} · 第 {context['frame']} 帧 · {model_label(context['model'] or '人工标注')} · {context['protocol']}")
     show_messages(state["messages"])
     enabled = chat_enabled()
     prompt = st.chat_input("输入指令或问题…", disabled=not enabled and commands is None,

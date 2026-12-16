@@ -39,11 +39,23 @@ How can I inspect one prediction archive against ground truth and export all mat
 5. **Save case** stores frozen masks locally or for this remote session. In **Acceptance & retest**, select criteria and candidate results. **View changes** marks repaired, new and remaining errors in green, red and purple. Unavailable scans never count as fixes.
 6. Use **Export** for all matching cases. CSV, Parquet, Excel and JSON contain full tables. Ask “export PDF” or “export HTML” in Evaluation for an illustrated review. The first page links to the findings, range and density, scan examples and follow-up checks. The current case can be placed first. Hide the cases section to omit scan images. PDF exports include optional deep dives with a linked index of findings, charts, and evidence. Offline HTML adds up to 100 expandable source rows per table. This preview limit does not affect the analysis. Excel offers an illustrated cover and ZIP exports can include report.html. Cases may overlap. Use class FN totals for point counts.
 
+**Diagnostics**
+
+1. **Discovery** groups continuous missed-point episodes on the same track. Select a cluster to replay its representative. Noise and episodes outside existing object rules are candidates for review. Check track counts and refit stability.
+2. **Matched controls** compares the focus scan with up to five other tracks of the same class matched on range, bearing and point count. Controls need at least 95% recall and higher recall than the target. Three valid controls are required for an exploratory lead. Associations cannot establish causality.
+3. **Version regression** compares candidate B against the archive A in the header. Review paired coverage before interpreting B minus A. Inspect fixed, new and persistent errors in a whole frame or an event. An episode above the recall threshold may still contain missed points. Waymo tracks are estimated. SemanticKITTI blocks describe a single sequence. Each panel offers a complete JSON download.
+
 **Incidents**
 
-Choose a class and open **Conditions**. Scenario predicates match together. Failure labels match any selected type. Check sampling support and select an onset, worst or observed recovery scan. A dash means recovery was unobserved. Time blocks from one sequence are exploratory.
+For all pedestrian incidents, select only the class. **Remove unavailable environment filters** keeps the class and sort order. A dash in the count means there are no eligible observations. Zero means eligible observations were available and no incident matched.
 
-Try `Discover pedestrian long tail`, `Open combination 1` and `Open event 1` in order. Return to the event list to save the event. In **Acceptance & retest**, choose saved regions or select all and specify a candidate. Read the unique counts within each reference revision, class and error direction. Only aligned scans count. Export the event evidence, tail findings, retest groups or individual cases as needed.
+Environment options require evidence on valid scans. nuScenes keywords cover whole scene descriptions. A mention of construction vehicles can trigger `construction`. SemanticKITTI and the current Waymo archive require supplemental labels for these filters. A turn or nearby vehicle alone cannot establish an intersection.
+
+**Event span** includes every scan between the merged endpoints, even after recovery. **Longest complete miss** counts the longest uninterrupted run with zero correct points for that object.
+
+Choose a class and open **Conditions**. Combine required filters with a group of alternatives. A scan must match every required tag and at least one selected alternative. Range intervals include only the lower endpoint. Ahead means x > 0. Front is a 90° sector. Choose Any missed point separately to include even high-recall observations. Check sampling support and select an onset, worst or observed recovery scan. A dash means recovery was unobserved. Time blocks from one sequence are exploratory. Discovery retains the selected observations including successes. Select a candidate to check gaps against controls matched by range, point count or both. A dash means no matched comparison. Holding out distinct objects may still reuse scenes.
+
+Try `Discover pedestrian long tail`, `Open combination 1` and `Open event 1` in order. Return to the event list to save the event. In **Acceptance & retest**, choose saved regions or select all and specify a candidate. Read the unique counts within each reference revision, class and error direction. Only aligned scans count. Browser sessions can store 50 cases totaling 64 MiB. Clips over 200 scans are split into parts and retested as one case. Export the event evidence, tail findings, retest groups or individual cases as needed.
 
 Try `Seg audit pedestrian BC-11`, `Open case 2`, `Inspect`, `Similar`, `Save` and `Export Parquet`. SemanticKITTI uses native instance IDs, nuScenes uses unique same-class matches inside annotation boxes, and Waymo uses estimates from clustering and ego poses. Compare results within one taxonomy.
 

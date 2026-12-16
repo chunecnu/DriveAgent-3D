@@ -9,6 +9,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
+from ...model_labels import model_label
 from ..metrics import ratio
 from .case_study import read_patch
 from .catalog import DISPLAY
@@ -20,7 +21,7 @@ from .diagnosis import (
     select_examples,
     takeaways,
 )
-from .events import EN, ZH
+from .events import EVENT_EN as EN, EVENT_ZH as ZH
 from .plates import plate
 
 ROOT = Path(__file__).parent
@@ -276,12 +277,12 @@ def _scope(r, filters, facts, en):
         if len(filters["codes"]) > 3:
             test.append("+" + str(len(filters["codes"]) - 3))
     if rules.get("front_only"):
-        test.append(t("前方", "ahead"))
+        test.append(t("前方 x > 0", "ahead x > 0"))
     if rules.get("half_width"):
         test.append(f"|y| ≤ {rules['half_width']:g} m")
     lo, hi = rules.get("min_distance"), rules.get("max_distance")
     if hi:
-        test.append(f"{lo or 0:g}-{hi:g} m")
+        test.append(f"[{lo or 0:g}, {hi:g}) m")
     elif lo:
         test.append(f"≥ {lo:g} m")
     if rules["min_points"] > 1:
@@ -367,7 +368,7 @@ def document(r, meta, tables, en, focus=None, *, appendix=False, photos=False):
     parts = meta["sections"]
     examples = (
         select_examples(r, facts, filters, focus)
-        if "cases" in parts and meta["matching"]
+        if "cases" in parts and meta.get("raw_case_count", meta["matching"])
         else []
     )
     event = meta.get("event_analysis", {}).get("selected")
@@ -505,7 +506,7 @@ def document(r, meta, tables, en, focus=None, *, appendix=False, photos=False):
         lab=lambda n: label(n, en),
         meta=meta,
         rows=r.summary["rows"],
-        data=data,
+        data={**data, "model": model_label(data["model"])},
         ds=DISPLAY[ds],
         scope=ranges,
         source=src,
@@ -525,6 +526,7 @@ def document(r, meta, tables, en, focus=None, *, appendix=False, photos=False):
         parts=parts,
         checks=checks,
         retests=retests,
+        model_label=model_label,
         filt=_scope(r, filters, facts, en),
         sections=SECTIONS,
         previews=previews,
@@ -579,13 +581,13 @@ def excel_summary(wb, r, meta, en, focus):
     f = point_facts(r, meta["case_filters"])
     cards = (
         select_examples(r, f, meta["case_filters"], focus)
-        if "cases" in meta["sections"] and meta["matching"]
+        if "cases" in meta["sections"] and meta.get("raw_case_count", meta["matching"])
         else []
     )
     links = [
         k
         for k in ("classes", "weaknesses", "slices", "confusion", "frames", "cases")
-        if k in meta["sections"] and (k != "cases" or meta["matching"])
+        if k in meta["sections"] and (k != "cases" or meta.get("raw_case_count", meta["matching"]))
     ]
     if not f["ev"] and "weaknesses" in links:
         links.remove("weaknesses")
@@ -633,7 +635,7 @@ def excel_summary(wb, r, meta, en, focus):
             "DriveAgent-3D    /    "
             + DISPLAY[r.spec["dataset"]]
             + "    ·    "
-            + r.spec["model"]
+            + model_label(r.spec["model"])
         ],
         band=True,
         height=35,

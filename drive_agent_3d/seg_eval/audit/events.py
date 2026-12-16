@@ -46,6 +46,11 @@ EN = (
 )
 
 
+# This extra selector exists only for object events, never for the raw BC table.
+EVENT_ZH = (*ZH, "任一漏分点")
+EVENT_EN = (*EN, "Any missed point")
+
+
 @dataclass(frozen=True)
 class Rules:
     minimum: int = 3
@@ -348,7 +353,7 @@ def track_runs(db, meta, model, where, args, rules):
             and (not rules.front_only or x["x"] > 0)
             and (not rules.half_width or abs(x["y"]) <= rules.half_width)
             and (not rules.min_distance or x["distance"] >= rules.min_distance)
-            and (not rules.max_distance or x["distance"] <= rules.max_distance)
+            and (not rules.max_distance or x["distance"] < rules.max_distance)
         )
         yield from segments(eligible, gap)
 

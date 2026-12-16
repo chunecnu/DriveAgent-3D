@@ -72,6 +72,72 @@ class AuditTests(unittest.TestCase):
         build.build(DS, models=["old", "new", "missing"], target=self.root / (DS + ".sqlite"))
         self.spec = rp.prepare(DS, "old", dict(errors=1))
 
+    def test_discovery_agent_and_no_valid_controls(self):
+        from drive_agent_3d.seg_eval.audit import diagnostics
+
+        page = {"数据源": "SemanticKITTI", "页面": "分割评测", "评测模型": "old"}
+        reply = agent.local("对行人做无监督聚类", page)
+        self.assertIn("1 个漏分片段", reply)
+        s = agent.state(DS)
+        self.assertEqual(s["cluster"]["unassigned"], 1)
+        self.assertEqual(s["cluster"]["events"][0]["errors"], 14)
+        self.assertEqual(agent.run(DS, "cluster_open")["frame"], 0)
+        self.assertEqual(agent.run(DS, "inspect")["errors"], 2)
+        self.assertIn("0 个成功对照", agent.local("给第1个失效事件找成功对照", page))
+        self.assertEqual(s["attribute"]["status"], "insufficient")
+        with self.assertRaises(ValueError):
+            diagnostics.open_result(s, "cluster", 0)
+        with self.assertRaises(ValueError):
+            agent.run(DS, "cluster", category="road")
+        self.assertEqual(
+            agent.run(DS, "cluster", model="missing", category="person")["total_events"], 2
+        )
+        self.assertIsNone(s["attribute"])
+
+    def test_census_replay_and_missing(self):
+        from drive_agent_3d.seg_eval.audit import regression
+
+        result = regression.compare(self.spec, "new")
+        self.assertEqual(
+            (
+                result["points"],
+                result["corrected"],
+                result["new"],
+                result["both_wrong"],
+                result["changed_wrong"],
+            ),
+            (28, 14, 7, 7, 0),
+        )
+        self.assertEqual(result["event_counts"], {"resolved": 1})
+        self.assertEqual(result["events"][0]["new_fn"], 7)
+        self.assertIsNone(result["paired_ci95"])
+        rev = regression.compare(rp.prepare(DS, "new"), "old")
+        self.assertEqual(rev["event_counts"], {"new": 1})
+        self.assertEqual(rev["new"], 14)
+        incomplete = regression.compare(self.spec, "missing")
+        self.assertFalse(incomplete["complete"])
+        self.assertEqual((incomplete["matched"], incomplete["missing"][0]["n"]), (6, 3))
+        self.assertEqual(incomplete["event_counts"], {"persistent": 2})
+        partial = regression.compare(rp.prepare(DS, "old", clips=[("08", 1, 2)]), "new")
+        self.assertEqual(partial["points"], 8)
+        with self.assertRaises(ValueError):
+            regression.compare(self.spec, "old")
+        with (
+            patch.object(cat, "prediction", return_value=np.zeros(5, "i1")),
+            self.assertRaises(ValueError),
+        ):
+            regression.compare(self.spec, "new")
+        a = agent.run(DS, "regression", model="old", candidate="new", whole=True)
+        self.assertEqual(a["points"], 28)
+        self.assertEqual(agent.run(DS, "regression_open")["frame"], 0)
+        self.assertEqual(agent.run(DS, "inspect")["fixed"], 1)
+        agent.run(DS, "regression_frame_open", rank=2)
+        current = agent.run(DS, "inspect")
+        self.assertEqual((current["fixed"], current["new"], current["remaining"]), (2, 1, 1))
+        self.assertEqual(agent.run(DS, "regression_page", offset=1)["events"], [])
+        with self.assertRaises(ValueError):
+            agent.run(DS, "save")
+
     def test_object_event_union_and_missing_frame_break(self):
         from drive_agent_3d.seg_eval.audit import incidents
         with rp.report(self.spec) as r:
@@ -445,7 +511,11 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(data["summary"]["cohort_observations"], 7)
         self.assertEqual(data["summary"]["candidates"], 0)
         self.assertIn("0 个长尾组合", agent.local("发现行人长尾组合", page))
-        self.assertIn("0 个事件", agent.local("查找夜间行人连续全漏事件", page))
+        from drive_agent_3d.seg_eval.commands import handle
+
+        reply = handle("查找夜间行人连续全漏事件", page, [], "zh")
+        self.assertIn("缺少「夜间」标注", reply["content"])
+        self.assertNotIn("0 个事件", reply["content"])
         self.assertEqual(
             conditions.intrinsic(dict(x=-20, y=0, distance=20, points=10)),
             ("range_20-30", "points_6-10", "rear"),
@@ -454,6 +524,315 @@ class AuditTests(unittest.TestCase):
             agent.run(DS, "tail_open", rank=1)
         with self.assertRaises(ValueError):
             agent.run(DS, "discover", share=0)
+
+    def test_merged_span_does_not_count_recovered_frames_as_sustained_misses(self):
+        from drive_agent_3d.seg_eval.audit import incidents
+
+        part = [
+            dict(n=10 + i, time=i / 10, hits=hit) for i, hit in enumerate([0, 0, 4, 0, 0, 0, 1])
+        ]
+        stats = incidents._miss_streak(part)
+        self.assertEqual(stats["fully_missed_frames"], 5)
+        self.assertEqual(stats["longest_miss_frames"], 3)
+        self.assertEqual(stats["longest_miss_first"], 13)
+        self.assertEqual(stats["longest_miss_last"], 15)
+        self.assertAlmostEqual(stats["longest_miss_span_s"], 0.2)
+        self.assertIsNone(incidents._miss_streak(part[2:3])["longest_miss_first"])
+        row = agent.run(DS, "events", model="old", category="person")["results"][0]
+        self.assertEqual((row["fully_missed_frames"], row["longest_miss_frames"]), (7, 7))
+        self.assertAlmostEqual(row["longest_miss_span_s"], 0.6)
+
+    def test_scene_keywords_are_scoped_clues(self):
+        from drive_agent_3d.seg_eval.audit import conditions as cond
+
+        p = self.root / "scene.json"
+        p.write_text(
+            json.dumps(
+                [
+                    {"name": "08", "description": "Night, parked construction vehicles, training"},
+                    {"name": "other", "description": "At intersection"},
+                ]
+            )
+        )
+        with patch.object(cond, "inputs", return_value=(p, None)):
+            env = cond.Environment(self.spec)
+            cat = env.catalog()
+            self.assertEqual(cat["description_tags"], ["construction", "night"])
+            self.assertNotIn("rain", cat["tags"])
+            self.assertNotIn("intersection", cat["tags"])
+            self.assertIn("描述含 construction", env.label("construction"))
+            self.assertEqual(cat["environment_coverage"]["night"], dict(scenes=1, valid_scans=7))
+            self.assertIsNone(env.problem(["night", "construction"]))
+
+    def test_environment_catalog_matches_report_scope_and_observed_frames(self):
+        from drive_agent_3d.seg_eval.audit import conditions as cond
+
+        with patch.object(cond, "MANUAL", self.root):
+            self.assertFalse(
+                cond.ENV.keys() & agent.run(DS, "tag_catalog", model="old")["tags"].keys()
+            )
+            (self.root / "semantickitti.json").write_text(
+                json.dumps(
+                    [
+                        dict(scene="08", first=0, last=2, tags=["night"]),
+                        dict(scene="08", first=3, last=3, tags=["construction"]),
+                        dict(scene="08", first=4, last=6, tags=["intersection"]),
+                        dict(scene="other", tags=["fog"]),
+                    ]
+                )
+            )
+            catalog = agent.run(DS, "tag_catalog", model="missing")
+            self.assertEqual(
+                catalog["environment_coverage"]["night"], dict(scenes=1, valid_scans=3)
+            )
+            self.assertEqual(catalog["manual_tags"], ["intersection", "night"])
+            self.assertNotIn("construction", catalog["tags"])
+            self.assertIn("front", catalog["tags"])
+            spec = rp.prepare(DS, "old", clips=[["08", 0, 2]])
+            self.assertEqual(cond.Environment(spec).catalog()["manual_tags"], ["night"])
+            with rp.report(spec) as r:
+                agent.choose(DS, r)
+            page = {"数据源": "SemanticKITTI", "评测模型": "old"}
+            self.assertEqual(agent.run(DS, "tag_catalog", page=page)["manual_tags"], ["night"])
+            self.assertEqual(
+                agent.run(DS, "tag_catalog", page=page, whole=True)["manual_tags"],
+                ["construction", "intersection", "night"],
+            )
+            with patch.object(cond, "public_site", return_value=True):
+                self.assertFalse(cond.Environment(spec).catalog()["manual_tags"])
+
+    def test_unavailable_environment_does_not_replace_valid_results(self):
+        from drive_agent_3d.seg_eval.audit import conditions as cond, incidents
+
+        with patch.object(cond, "MANUAL", self.root):
+            result = agent.run(DS, "events", model="old", category="person", order="span")
+            self.assertEqual(result["summary"]["events"], 1)
+            state = agent.state(DS)
+            previous = state["event_result"]
+            tags = ["intersection", "night", "construction"]
+            for action in ("events", "discover"):
+                with self.assertRaisesRegex(ValueError, "缺少"):
+                    agent.run(
+                        DS, action, model="old", tags=tags, codes=list(incidents.OBJECT_CODES)
+                    )
+                self.assertIs(state["event_result"], previous)
+                self.assertEqual(state["event_query"]["order"], "span")
+                self.assertFalse(state["event_query"]["tags"])
+            (self.root / "semantickitti.json").write_text(
+                json.dumps(
+                    [
+                        dict(scene="08", first=0, last=2, tags=["night"]),
+                        dict(scene="08", first=3, last=6, tags=["intersection"]),
+                    ]
+                )
+            )
+            with self.assertRaisesRegex(ValueError, "没有同时标注"):
+                agent.run(DS, "events", model="old", tags=["night", "intersection"])
+            valid = agent.run(
+                DS, "events", model="old", category="person", tags=["night"], codes=[8]
+            )
+            self.assertEqual(valid["summary"]["sample_size"], 3)
+            self.assertEqual(valid["summary"]["events"], 0)
+            empty = agent.run(DS, "events", model="old", category="car", tags=["night"])
+            self.assertEqual(empty["summary"]["sample_size"], 0)
+            self.assertIn("Cannot assess", empty["scope"])
+            self.assertNotIn("Cannot assess", valid["scope"])
+
+    def test_event_or_filter_context_export_and_unknown(self):
+        from drive_agent_3d.seg_eval.audit import conditions
+        from drive_agent_3d.seg_eval.commands import handle
+
+        page = {"页面": "分割评测", "数据源": "SemanticKITTI", "评测模型": "old"}
+        tags = [
+            dict(scene="08", first=0, last=2, tags=["night"]),
+            dict(scene="08", first=2, last=4, tags=["rain"]),
+        ]
+        with patch.object(conditions, "MANUAL", self.root):
+            (self.root / (DS + ".json")).write_text(json.dumps(tags))
+            state = agent.state(DS)
+            for op, expected in [("或", 5), ("和", 1)]:
+                reply = handle("查找夜间" + op + "雨天行人失效事件", page, [], "zh")
+                self.assertIn("个事件", reply["content"])
+                z = state["event_result"]["summary"]
+                self.assertEqual(z["sample_size"], expected)
+                self.assertEqual(z["missed"], expected * 2)
+                receipt = agent.run(DS, "export", fmt="json")
+                self.assertEqual(receipt["matching"], z["events"])
+                self.assertEqual(receipt["source_segments"], z["cases"])
+                target = self.root / "filtered.json"
+                counts = export.export(
+                    state["spec"],
+                    target,
+                    "json",
+                    ["cases", "events"],
+                    filters=state["filters"],
+                    event_query=state["event_query"],
+                )
+                manifest = json.loads(target.read_text())["manifest"]
+                self.assertEqual(counts["events"], receipt["matching"])
+                self.assertEqual(counts["cases"], receipt["raw_case_count"])
+                self.assertEqual(manifest["event_counts"]["query_id"], receipt["query_id"])
+                for field in ("matching", "matching_unit", "raw_case_count"):
+                    self.assertEqual(manifest[field], receipt[field])
+                reply = handle("发现行人长尾组合", page, [], "zh")
+                self.assertIn(f"{expected} 个实例帧", reply["content"])
+            previous = state["tail_result"]
+            self.assertIn("缺少", handle("查找夜间或路口行人失效事件", page, [], "zh")["content"])
+            self.assertIs(previous, state["tail_result"])
+            self.assertIn("冲突", handle("查找左侧和右侧行人失效事件", page, [], "zh")["content"])
+            z = agent.run(DS, "discover", whole=True, model="old")["summary"]
+            self.assertEqual(z["cohort_observations"], 7)
+
+    def test_any_missed_points_include_high_recall_and_sort_is_not_a_filter(self):
+        page = {"页面": "分割评测", "数据源": "SemanticKITTI", "评测模型": "new"}
+        state = agent.state(DS)
+        for q, count in [("查找行人漏分事件", 7), ("查找行人完全漏分事件", 0)]:
+            self.assertIn("个事件", agent.local(q, page))
+            self.assertEqual(state["event_result"]["summary"]["missed"], count)
+        agent.local("查找行人失效事件按漏分点数排序", page)
+        self.assertEqual(state["event_query"]["codes"], [])
+        self.assertEqual(state["event_query"]["order"], "errors")
+        with self.assertRaises(ValueError):
+            agent.run(DS, "events", model="old", whole=True, scene="08")
+
+    def test_corrupt_archive_isolated_from_valid_retest(self):
+        from drive_agent_3d.seg_eval.audit import batch
+
+        agent.run(DS, "events", model="old", category="person")
+        key = agent.run(DS, "event_save", rank=1)["saved"]
+        bad = "f" * 20
+        (rv.SAVED / (bad + ".zip")).write_bytes(b"broken index")
+        data = agent.run(DS, "saved")
+        self.assertEqual((data["total"], data["skipped_unreadable"]), (1, 1))
+        for keys in [[key], [bad, key], None]:
+            result = agent.run(DS, "retest", saved_ids=keys, candidate="new")
+            self.assertEqual((result["complete"], result["skipped_unreadable"]), (1, 1))
+        self.assertEqual(batch.measure(DS, "new", [bad, key])["complete"], 1)
+        with self.assertRaises(ValueError):
+            agent.run(DS, "retest", saved_ids=[bad], candidate="new")
+        with self.assertRaises(ValueError):
+            agent.run(DS, "retest_page")
+
+    def test_receipt_and_track_identity_follow_different_inputs(self):
+        from drive_agent_3d.seg_eval.audit import long_tail
+
+        base = dict(model="old", whole=True, category="person")
+        a = agent.run(DS, "events", **base)
+        b = agent.run(DS, "events", **base, min_tracks=50000)
+        c = agent.run(DS, "events", **base, min_tracks=5, min_units=5, min_samples=20)
+        self.assertNotEqual(a["summary"]["query_id"], b["summary"]["query_id"])
+        self.assertEqual(a["summary"]["query_id"], c["summary"]["query_id"])
+        self.assertEqual(a["results"], b["results"])
+        self.assertEqual(
+            long_tail.options(
+                dict(
+                    min_units=5,
+                    min_tracks=5,
+                    min_samples=20,
+                    split_by="default",
+                    tags=["rear", "busy", "busy"],
+                )
+            ),
+            {"tags": ["busy", "rear"]},
+        )
+        split = agent.run(DS, "discover", **base, split_by="instance")["summary"]
+        self.assertEqual(split["overlap_tracks"], 0)
+        self.assertEqual(split["unit"], "instance")
+        self.assertEqual(split["discovery_tracks"] + split["validation_tracks"], 1)
+        self.assertEqual(split["replicated"], 0)
+        with self.assertRaises(ValueError):
+            agent.run(DS, "discover", **base, split_by="invalid")
+
+    def test_holdout_controls_exclude_selection_and_unmatched_bins(self):
+        from drive_agent_3d.seg_eval.audit.long_tail import Controls
+
+        groups = Controls()
+        key = (5, ("near", "busy"))
+        for density, busy, miss in [
+            ("sparse", 1, 1),
+            ("dense", 1, 0),
+            ("dense", 1, 0),
+            ("dense", 0, 1),
+        ]:
+            groups.add(5, "near", density, [key[1]] if busy else [], miss)
+        groups.add(5, "far", "sparse", [], 0)
+        groups.add(6, "near", "dense", [], 0)
+        v = groups.compare(key, (1, 3), 20)
+        self.assertAlmostEqual(v["range_gap_pp"], -200 / 3)
+        self.assertEqual(v["range_reversal"], 1)
+        self.assertEqual((v["density_matched_n"], v["density_control_n"]), (3, 2))
+        self.assertAlmostEqual(v["density_gap_pp"], -100 / 3)
+        self.assertEqual((v["joint_matched_n"], v["joint_gap_pp"]), (2, -100))
+        empty = groups.compare((7, ("near", "busy")), (0, 0), None)
+        for k in ("range_gap_pp", "range_reversal", "joint_gap_pp", "density_gap_pp"):
+            self.assertIsNone(empty[k])
+
+    def test_filter_denominators_and_edges(self):
+        from drive_agent_3d.seg_eval.audit import conditions
+
+        sample = dict(
+            scene="08", cls=5, uid="1", n=1, time=0, points=20, distance=10.0, x=10.0, y=0.0
+        )
+        with patch.object(events, "observations", lambda *a: [sample]):
+            counts = [
+                sum(
+                    len(part)
+                    for part in events.track_runs(None, {"dataset": DS}, "old", "", [], rule)
+                )
+                for rule in (
+                    events.Rules(max_distance=10),
+                    events.Rules(min_distance=10, max_distance=20),
+                )
+            ]
+            self.assertEqual(counts, [0, 1])
+            self.assertEqual(conditions.intrinsic(sample)[0], "range_10-20")
+        self.assertEqual(conditions.sector(1, 2), "left")
+        for tags, codes, total, inside, non_event, outside in [
+            ([], [], 14, 14, 0, 0),
+            ([], [2], 14, 0, 14, 0),
+            (["rear"], [], 14, 0, 0, 14),
+        ]:
+            z = agent.run(
+                DS, "events", model="old", whole=True, category="person", tags=tags, codes=codes
+            )["summary"]
+            self.assertEqual(
+                (z["scope_fn"], z["missed"], z["non_event_fn"], z["outside_cohort_fn"]),
+                (total, inside, non_event, outside),
+            )
+        with self.assertRaises(ValueError):
+            agent.run(DS, "events", whole=True, model="old", scene="08")
+
+    def test_segmented_session_atomic_save_and_batch_lifecycle(self):
+        store = {}
+        opts = dict(model="old", category="person", whole=True)
+        with (
+            patch.object(agent, "private", return_value=store),
+            patch.object(rv, "SEGMENT_SIZE", 2),
+        ):
+            lead = agent.run(DS, "events", **opts)["results"][0]
+            key = agent.run(DS, "event_save", rank=1)["saved"]
+            info = rv.manifest(key, store)
+            self.assertEqual([p["frames"] for p in info["segments"]], [2, 2, 2, 1])
+            self.assertTrue(all(p["parent"] == lead["event_id"] for p in info["segments"]))
+            with patch.object(rv, "SESSION_CASES", 1):
+                self.assertEqual(agent.run(DS, "event_save", rank=1)["saved"], key)
+                with self.assertRaises(ValueError):
+                    rv.save(info["spec"], dict(info["case"], last=0), private=store)
+            prior = store.copy()
+            with patch.object(rv, "SESSION_BYTES", 20), self.assertRaises(ValueError):
+                agent.run(DS, "event_save", rank=1)
+            self.assertEqual(store, prior)
+            result = agent.run(DS, "retest", candidate="new", saved_ids=[key])
+            self.assertEqual(
+                (result["cases"], result["complete"], result["groups"][0]["fixed"]), (1, 1, 7)
+            )
+            agent.run(DS, "retest_open", saved_ids=[key])
+            agent.run(DS, "events", **opts)
+            self.assertEqual(agent.run(DS, "retest_page")["groups"], result["groups"])
+            self.assertNotIn("changes", agent.state(DS))
+            agent.run(DS, "events", model="new", whole=True)
+            with self.assertRaises(ValueError):
+                agent.run(DS, "retest_page")
 
     def test_local_events(self):
         page = {"页面": "分割评测", "数据源": "SemanticKITTI", "评测模型": "old"}
@@ -465,6 +844,22 @@ class AuditTests(unittest.TestCase):
             self.assertIn("定位第 0 帧", agent.local("打开第 1 个事件的最差帧", page))
             self.assertIn("真值点", agent.local("查看当前事件证据", page))
         self.assertIsNone(agent.local("归并我自定义条件事件", page))
+
+    def test_retest_full_miss_intervals(self):
+        from drive_agent_3d.seg_eval.audit import batch
+
+        self.assertEqual(batch._miss_runs([0, 1, 2, 4, 7, 8]), [[0, 2], [4, 4], [7, 8]])
+        with rp.report(self.spec) as r:
+            example = next(r.cases(dict(codes=[11])))
+            rv.save(self.spec, example)
+        keys = [v["key"] for v in rv.saved(DS)]
+        same = batch.measure(DS, "old", keys)["rows"][0]
+        self.assertEqual((same["tested"], same["original_correct"]), (14, 0))
+        self.assertEqual((same["full_miss_ranges"], same["longest_full_miss"]), ("0–6", 7))
+        missing = batch.measure(DS, "missing", keys)["rows"][0]
+        self.assertEqual((missing["tested"], missing["original_correct"]), (12, 0))
+        self.assertIsNone(missing["longest_full_miss"])
+        self.assertIsNone(missing["full_miss_ranges"])
 
     def test_full_event_retest_and_evidence(self):
         from drive_agent_3d.seg_eval.audit import batch
@@ -494,6 +889,9 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(read.call_count, 7)
         self.assertEqual(out["cases"], 2)
         self.assertEqual(out["groups"][0]["fixed"], 7)
+        self.assertEqual(out["groups"][0]["tested"], 14)
+        self.assertEqual(out["groups"][0]["original_correct"], 0)
+        self.assertEqual(out["rows"][0]["longest_full_miss"], 0)
         self.assertEqual(agent.run(DS, "retest_page", offset=1)["rows"][0]["remaining"], 7)
         self.assertEqual(agent.run(DS, "retest_open", saved_ids=[key])["frame"], 0)
         with self.assertRaises(ValueError):

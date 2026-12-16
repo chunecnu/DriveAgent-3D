@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 from zipfile import BadZipFile
-import json
+import zlib
 import numpy as np
 from . import review
 from .catalog import opened
@@ -20,6 +20,17 @@ def totals(counts):
     )
 
 
+def _miss_runs(frames):
+    """Inclusive scan intervals. Never bridge gaps in the aligned evidence."""
+    runs = []
+    for n in frames:
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return runs
+
+
 def measure(ds, candidate, keys, private=None, progress=None):
     require_access(ds)
     keys = list(dict.fromkeys(keys))
@@ -27,18 +38,19 @@ def measure(ds, candidate, keys, private=None, progress=None):
         raise ValueError("请先选择已保存案例 / Select saved cases first")
     pending = defaultdict(list)
     rows = {}
+    misses = {}
     groups = {}
+    unreadable = []
     with opened(ds, candidate) as (db, meta):
         for key in keys:
-            with review.archive(key, private) as z:
-                info = json.loads(z.read("manifest.json"))
+            try:
+                info = review.manifest(key, private)
+            except ValueError:
+                unreadable.append(key)
+                continue
             spec, case = info["spec"], info["case"]
             if spec["dataset"] != ds:
                 raise PermissionError("Wrong dataset.")
-            if info["key"] != key or [v["n"] for v in info["records"]] != list(
-                range(case["first"], case["last"] + 1)
-            ):
-                raise ValueError("Saved frame manifest incomplete.")
             # A prediction can be a false positive for one class and a miss for another.
             # Combining those error definitions would count it twice.
             direction = "FP" if case["kind"] in ("fp", "cell") else "FN"
@@ -52,7 +64,12 @@ def measure(ds, candidate, keys, private=None, progress=None):
                 category=cat,
                 direction=direction,
             )
+            if case["kind"] == "object":
+                misses[key] = []
             rows[key] = dict(
+                tested=0,
+                longest_full_miss=None,
+                full_miss_ranges=None,
                 **base,
                 case_id=key,
                 event_id=case.get("event_id"),
@@ -65,11 +82,13 @@ def measure(ds, candidate, keys, private=None, progress=None):
                 **totals((0, 0, 0)),
             )
             group = groups.setdefault(
-                ident, dict(**base, aligned_frames=0, regions=0, **totals((0, 0, 0)))
+                ident, dict(**base, tested=0, aligned_frames=0, regions=0, **totals((0, 0, 0)))
             )
             group["regions"] += 1
             for rec in info["records"]:
                 pending[case["scene"], rec["n"]].append((key, ident, case, rec))
+        if not rows:
+            raise ValueError("没有可读取的案例 · No readable saved cases")
         for step, ((scene, n), entries) in enumerate(sorted(pending.items()), 1):
             unions = {}
             try:
@@ -85,44 +104,78 @@ def measure(ds, candidate, keys, private=None, progress=None):
                         continue
                     try:
                         with review.archive(key, private) as z:
-                            masks = review.changed(z, rec, case, xyz, gt, p)
-                    except (KeyError, OSError, BadZipFile, ValueError):
+                            area, masks = review.saved_comparison(z, rec, case, xyz, gt, p)
+                    except (
+                        KeyError,
+                        OSError,
+                        BadZipFile,
+                        ValueError,
+                        TypeError,
+                        RuntimeError,
+                        zlib.error,
+                        EOFError,
+                    ):
                         target["reason"] = "mask_or_gt_changed"
                         continue
                     target["evaluated"] += 1
-                    for field, value in totals([int(x.sum()) for x in masks]).items():
+                    size = int(area.sum())
+                    counts = totals([int(x.sum()) for x in masks])
+                    target["tested"] += size
+                    if key in misses and size and counts["current"] == size:
+                        misses[key].append(n)
+                    for field, value in counts.items():
                         target[field] += value
                     if ident not in unions:
-                        unions[ident] = masks
+                        unions[ident] = (area, *masks)
                     else:
-                        for acc, mask in zip(unions[ident], masks):
+                        for acc, mask in zip(unions[ident], (area, *masks)):
                             np.logical_or(acc, mask, out=acc)
-                for ident, masks in unions.items():
+                for ident, (area, *masks) in unions.items():
                     g = groups[ident]
                     g["aligned_frames"] += 1
+                    g["tested"] += int(area.sum())
                     for field, value in totals([int(x.sum()) for x in masks]).items():
                         g[field] += value
             if progress and (step == len(pending) or step % max(1, len(pending) // 100) == 0):
                 progress(step / len(pending))
+        for v in (*groups.values(), *rows.values()):
+            # Within the frozen region this counts opportunities for new errors.
+            v["original_correct"] = v["tested"] - v["original"]
         complete = 0
         for v in rows.values():
             ok = v["requested"] == v["evaluated"]
             v["status"] = "complete" if ok else "incomplete"
+            key = v["case_id"]
+            if ok and key in misses:
+                runs = _miss_runs(misses[key])
+                v["longest_full_miss"] = max((b - a + 1 for a, b in runs), default=0)
+                v["full_miss_ranges"] = ", ".join(
+                    str(a) if a == b else f"{a}–{b}" for a, b in runs
+                )
             complete += int(ok)
         return dict(
             dataset=ds,
             candidate=candidate,
             candidate_revision=meta["revision"],
-            cases=len(keys),
+            cases=len(rows),
+            skipped_unreadable=len(unreadable),
             scans=len(pending),
             complete=complete,
-            incomplete=len(keys) - complete,
+            incomplete=len(rows) - complete,
             groups=list(groups.values()),
             rows=list(rows.values()),
         )
 
 
+def clear(s):
+    s.pop("retest_scope_changed", None)
+    s.pop("batch", None)
+    s.pop("retests", None)
+    s.pop("changes", None)
+
+
 def run(s, ds, candidate, keys, private=None, progress=None):
+    clear(s)
     result = measure(ds, candidate, keys, private, progress)
     s.update(
         batch=result,
@@ -166,7 +219,12 @@ def reopen(s, entry, changes=False):
         spec["end"],
         clips=spec.get("clips"),
     )
-    if now != {**spec, "version": now["version"]}:
+    # Older saved masks may include the upper endpoint. Replay those exact masks
+    # with no candidate-row ID lookup in the newly bucketed report.
+    expected = {**spec, "version": now["version"]}
+    if "range_policy" not in spec and spec["rules"].get("max_distance"):
+        expected["range_policy"] = "upper_exclusive"
+    if now != expected:
         raise ValueError("原归档已变化，仍可按保存的掩码复测 / Reference changed")
     change = None
     if changes:

@@ -6,6 +6,7 @@ import plotly
 import streamlit as st
 import streamlit.components.v1 as components
 
+from .model_labels import model_label
 from .vehicle_view import choose_view, vehicle_view
 
 
@@ -36,7 +37,7 @@ def scene_toolbar(widths):
 
 
 def scene_metadata(items):
-    body = "".join(f"<div><dt>{escape(label)}</dt><dd>{escape(str(value))}</dd></div>" for label, value in items)
+    body = "".join(f"<div><dt>{escape(label)}</dt><dd>{escape(model_label(str(value)))}</dd></div>" for label, value in items)
     st.html(f'<dl class="studio-metadata">{body}</dl>')
 
 

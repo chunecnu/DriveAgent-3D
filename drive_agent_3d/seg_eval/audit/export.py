@@ -177,12 +177,15 @@ def rows(r, name, filters, checks, retests, extra=None):
 
 
 def metadata(r, parts, filters):
+    raw_case_count = r.count(filters)
     return dict(
         **r.info,
         **{k: v for k, v in r.summary.items() if k != "rows"},
         sections=parts,
         case_filters=filters,
-        matching=r.count(filters),
+        matching=raw_case_count,
+        matching_unit="cases",
+        raw_case_count=raw_case_count,
         matching_object_identities=r.identities(filters),
         scope="Case filters apply to cases only. Tracks and density apply observation rules. Point scores and raw object observations cover the entire selected scope.",
         percentages="All scores in percent. IoU with zero union is null. Range findings use >=100 GT points per bin. Miss and FP shares use FN and FP respectively.",
@@ -225,6 +228,21 @@ def parquet_parts(z, name, source, size):
 
     # Predetermine nullable fields so an all-null first group cannot fix the wrong type.
     integers = {
+        "tested",
+        "original_correct",
+        "longest_full_miss",
+        "fully_missed_frames",
+        "longest_miss_frames",
+        "longest_miss_first",
+        "longest_miss_last",
+        "validation_missed",
+        "range_control_n",
+        "range_control_misses",
+        "range_reversal",
+        "density_matched_n",
+        "density_control_n",
+        "joint_matched_n",
+        "joint_control_n",
         "discovery_n",
         "validation_n",
         "control_n",
@@ -286,6 +304,7 @@ def parquet_parts(z, name, source, size):
         "current",
     }
     strings = {
+        "full_miss_ranges",
         "event_id",
         "primary",
         "source_ids",
@@ -435,6 +454,7 @@ def export(
     *,
     event_query=None,
     tail_query=None,
+    prefer_tail=False,
     share=20,
     tail_id=None,
     event_id=None,
@@ -483,6 +503,15 @@ def export(
                     timeline=incidents.timeline(r, event) if event else [],
                     method="Intersecting inclusive intervals for one scene/class/object within a continuous track. Cohort includes successes. CI: 1,000 scene or 100-scan block resamples, descriptive only.",
                 )
+                z = result["summary"]
+                meta["event_counts"] = dict(
+                    events=z["events"],
+                    segments=z["cases"],
+                    missed=z["missed"],
+                    query_id=z["query_id"],
+                )
+                meta.update(matching=z["events"], matching_unit="events")
+                meta["codes"]["BC-17"] = "Any missed point (object events only)"
                 extra["events"] = lambda: (incidents.row(r, e) for e in items)
             if "long_tail" in parts:
                 from . import long_tail
@@ -494,6 +523,8 @@ def export(
                     raise ValueError("Long-tail selection changed")
                 meta["tail_analysis"] = {k: v for k, v in tails.items() if k != "rows"}
                 meta["tail_analysis"]["leading"] = tails["rows"][:5]
+                if "events" not in parts or prefer_tail:
+                    meta.update(matching=tails["summary"]["candidates"], matching_unit="long_tail")
                 extra["long_tail"] = lambda: iter(tails["rows"])
             if batch and ("retest" in parts or "batch" in parts):
                 if batch["dataset"] != spec["dataset"]:

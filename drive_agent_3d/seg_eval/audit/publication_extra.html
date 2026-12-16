@@ -13,7 +13,7 @@
 <table><thead><tr>{% for name in t(['案例','帧段','已对齐帧','原错误','已修复','新增','仍错','复测错误'],['Case','Window','Scans','Original','Fixed','New','Remaining','Current']) %}<th>{{ name }}</th>{% endfor %}</tr></thead><tbody>
 {% for v in retests[:4] %}<tr><td>{{ lab(v.category) }} · {{ v.case_id[:8] }}</td><td>{{ v.first }} - {{ v.last }}</td><td>{{ v.evaluated }}/{{ v.requested }}</td><td>{{ fmt(v.original) }}</td><td class="good">{{ fmt(v.fixed) }}</td><td class="em">{{ fmt(v.new) }}</td><td>{{ fmt(v.remaining) }}</td><td>{{ fmt(v.current) }}</td></tr>{% endfor %}
 </tbody></table>
-<p class="small">{{ t('首条复测','First comparison') }}　{{ retests[0].reference }} → {{ retests[0].candidate }}　{% if retests[0].status=='complete' %}{{ t('错误点净变化','Net change') }} {{ '%+d'|format(retests[0].new-retests[0].fixed) }}{% else %}{{ t('有未对齐帧，仅展示已对齐部分','Incomplete. Aligned subset only.') }}{% endif %}</p>
+<p class="small">{{ t('首条复测','First comparison') }}　{{ model_label(retests[0].reference) }} → {{ model_label(retests[0].candidate) }}　{% if retests[0].status=='complete' %}{{ t('错误点净变化','Net change') }} {{ '%+d'|format(retests[0].new-retests[0].fixed) }}{% else %}{{ t('有未对齐帧，仅展示已对齐部分','Incomplete. Aligned subset only.') }}{% endif %}</p>
 {% endif %}
 {% call note(t('核对口径','Reading the data')) %}
 {{ t('最多列出前 5 项验收和前 4 条复测。覆盖不完整时不可据此判定通过。多个案例可能重叠，不能相加。','First five checks and first four retests. Incomplete coverage cannot establish a pass. Overlapping cases must not be summed.') }}

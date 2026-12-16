@@ -29,7 +29,7 @@ def _difference(a, b):
 
 
 def _pool(counts, units):
-    data = [counts.get(k, (0, 0)) for k in units]
+    data = [counts[k] for k in units.intersection(counts.keys())]
     return sum(v[0] for v in data), sum(v[1] for v in data)
 
 
@@ -40,7 +40,7 @@ def _diff_rates(base, group, units):
     return sub, other, _difference(sub, other)
 
 
-def _test(base, group, hold):
+def _test(base, group, hold, *, exploratory=False):
     plus = minus = 0
     for u in hold.intersection(group):
         miss, n = group[u]
@@ -49,26 +49,110 @@ def _test(base, group, hold):
             delta = miss * total - all_miss * n
             plus += int(delta > 0)
             minus += int(delta < 0)
-    return plus, minus, sign_p(plus, plus + minus)
+    return plus, minus, None if exploratory else sign_p(plus, plus + minus)
 
 
 def options(q):
     # Outcome labels, minimum event duration and ranking never filter the denominator.
-    return {
+    out = {
         k: v
         for k, v in q.items()
         if k
         in (
             "classes",
             "tags",
+            "any_tags",
             "uid",
             "max_points",
             "min_samples",
             "min_tracks",
             "min_units",
+            "split_by",
         )
         and v not in (None, "", [])
     }
+    for key in ("classes", "tags", "any_tags"):
+        if key in out:
+            out[key] = sorted(set(out[key]))
+    if out.get("split_by", "default") not in ("default", "instance"):
+        raise ValueError("Unknown discovery split")
+    for key, default in (
+        ("min_samples", 20),
+        ("min_tracks", 5),
+        ("min_units", 5),
+        ("split_by", "default"),
+    ):
+        if key in out and key != "split_by":
+            minimum(out[key])
+        if out.get(key) == default:
+            out.pop(key)
+    return out
+
+
+def _count():
+    return [0, 0]
+
+
+def _increment(count, miss):
+    count[0] += miss
+    count[1] += 1
+
+
+def _matched(selected, by_stratum):
+    # Each matched bin uses only the unselected controls. Standardize their
+    # rates to the candidate's observed support mix; omit unsupported bins.
+    weight = total = 0
+    gap = 0.0
+    for key, sub in selected.items():
+        a, b = by_stratum[key]
+        other = (a - sub[0], b - sub[1])
+        diff = _difference(sub, other)
+        if diff is not None:
+            weight += sub[1]
+            total += other[1]
+            gap += sub[1] * diff
+    return weight, total, gap / weight if weight else None
+
+
+class Controls:
+    """Descriptive holdout comparisons. Never used to select or validate a lead."""
+
+    def __init__(self):
+        self.ranges = defaultdict(_count)
+        self.densities = defaultdict(lambda: defaultdict(_count))
+        self.cells = defaultdict(lambda: defaultdict(_count))
+        self.selected = defaultdict(lambda: defaultdict(_count))
+
+    def add(self, cls, distance, density, pairs, miss):
+        _increment(self.ranges[cls, distance], miss)
+        _increment(self.densities[cls][density], miss)
+        _increment(self.cells[cls, distance][density], miss)
+        for pair in pairs:
+            _increment(self.selected[cls, pair][density], miss)
+
+    def compare(self, key, valid, validation):
+        cls, (distance, _) = key
+        a, b = self.ranges[cls, distance]
+        other = a - valid[0], b - valid[1]
+        gap = _difference(valid, other)
+        sub = self.selected[key]
+        dn, dc, dg = _matched(sub, self.densities[cls])
+        jn, jc, jg = _matched(sub, self.cells[cls, distance])
+        return dict(
+            validation_missed=valid[0],
+            range_control_n=other[1],
+            range_control_misses=other[0],
+            range_gap_pp=gap,
+            range_reversal=int(validation > 0 and gap <= 0)
+            if validation is not None and gap is not None
+            else None,
+            density_matched_n=dn,
+            density_control_n=dc,
+            density_gap_pp=dg,
+            joint_matched_n=jn,
+            joint_control_n=jc,
+            joint_gap_pp=jg,
+        )
 
 
 def analyze(r, query=None, share=20):
@@ -76,26 +160,42 @@ def analyze(r, query=None, share=20):
     tags = conditions.validate(q)
     spec = r.spec
     ds = spec["dataset"]
-    if not 0 < share <= 100:
+    if type(share) not in (int, float) or not 0 < share <= 100:
         raise ValueError("Use a tail share in (0, 100]")
     obs = minimum(q.get("min_samples", 20))
     obj = minimum(q.get("min_tracks", 5))
     units = minimum(q.get("min_units", 5))
     rules = Rules(**spec["rules"])
+    if q.get("max_points") and q["max_points"] < rules.min_points:
+        raise ValueError("点数范围无交集 / Empty point range")
     classes = q.get("classes", [])
     totals = defaultdict(lambda: defaultdict(lambda: [0, 0]))
     groups = defaultdict(lambda: defaultdict(lambda: [0, 0]))
     ids = defaultdict(set)
     references = {}
+    separate = q.get("split_by") == "instance"
+    train_ids, hold_ids = set(), set()
+    controls = Controls()
     with opened(ds, spec["model"], spec["revision"]) as (db, meta):
         ctx = conditions.Context(db, spec, r.names)
+        # Neither split uses model predictions. An identity is local to a scene and class.
+        pool = set() if separate else {unit(ds, scene, n) for scene, n in ctx.frames}
+        partition = "track-v1" if separate else "partition-v1"
+        order = sorted(pool, key=lambda u: incidents.fingerprint([partition, ds, u]))
+        hold = set(order[1::2])
         for run in incidents.selected_runs(db, meta, spec, rules, classes):
             if q.get("uid") and q["uid"] != run[0]["uid"]:
                 continue
             for segment in conditions.filtered(run, ctx, q, tags):
                 for v in segment:
                     cls = v["cls"]
-                    u = unit(ds, v["scene"], v["n"])
+                    track = v["scene"], cls, v["uid"]
+                    if separate and track not in pool:
+                        pool.add(track)
+                        if int(incidents.fingerprint([partition, ds, track]), 16) % 2:
+                            hold.add(track)
+                    u = track if separate else unit(ds, v["scene"], v["n"])
+                    (hold_ids if u in hold else train_ids).add(track)
                     miss = int(v["hits"] == 0)
                     totals[cls][u][0] += miss
                     totals[cls][u][1] += 1
@@ -104,6 +204,8 @@ def analyze(r, query=None, share=20):
                     pairs.extend(
                         (distance, label) for label in other if label in PAIRABLE
                     )
+                    if u in hold:
+                        controls.add(cls, distance, density, pairs, miss)
                     for pair in pairs:
                         k = cls, pair
                         g = groups[k][u]
@@ -114,13 +216,9 @@ def analyze(r, query=None, share=20):
                             k not in references or references[k]["points"] < v["points"]
                         ):
                             references[k] = v
-    # Deterministic split depends only on the requested sampling units, not the scores.
-    pool = {unit(ds, scene, n) for scene, n in ctx.frames}
-    order = sorted(pool, key=lambda u: incidents.fingerprint(["partition-v1", ds, u]))
-    hold = set(order[1::2])
     train = pool - hold
     version = ctx.tag_version
-    selection = incidents.fingerprint([spec, q, version, share])
+    selection = incidents.fingerprint([spec, q, version, float(share)])
     result = []
     complete = r.info["expected"] == r.info["coverage"]["ok"]
     for k, g in groups.items():
@@ -135,7 +233,7 @@ def analyze(r, query=None, share=20):
             continue
         sample, rest, delta = _diff_rates(base, g, pool)
         valid, control, validation = _diff_rates(base, g, hold)
-        wins, losses, p = _test(base, g, hold)
+        wins, losses, p = _test(base, g, hold, exploratory=separate)
         x = references[k]
         supported = (
             selected[1] >= obs and others[1] >= obs and len(set(g) & train) >= units
@@ -159,6 +257,7 @@ def analyze(r, query=None, share=20):
                 discovery_supported=int(supported),
                 validation_n=valid[1],
                 validation_gap_pp=validation,
+                **controls.compare(k, valid, validation),
                 control_n=control[1],
                 wins=wins,
                 losses=losses,
@@ -188,6 +287,8 @@ def analyze(r, query=None, share=20):
             if not complete
             else "insufficient"
             if not eligible
+            else "instance_holdout"
+            if separate
             else "single_sequence"
             if ds == "semantickitti"
             else "replicated"
@@ -199,7 +300,8 @@ def analyze(r, query=None, share=20):
             -v["discovery_supported"],
             -v["discovery_gap_pp"],
             -v["discovery_n"],
-            v["combination_id"],
+            v["category"],
+            v["conditions"],
         )
     )
     return dict(
@@ -213,12 +315,54 @@ def analyze(r, query=None, share=20):
             combinations=len(groups),
             candidates=len(result),
             replicated=sum(v["status"] == "replicated" for v in result),
-            unit="100_scans" if ds == "semantickitti" else "scene",
-            partition="partition-v1",
-            method="GT object all-miss rate against other observations of the same class. Rank by discovery support and excess. Held-out within-unit sign test with Bonferroni correction. Associations only.",
+            discovery_tracks=len(train_ids),
+            validation_tracks=len(hold_ids),
+            overlap_tracks=len(train_ids & hold_ids),
+            replicated_reversals=sum(
+                v["status"] == "replicated" and v["range_reversal"] == 1 for v in result
+            ),
+            unit="instance" if separate else "100_scans" if ds == "semantickitti" else "scene",
+            partition=partition,
+            controls="Holdout only, selected observations excluded from controls. Density and joint gaps weighted by matched candidate counts. Missing comparisons are null. Descriptive only.",
+            method="Disjoint scene/class/track keys. Shared scenes possible. Exploratory only, no scene-level replication test."
+            if separate
+            else "GT object all-miss rate against other observations of the same class. Rank by discovery support and excess. Held-out within-unit sign test with Bonferroni correction. Associations only.",
         ),
         provenance=ctx.describe(),
         rows=result,
+    )
+
+
+def control_text(item, en):
+    def fmt(key):
+        gap = item[key + "_gap_pp"]
+        if gap is None:
+            return "—"
+        n = item.get(key + "_matched_n", item["validation_n"])
+        return f"{gap:+.1f} pp ({n:,}/{item[key + '_control_n']:,})"
+
+    labels = ("Range", "Point count", "Both") if en else ("同距离", "同点数", "两者同时")
+    return " · ".join(
+        f"{title} {fmt(key)}" for title, key in zip(labels, ("range", "density", "joint"))
+    )
+
+
+def split_text(z, en):
+    if z["unit"] == "instance":
+        method = (
+            "Held-out objects, shared scenes possible"
+            if en
+            else "按实例隔离，场景可能重合，仅供探索"
+        )
+    elif z["unit"] == "100_scans":
+        method = "Single sequence, 100-scan blocks" if en else "单序列按 100 帧分块，仅供探索"
+    else:
+        method = "Held-out scenes" if en else "按场景隔离"
+    a, b, c = z["discovery_tracks"], z["validation_tracks"], z["overlap_tracks"]
+    return method + (
+        f" · {a:,} discovery / {b:,} holdout objects · {c:,} shared"
+        if en
+        else f" · 发现组 {a:,} 个目标，留出组 {b:,} 个，共有 {c:,} 个"
     )
 
 
@@ -226,7 +370,7 @@ def cached(s, r):
     q = options(s.get("event_query", {}))
     share = s.get("tail_share", 20)
     stamp = incidents.fingerprint(
-        [r.spec, q, conditions.revision(r.spec["dataset"]), share]
+        ["matched-v1", r.spec, q, conditions.revision(r.spec["dataset"]), share]
     )
     if s.get("tail_stamp") != stamp:
         s["tail_result"] = analyze(r, q, share)

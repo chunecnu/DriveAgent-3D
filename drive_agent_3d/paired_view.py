@@ -5,6 +5,7 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
+from .model_labels import model_label
 from .public_site import chat_enabled
 from .i18n import ui_choice, dataframe
 
@@ -145,7 +146,7 @@ def render_paired_view(root, scenes, raw_names, token_index):
     group = st.sidebar.container(key="seg_layers").radio("高亮范围", list(VIEWS), format_func=VIEWS.get, key=key,
                              on_change=lambda: chat.pop("spatial_selection", None))
     st.header("双模型分割对比")
-    st.caption(f"{scene} · 第 {number} 帧 · A：{reference} → B：{candidate} · {protocol}")
+    st.caption(f"{scene} · 第 {number} 帧 · A：{model_label(reference)} → B：{model_label(candidate)} · {protocol}")
     corrected, added = int(frame.corrected.sum()), int(frame.new_errors.sum())
     st.write(f"有效点 **{frame.valid.sum():,}** · 纠正 **{corrected:,}** · 新增误分 **{added:,}**"
              f" · 正确点净变化 **{corrected-added:+,}**")

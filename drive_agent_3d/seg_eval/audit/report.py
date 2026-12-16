@@ -57,7 +57,8 @@ def spec_for(ds, model, meta, rules=None, scene=None, start=None, end=None, *, c
         and (not scene or type(start) is not int or type(end) is not int or start < 0 or end < start)
     ):
         raise ValueError("A frame interval needs a scene and both endpoints.")
-    extra = {}
+    # Distinguish old inclusive-upper reports without invalidating unbounded archives.
+    extra = {"range_policy": "upper_exclusive"} if rules.max_distance else {}
     if clips is not None:
         # Each recording occurs at most once. Native IDs never run across boundaries.
         if scene is not None or start is not None or not clips:

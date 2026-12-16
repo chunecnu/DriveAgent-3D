@@ -12,7 +12,7 @@ import numpy as np
 from ...public_site import public_site
 from ..sources import nu_root, VERSION
 from ..temporal import max_gap, segments
-from .catalog import ROOT
+from .catalog import ROOT, opened
 from .report import scope
 from .reliability import minimum
 
@@ -104,21 +104,33 @@ def revision(ds):
 
 def validate(q):
     tags = set(q.get("tags") or ())
-    if not tags <= LABELS.keys():
+    any_tags = set(q.get("any_tags") or ())
+    if not (tags | any_tags) <= LABELS.keys():
         raise ValueError("未知场景条件 / Unknown scenario tag")
     for choices in (
         DIRECTIONS,
         TRAFFIC,
         ("moving", "steady"),
+        ("steady", "lateral"),
         ("stopped", "driving"),
         ["range_" + x for x in RANGES],
         ["points_" + x for x in DENSITIES],
     ):
         if len(tags.intersection(choices)) > 1:
-            raise ValueError("同一条件存在冲突 / Mutually exclusive filters")
+            raise ValueError("同一条件存在冲突，请改用任一条件 · Mutually exclusive filters")
     if q.get("max_points") is not None:
         minimum(q["max_points"])
+    if any_tags and not any(compatible(tags, tag) for tag in any_tags):
+        raise ValueError("同时条件与任一条件冲突 · Incompatible filter groups")
     return tags
+
+
+def compatible(required, tag):
+    try:
+        validate({"tags": [*required, tag]})
+        return True
+    except ValueError:
+        return False
 
 
 def annotations(ds):
@@ -155,6 +167,106 @@ def annotations(ds):
                 raise ValueError("Invalid frame range or scene tag")
             custom[row["scene"]].append((a, b, set(tags)))
     return source, custom
+
+
+def _environment_tags(source, custom, scene, n, sources):
+    labels = set(source.get(scene, ()))
+    for tag in labels:
+        sources[tag].add("description")
+    for a, b, tags in custom.get(scene, ()):
+        if a <= n <= b:
+            for tag in tags:
+                sources[tag].add("manual")
+            labels.update(tags)
+    return labels
+
+
+class Environment:
+    """Positive labels on valid scans in the requested model and frame range."""
+
+    def __init__(self, spec):
+        ds = spec["dataset"]
+        self.sources = defaultdict(set)
+        self.scenes = defaultdict(set)
+        self.scans = Counter()
+        self.combinations = set()
+        source, custom = annotations(ds)
+        if not source and not custom:
+            return
+        where, args = scope(spec)
+        sql = """SELECT f.scene,f.n FROM frames f JOIN metrics m USING(scene,n)
+                 WHERE m.model=? AND m.status='ok' """
+        with opened(ds, spec["model"], spec["revision"]) as (db, _):
+            for scene, n in db.execute(sql + where, (spec["model"], *args)):
+                tags = _environment_tags(source, custom, scene, n, self.sources)
+                if tags:
+                    self.combinations.add(frozenset(tags))
+                    self.scans.update(tags)
+                    for key in tags:
+                        self.scenes[key].add(scene)
+
+    def choices(self):
+        return [k for k in LABELS if k not in ENV or k in self.sources]
+
+    def catalog(self):
+        return dict(
+            tags={k: LABELS[k] for k in self.choices()},
+            description_tags=sorted(k for k, v in self.sources.items() if "description" in v),
+            manual_tags=sorted(k for k, v in self.sources.items() if "manual" in v),
+            environment_coverage={
+                k: dict(scenes=len(self.scenes[k]), valid_scans=self.scans[k])
+                for k in sorted(self.sources)
+            },
+            environment_rule=(
+                "Description tags match the exact English word in the scene description "
+                "and apply to the scene. These are weak cues, not verified frame labels. "
+                "Manual labels apply only in the supplied scan ranges. "
+                "Coverage counts valid scans before filtering objects."
+            ),
+            mode="All tags AND, plus at least one of any_tags if given. Unreported environment unknown. Range in horizontal m [lower,upper), point intervals inclusive. Direction tags are 90-degree sectors. The front parameter selects the x>0 half-plane.",
+        )
+
+    def label(self, key, en=False):
+        name = (EN if en else LABELS)[key]
+        if key not in self.sources:
+            return name
+        parts = [name]
+        if "description" in self.sources[key]:
+            parts.append(f'description contains "{key}"' if en else f"描述含 {key}")
+        if "manual" in self.sources[key]:
+            parts.append("manual" if en else "人工补充")
+        count = len(self.scenes[key])
+        parts.append(f"{count} scene(s)" if en else f"{count} 个场景")
+        return " · ".join(parts)
+
+    def problem(self, tags, en=False, any_tags=()):
+        # Refuse a partial union when a requested environment has no evidence.
+        for tag in any_tags:
+            issue = self.problem([tag], en)
+            if issue:
+                return issue
+        if any_tags and not any(
+            compatible(tags, k) and not self.problem([*tags, k], en) for k in any_tags
+        ):
+            return "Incompatible filter groups" if en else "同时条件与任一条件没有交集"
+        required = set(tags) & ENV.keys()
+        if not required or any(required <= group for group in self.combinations):
+            return None
+        missing = required - self.sources.keys()
+        names = " · ".join(
+            (EN if en else LABELS)[k] for k in sorted(missing or required)
+        )
+        if missing:
+            return (
+                f"No annotations for {names} in this range. Event counts are unknown."
+                if en
+                else f"当前范围缺少「{names}」标注，无法统计这些条件下的事件。"
+            )
+        return (
+            f"No valid scan is tagged with all of {names}. Select fewer conditions."
+            if en
+            else f"没有同时标注「{names}」的有效帧，请减少环境条件。"
+        )
 
 
 def sector(x, y):
@@ -205,14 +317,7 @@ class Context:
         for scene, n, stamp, ego, world in db.execute(
             sql + where + " ORDER BY f.scene,f.n", (spec["model"], *args)
         ):
-            labels = set(source.get(scene, ()))
-            for tag in labels:
-                self.sources[tag].add("description")
-            for a, b, tags in custom.get(scene, ()):
-                if a <= n <= b:
-                    for tag in tags:
-                        self.sources[tag].add("manual")
-                    labels.update(tags)
+            labels = _environment_tags(source, custom, scene, n, self.sources)
             pose = _pose(ego, world)
             if (
                 pose is not None
@@ -257,7 +362,7 @@ class Context:
             motion_estimates=self.available["motion"],
             positive_frames=dict(self.hits),
             environment_sources={k: sorted(v) for k, v in self.sources.items()},
-            source_types="Positive scene descriptions or local manual tags. Geometry derived from assigned GT. Ego and object motion are pose estimates. Absent environmental labels are unknown.",
+            source_types="Scene description keywords are weak scene-wide cues. Manual tags apply to supplied ranges. Unknown otherwise. Geometry uses assigned GT. Motion uses pose estimates.",
         )
 
     def label(self, run):
@@ -299,9 +404,12 @@ class Context:
 
 def filtered(run, ctx, q, required):
     cap = q.get("max_points")
+    optional = set(q.get("any_tags") or ())
     matching = (
         v
         for v in ctx.label(run)
-        if (cap is None or v["points"] <= cap) and required.issubset(v["conditions"])
+        if (cap is None or v["points"] <= cap)
+        and required.issubset(v["conditions"])
+        and (not optional or not optional.isdisjoint(v["conditions"]))
     )
     yield from segments(matching, max_gap(ctx.ds))

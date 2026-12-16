@@ -186,7 +186,7 @@ def filter_dialog(s, names, en):
             st.columns(3),
             [
                 ("min_distance", "最小距离 m", "Min range m"),
-                ("max_distance", "最大距离 m", "Max range m"),
+                ("max_distance", "距离上限 m（不含）", "Range < (m)"),
                 ("half_width", "横向半宽 m", "Half width m"),
             ],
         ):
@@ -335,10 +335,26 @@ def export_dialog(s, count, en, default, generate=False):
                 "Summary first, followed by all selected rows.",
             )
         )
+    if s.get("show_tail") and tail:
+        z = tail["summary"]
+        st.caption(
+            t(
+                f"长尾组合 {z['candidates']:,} 个 · {z['cohort_observations']:,} 个实例帧",
+                f"{z['candidates']:,} candidates · {z['cohort_observations']:,} observations",
+            )
+        )
+    elif s.get("event_result"):
+        z = s["event_result"]["summary"]
+        st.caption(
+            t(
+                f"当前筛选 · {z['cases']:,} 个片段归并为 {z['events']:,} 个事件 · 去重漏分 {z['missed']:,} 点",
+                f"Event filters · {z['cases']:,} segments · {z['events']:,} events · {z['missed']:,} missed points",
+            )
+        )
     st.caption(
         t(
-            f"匹配 {count:,} 个案例。点级总分使用所选帧段全部有效点。",
-            f"{count:,} matching cases. Point scores use every valid point in scope.",
+            f"独立案例表 {count:,} 行，仅使用案例筛选。点级总分使用所选帧段全部有效点。",
+            f"Separate cases table · {count:,} rows using case filters only. Point scores use all valid points.",
         )
     )
     focus = None
@@ -419,7 +435,8 @@ def export_dialog(s, count, en, default, generate=False):
         else 250000
     )
     signature = (
-        "review-event-v5",
+        "review-event-v6",
+        bool(s.get("show_tail")),
         tail_id,
         eid,
         dict(s.get("event_query", {})),
@@ -468,6 +485,7 @@ def export_dialog(s, count, en, default, generate=False):
                     event_query=s.get("event_query"),
                     event_id=eid,
                     tail_query=tail.get("query"),
+                    prefer_tail=bool(s.get("show_tail")),
                     tail_id=tail_id,
                     share=s.get("tail_share", 20),
                     batch=s.get("batch"),

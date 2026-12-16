@@ -2,10 +2,18 @@
 
 import streamlit as st
 
+from ...model_labels import model_label
 from .agent import private
 from .catalog import GROUPS, registry
 from .review import saved
 from . import batch
+
+
+def _display_rows(rows):
+    return [
+        {**row, **{k: model_label(row[k]) for k in ("reference", "candidate") if k in row}}
+        for row in rows
+    ]
 
 
 def acceptance(s, r, en):
@@ -128,7 +136,15 @@ def acceptance(s, r, en):
     st.divider()
     st.markdown(t("**案例库与批量复测**", "**Saved cases and batch retest**"))
     mem = private()
-    items = {v["key"]: v for v in saved(ds, mem)}
+    rejected = []
+    items = {v["key"]: v for v in saved(ds, mem, rejected=rejected)}
+    if rejected:
+        st.warning(
+            t(
+                f"案例库中有 {len(rejected)} 项无法读取，已跳过，其他案例可继续复测。",
+                f"Skipped {len(rejected)} unreadable archives. Other cases remain available.",
+            )
+        )
     st.caption(
         t(
             "本次浏览器会话内保存，断开后可能失效。",
@@ -140,6 +156,13 @@ def acceptance(s, r, en):
             "Saved masks and point order are verified against the candidate archive.",
         )
     )
+    if s.get("retest_scope_changed") and not s.get("batch"):
+        st.caption(
+            t(
+                "评测模型、帧段或规则有变动。原案例仍保留，请重新复测。",
+                "Scope changed. Your saved cases are still available for retest.",
+            )
+        )
     if not items:
         st.info(t("在「错误案例」中保存案例后即可复测。", "Save a case in Cases first."))
         return
@@ -147,7 +170,7 @@ def acceptance(s, r, en):
     def title(key):
         item = items[key]
         v = item["case"]
-        return f"{v['scene']} · {v['first']}–{v['last']} · {r.names[v['cls']]} · {item['spec']['model']} · {key[:6]} {item['note']}"
+        return f"{v['scene']} · {v['first']}–{v['last']} · {r.names[v['cls']]} · {model_label(item['spec']['model'])} · {key[:6]} {item['note']}"
 
     all_items = st.checkbox(t(f"复测全部 {len(items)} 个案例", f"Retest all {len(items)} cases"))
     selected = (
@@ -166,6 +189,7 @@ def acceptance(s, r, en):
         t("复测预测归档", "Candidate archive"),
         models,
         index=models.index(r.spec["model"]),
+        format_func=model_label,
     )
     cols[1].caption(t("对齐点序及真值", "Order and GT"))
     if cols[1].button(t("批量复测", "Retest"), disabled=not selected, type="primary"):
@@ -176,7 +200,7 @@ def acceptance(s, r, en):
             bar.empty()
     info = s.get("batch")
     if info:
-        st.markdown(t("**去重复测结果**", "**Deduplicated results**") + "　" + info["candidate"])
+        st.markdown(t("**去重复测结果**", "**Deduplicated results**") + "　" + model_label(info["candidate"]))
         st.caption(
             t(
                 f"完整 {info['complete']} / {info['cases']} 例，涉及 {info['scans']} 帧。按原归档版本、类别和错误方向分别去重，仅统计对齐帧。",
@@ -184,7 +208,7 @@ def acceptance(s, r, en):
             )
         )
         st.dataframe(
-            info["groups"],
+            _display_rows(info["groups"]),
             hide_index=True,
             width="stretch",
             column_order=[
@@ -193,6 +217,8 @@ def acceptance(s, r, en):
                 "direction",
                 "regions",
                 "aligned_frames",
+                "tested",
+                "original_correct",
                 "original",
                 "fixed",
                 "new",
@@ -207,6 +233,8 @@ def acceptance(s, r, en):
                 direction=t("方向", "Direction"),
                 regions=t("案例数", "Cases"),
                 aligned_frames=t("对齐帧", "Aligned"),
+                tested=t("受检点", "Tested"),
+                original_correct=t("原正确点", "Originally correct"),
                 original=t("原错误", "Original"),
                 fixed=t("修复", "Fixed"),
                 new=t("新增", "New"),
@@ -214,6 +242,11 @@ def acceptance(s, r, en):
                 current=t("当前", "Current"),
             ),
         )
+        if any(g.get("tested") and not g["original_correct"] for g in info["groups"]):
+            st.info(t(
+                "原正确点为 0 的分组没有可退化的点。新增为 0 仅适用于当前受检区域，不能据此判断全场景无退化。",
+                "Groups with no originally correct points cannot incur new errors here. Check a wider region for regressions.",
+            ))
         if info["incomplete"]:
             st.warning(
                 t(
@@ -225,7 +258,7 @@ def acceptance(s, r, en):
     results = s.get("retests", [])
     if results:
         st.dataframe(
-            results,
+            _display_rows(results),
             width="stretch",
             hide_index=True,
             column_order=[
@@ -236,6 +269,9 @@ def acceptance(s, r, en):
                 "fixed",
                 "new",
                 "remaining",
+                "original_correct",
+                "longest_full_miss",
+                "full_miss_ranges",
                 "evaluated",
                 "requested",
                 "status",
@@ -253,6 +289,9 @@ def acceptance(s, r, en):
                 fixed=t("已修复", "Fixed"),
                 new=t("新增", "New"),
                 remaining=t("仍错误", "Remaining"),
+                original_correct=t("原正确点", "Originally correct"),
+                longest_full_miss=t("最长连续全漏帧数", "Longest full miss"),
+                full_miss_ranges=t("复测全漏帧段", "Full-miss intervals"),
                 evaluated=t("已测帧", "Evaluated"),
                 requested=t("总帧", "Requested"),
                 status=t("状态", "Status"),
@@ -267,6 +306,14 @@ def acceptance(s, r, en):
         )
     key = st.selectbox(t("打开已保存案例", "Open saved case"), list(items), format_func=title)
     entry = items[key]
+    row = next((v for v in results if v["case_id"] == key), None)
+    if row and row.get("longest_full_miss") is not None:
+        longest = row["longest_full_miss"]
+        spans = row["full_miss_ranges"] or "—"
+        st.caption(t(
+            f"该实例复测全漏帧段　{spans}　·　最长连续 {longest} 帧。仅统计完整对齐的实例案例。",
+            f"Full misses for this instance: {spans} · longest run {longest} frames. Fully aligned instances only.",
+        ))
     candidate_model = next(
         (v["candidate"] for v in results if v["case_id"] == key and v["status"] == "complete"),
         None,

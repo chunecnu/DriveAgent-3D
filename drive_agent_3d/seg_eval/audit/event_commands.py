@@ -30,7 +30,12 @@ def event_page(s, r, offset, limit):
         provenance=data["provenance"],
         offset=offset,
         next_offset=offset + size if offset + size < len(items) else None,
-        scope="All matching object events. Cohort recall uses all eligible GT observations including successes. Event counts do not include frame-only errors.",
+        scope=(
+            "All matching object events. Cohort recall includes successes. "
+            "Event spans can include recovered scans. Frame-only errors are excluded."
+            if data["summary"]["sample_size"]
+            else "No eligible object observations. Cannot assess failures. Do not infer zero failures."
+        ),
         results=[incidents.row(r, e) for e in group],
     )
 
@@ -65,7 +70,11 @@ def handle(s, r, action, event_id, rank, target, offset, limit, private):
         receipt.update(frame=event[target])
     elif action == "event_save":
         info = save(r.spec, event, private=private, filters=s["filters"])
-        receipt.update(saved=info["key"], scope="session" if private is not None else "workstation")
+        receipt.update(
+            saved=info["key"],
+            segments=len(info.get("segments", ())) or 1,
+            scope="session" if private is not None else "workstation",
+        )
     else:
         series = incidents.timeline(r, event)
         if offset < 0 or limit < 1:
@@ -95,9 +104,20 @@ def saved_action(s, r, action, candidate, ids, category, model, offset, limit, p
     ds = r.spec["dataset"]
     if action == "retest_page":
         if "batch" not in s:
+            if s.get("retest_scope_changed"):
+                raise ValueError(
+                    "评测模型、帧段或规则已变更，原案例仍保留，请重新复测 / Scope changed. Retest the saved cases again."
+                )
             raise ValueError("先完成批量复测 / Retest saved cases first")
         return batch.page(s["batch"], offset, limit)
-    entries = {entry["key"]: entry for entry in saved(ds, private)}
+    rejected = []
+    entries = {entry["key"]: entry for entry in saved(ds, private, rejected=rejected)}
+    if ids and set(ids).intersection(rejected):
+        ids = [k for k in ids if k not in rejected]
+        if not ids:
+            if action == "retest":
+                batch.clear(s)
+            raise ValueError("指定案例损坏，请重新选择 · Unreadable selected case")
     if ids is not None and (not ids or set(ids) - entries.keys()):
         raise ValueError("请使用当前案例库中的完整 ID / Use exact saved IDs")
     cats = (
@@ -116,10 +136,12 @@ def saved_action(s, r, action, candidate, ids, category, model, offset, limit, p
         stop = offset + min(limit, 20)
         return dict(
             total=len(chosen),
+            skipped_unreadable=len(rejected),
             next_offset=stop if stop < len(chosen) else None,
             results=[
                 dict(
                     saved_id=k,
+                    segments=len(entries[k].get("segments", ())) or 1,
                     scene=entries[k]["case"]["scene"],
                     first=entries[k]["case"]["first"],
                     last=entries[k]["case"]["last"],
@@ -143,8 +165,36 @@ def saved_action(s, r, action, candidate, ids, category, model, offset, limit, p
     if not candidate:
         raise ValueError("请指定复测模型 / Specify a candidate")
     result = batch.run(s, ds, candidate, chosen, private)
+    result["skipped_unreadable"] += len(rejected)
     route(ds, "acceptance")
     return batch.page(result, offset, limit)
+
+
+def filters_text(query, en, rules=None):
+    from .conditions import EN, LABELS
+
+    labels = EN if en else LABELS
+    parts = [labels[k] for k in query.get("tags", ())]
+    if set(query.get("tags", ())) & {"front", "rear", "left", "right"} or set(
+        query.get("any_tags", ())
+    ) & {"front", "rear", "left", "right"}:
+        parts.append("90° sectors" if en else "90° 扇区")
+    rules = rules or {}
+    if rules.get("front_only"):
+        parts.append("ahead x > 0" if en else "前方 x > 0")
+    if rules.get("max_distance") or rules.get("min_distance"):
+        parts.append(f"[{rules.get('min_distance', 0):g}, {rules.get('max_distance', '∞')}) m")
+    if rules.get("min_points", 1) > 1:
+        parts.append(("GT ≥ " if en else "真值点 ≥ ") + str(rules["min_points"]))
+    if query.get("max_points"):
+        parts.append(("GT ≤ " if en else "真值点 ≤ ") + str(query["max_points"]))
+    if query.get("uid"):
+        parts.append("#" + query["uid"])
+    if query.get("any_tags"):
+        parts.append(
+            "(" + (" or " if en else "或").join(labels[k] for k in query["any_tags"]) + ")"
+        )
+    return (" AND " if en else " 且 ").join(parts)
 
 
 def local(ds, q, page, en):
@@ -164,6 +214,11 @@ def local(ds, q, page, en):
                 f"{z['complete']} / {z['cases']} cases complete across {z['scans']} scans.",
             )
         ]
+        if z.get("skipped_unreadable"):
+            n = z["skipped_unreadable"]
+            lines.append(
+                t(f"案例库另有 {n} 项无法读取，未纳入统计。", f"Skipped {n} unreadable archives.")
+            )
         for v in z["groups"]:
             lines.append(
                 f"{v['reference']} → {v['candidate']} · {v['category']} · {v['direction']}　"
@@ -172,6 +227,9 @@ def local(ds, q, page, en):
                     f"{v['fixed']:,} fixed, {v['new']:,} new, {v['remaining']:,} remaining.",
                 )
             )
+            if v.get("tested") and v["original_correct"] == 0:
+                lines.append(t("受检区域内原正确点为 0，无法据此判断是否会新增错误。",
+                               "No originally correct points in this region to assess regressions."))
         return "\n\n".join(
             lines
             + [
@@ -226,6 +284,14 @@ def local(ds, q, page, en):
                 header
                 + "\n\n"
                 + t("已保存原始点序与错误掩码。", "Saved point order and error masks.")
+                + (
+                    t(
+                        f"分 {v['segments']} 段，合为一例复测。",
+                        f"{v['segments']} parts, one retest.",
+                    )
+                    if v["segments"] > 1
+                    else ""
+                )
                 + f" `{v['saved']}`"
             )
         if "frame" in v:
@@ -264,37 +330,47 @@ def local(ds, q, page, en):
 
     if take(r"整个验证集|全部验证集|全验证集|全量|全序列|fullvalidation"):
         values["whole"] = True
+    if take(r"按实例隔离|实例隔离|byinstance"):
+        values["split_by"] = "instance"
     ident = take(r"rangeproto|baseline")
     if ident:
         values["model"] = ident[0]
-    hits = []
-    for alias, name in (
-        ("行人|pedestrian|person", "pedestrian"),
-        ("自行车|bicycle", "bicycle"),
-        ("汽车|轿车|car", "car"),
-    ):
-        if take(alias):
-            hits.append(name)
+    # Parse logical connectors before deleting words. Never turn an unsupported union into AND.
+    aliases = {
+        "夜间|夜晚|night": "night",
+        "雨天|雨中|rain": "rain",
+        "路口|intersection": "intersection",
+        "施工描述": "construction",
+        "正前方": "front",
+        "正后方|后方": "rear",
+        "左侧": "left",
+        "右侧": "right",
+        "自车转向|转弯": "turning",
+        "交通密集|密集交通|车流密集": "busy",
+        "附近有车|靠近车辆": "near_vehicle",
+        "横向移动": "lateral",
+    }
+    lookup = {a: k for names, k in aliases.items() for a in names.split("|")}
+    atom = "(?:" + "|".join(lookup) + ")"
+    union = take(atom + r"(?:(?:或者|或|or)" + atom + ")+")
+    if union:
+        values["any_tags"] = [lookup[t] for t in re.findall(atom, union[0])]
+    tags = [lookup[t] for t in re.findall(atom, text)]
+    text = re.sub(atom, "", text)
+    if take("雨夜"):
+        tags.extend(["rain", "night"])
+    if tags:
+        values["tags"] = sorted(set(tags))
+    aliases = {
+        "行人|pedestrian|person": "pedestrian",
+        "自行车|bicycle": "bicycle",
+        "汽车|轿车|car": "car",
+    }
+    cats = "(?:" + "|".join(aliases) + ")"
+    text = re.sub(f"({cats})(?:或者|或|or)(?={cats})", r"\1", text)
+    hits = [name for alias, name in aliases.items() if take(alias)]
     if hits:
         values["category"] = ",".join(hits)
-    tags = []
-    for alias, name in (
-        ("夜间|夜晚|night", "night"),
-        ("雨天|雨夜|雨中|rain", "rain"),
-        ("路口|intersection", "intersection"),
-        ("左侧", "left"),
-        ("右侧", "right"),
-        ("自车转向|转弯", "turning"),
-        ("密集交通|车流密集", "busy"),
-        ("附近有车|靠近车辆", "near_vehicle"),
-        ("横向移动", "lateral"),
-    ):
-        if take(alias):
-            tags.append(name)
-    if "雨夜" in q and "night" not in tags:
-        tags.append("night")
-    if tags:
-        values["tags"] = tags
     if take("前方"):
         values["front"] = True
     m = take(r"(\d+)[-到至–](\d+)(?:米|m)")
@@ -312,14 +388,25 @@ def local(ds, q, page, en):
     m = take(r"(?:连续)?(?:至少)?(\d+)帧")
     if m:
         values["minimum"] = int(m[1])
-    if take(r"(?:连续)?(?:完全漏分|全漏|完全漏检|漏检|漏分)|sustainedmiss"):
-        values["codes"] = [11] if "连续" in q or "sustained" in q or m else [1]
     if take("按持续时间(?:降序|排序)?|最长|byduration"):
         values["order"] = "span"
-    elif take("按漏分点数(?:降序|排序)?"):
+    elif take("按漏分点数(?:从高到低|降序|排序)?"):
         values["order"] = "errors"
+    if take(r"(?:连续)?(?:完全漏分|全漏|完全漏检|漏检)|sustainedmiss"):
+        values["codes"] = (
+            [11] if ("连续" in q or "sustained" in q or m) and values.get("minimum") != 1 else [1]
+        )
+    elif take("部分漏分|低召回"):
+        values["codes"] = [2]
+    elif take("(?:连续)?(?:任一|任意|所有)?漏分(?:点)?"):
+        values["codes"] = [incidents.ANY_MISS]
+    if "或" in text:
+        return t(
+            "请将“或”两侧的同类条件放在一起，例如“夜间或雨天”。",
+            "Group alternatives together, e.g. night or rain.",
+        )
     text = re.sub(
-        "帮我|请|给我|归并|统计|找出|查找|分析|查询|显示|筛选|去重|失效|的|或|和|全部|所有|list|find",
+        "帮我|请|给我|归并|统计|找出|查找|分析|查询|显示|筛选|去重|失效|的|和|且|全部|所有|list|find",
         "",
         text,
     )
@@ -328,6 +415,11 @@ def local(ds, q, page, en):
 
         result = run(ds, "discover", page=page, **values)
         info = result["summary"]
+        if not info["cohort_observations"]:
+            return t(
+                "没有符合当前条件的目标观测，无法评估长尾组合。",
+                "No eligible object observations for tail discovery.",
+            )
         labels = conditions.EN if en else conditions.LABELS
         lines = [
             t(
@@ -335,6 +427,12 @@ def local(ds, q, page, en):
                 f"{info['cohort_observations']:,} observations, **{info['candidates']} candidates**, {info['replicated']} replicated in held-out scenes.",
             )
         ]
+        from .long_tail import split_text, control_text
+
+        lines.append(split_text(info, en))
+        description = filters_text(result["query"], en, result["rules"])
+        if description:
+            lines.append(description)
         for i, v in enumerate(result["results"][:3], 1):
             name = " × ".join(labels[k] for k in v["conditions"].split(","))
             lines.append(
@@ -344,12 +442,20 @@ def local(ds, q, page, en):
                     f"{v['all_missed']} / {v['observations']} fully missed, {v['gap_pp']:+.1f} pp vs rest of class.",
                 )
             )
-        if ds == "semantickitti":
+        if info["replicated_reversals"]:
             lines.append(
                 t(
-                    "只有一条序列，按 100 帧分块，仅供排查。",
-                    "One sequence only. 100-scan blocks are exploratory.",
+                    f"原检验通过的组合中，有 {info['replicated_reversals']} 个改用同距离对照后差值不再为正。",
+                    f"{info['replicated_reversals']} replicated gaps are non-positive at matched range.",
                 )
+            )
+        if result["results"]:
+            lines.append(
+                t(
+                    "首组留出对照（组合 / 对照观测数，仅作描述） · ",
+                    "First holdout gaps (selected / controls, descriptive) · ",
+                )
+                + control_text(result["results"][0], en)
             )
         if ds == "waymo":
             lines.append(t("实例由聚类与位姿关联估计。", "Estimated identities."))
@@ -365,6 +471,11 @@ def local(ds, q, page, en):
         return None
     out = run(ds, "events", page=page, **values)
     z = out["summary"]
+    if not z["sample_size"]:
+        return t(
+            "没有符合当前条件的目标观测，无法判定是否失效。请检查类别、场景和帧段。",
+            "No matching object observations. Cannot assess failures. Check class, scene and scan range.",
+        )
     evidence = (
         t("样本不足或覆盖不全", "Limited support or coverage")
         if z["evidence_status"] != "supported"
@@ -382,6 +493,13 @@ def local(ds, q, page, en):
         )
         + evidence,
     ]
+    if ds == "semantickitti":
+        lines.append(
+            t(
+                "仅单序列，按 100 帧分块，不能据此判断跨场景表现。",
+                "Single sequence, 100-scan blocks only.",
+            )
+        )
     if ds == "waymo":
         lines.append(
             t(
@@ -389,6 +507,17 @@ def local(ds, q, page, en):
                 "Object identities estimated from clusters and poses.",
             )
         )
+    if values.get("codes"):
+        from .events import EVENT_EN, EVENT_ZH
+
+        lines.append(
+            t("事件类型 · ", "Event type · ")
+            + (EVENT_EN if en else EVENT_ZH)[values["codes"][0] - 1]
+        )
+    lines.append(incidents.coverage_text(z, en))
+    description = filters_text(out["query"], en, out["rules"])
+    if description:
+        lines.append(description)
     for i, v in enumerate(out["results"][:3], 1):
         lines.append(
             f"{i}. {v['category']} · {v['scene']} · {v['first']}–{v['last']} · "
@@ -397,12 +526,15 @@ def local(ds, q, page, en):
                 f"worst scan {v['focus']}, {v['errors']:,} misses",
             )
         )
-    unknown = set(values.get("tags", [])).intersection({"rain", "night", "intersection"}) - set(
-        out["provenance"].get("environment_sources", {})
-    )
-    if unknown:
+    sources = out["provenance"].get("environment_sources", {})
+    if any(
+        "description" in sources.get(k, ()) for k in out["query"]["tags"] + out["query"]["any_tags"]
+    ):
         lines.append(
-            t("没有匹配的环境标签，实际情况未知。", "Environment not tagged. Conditions unknown.")
+            t(
+                "环境依据为场景描述关键词，无法确认逐帧环境。",
+                "Scene keywords cannot confirm conditions per scan.",
+            )
         )
     if z["events"]:
         lines.append(

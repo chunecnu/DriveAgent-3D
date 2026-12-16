@@ -893,13 +893,13 @@ class Topics:
         worst = next(v for v in rows if v["frame"] == e["focus"])
         group = self.names[e["cls"]]
         when = "—" if e["recovery"] is None else str(e["recovery"])
-        from .conditions import EN, LABELS
+        from .incidents import coverage_text
 
         where = f"{e['scene'][:18]} · {group} · {e['first']}–{e['last']}"
-        if a["query"].get("tags"):
-            where += " · " + " × ".join(
-                (EN if self.en else LABELS)[v] for v in a["query"]["tags"]
-            )
+        if a["query"].get("tags") or a["query"].get("any_tags"):
+            from .event_commands import filters_text
+
+            where += " · " + filters_text(a["query"], self.en)
         interval = (
             f"{z['ci_low']:.1f}–{z['ci_high']:.1f}%" if z["ci_low"] is not None else "—"
         )
@@ -922,12 +922,7 @@ class Topics:
                 f"最差帧 {e['focus']} 漏掉 {worst['points'] - worst['hits']} 个点。首次失效帧 {e['onset']}，观测到的恢复帧 {when}。破折号表示未观察到恢复。",
                 f"Scan {e['focus']} has {worst['points'] - worst['hits']} misses. Onset {e['onset']}, observed recovery {when}. A dash means no observed recovery.",
             ),
-            t(
-                "复核同一目标的点数与主预测是否同步变化。先排除实例关联中断，再检查是否持续混入相同背景。",
-                "Check support and the dominant label across scans. Verify identity continuity before attributing the error to background confusion.",
-            )
-            + " · "
-            + e["event_id"],
+            coverage_text(z, self.en) + " · " + e["event_id"],
             t(
                 ("帧号", "真值点", "正确点", "召回率", "水平距离", "主预测"),
                 ("Scan", "GT", "Hits", "Recall", "Range", "Dominant"),
@@ -961,29 +956,40 @@ class Topics:
             return " · ".join(words[k] for k in v["conditions"].split(","))
 
         first = rows[0]
-        if self.r.spec["dataset"] == "semantickitti":
+        from .long_tail import control_text, split_text
+
+        if z["unit"] == "instance":
             caution = t(
-                "单序列仅用时间块复核。需另找独立采集序列验证。",
+                "同一目标不会跨组，场景仍可重合。",
+                "Track identities are disjoint. Scenes can overlap.",
+            )
+        elif self.r.spec["dataset"] == "semantickitti":
+            caution = t(
+                "单序列时间块仍可能包含同一目标。",
                 "Single sequence. Verify on independent drives.",
             )
         elif first["status"] == "replicated":
             caution = t(
-                "首组在留出场景复现。按同距离、不同点数复核是否仍然成立。",
-                "Replicated on held-out scenes. Recheck at matched range across support bins.",
+                "首组通过全距离对照。匹配对照仅供排查。",
+                "Replicated vs all ranges. Matched gaps are descriptive.",
             )
         else:
             caution = t(
                 "首组未通过独立场景检验。先复核目标关联，补足同场景的对照样本。",
                 "First candidate unconfirmed. Check identity and collect matched within-scene controls.",
             )
+        caution += t(
+            "留出差值（组合 / 对照） · ", " Holdout gaps (selected / controls) · "
+        ) + control_text(first, self.en)
         return Brief(
             t(
                 f"发现 {z['candidates']} 个长尾候选，{z['replicated']} 个通过留出验证",
                 f"{z['candidates']} tail candidates · {z['replicated']} replicated",
             ),
-            t(
-                f"按发现集排序，同类占比上限 {z['max_share_pct']}%。全漏按实例帧统计，同一目标可能多次出现。验证集采用场景内配对符号检验与多重校正。",
-                f"Discovery share ≤ {z['max_share_pct']}%. Repeated observations count separately. Held-out paired sign tests use multiplicity correction.",
+            split_text(z, self.en)
+            + t(
+                f"。按发现集排序，类内占比上限 {z['max_share_pct']}%。有 {z['replicated_reversals']} 个通过项在同距离对照下差值不再为正。",
+                f" · Discovery share ≤ {z['max_share_pct']}%. {z['replicated_reversals']} replications with non-positive range-matched gap.",
             ),
             t("全量实例帧全漏率", "All-miss rate across observations"),
             comparison(
@@ -999,7 +1005,7 @@ class Topics:
             ),
             caution,
             t(
-                ("类别", "组合", "全漏 / 观测", "目标", "场景或块", "校正 p"),
+                ("类别", "组合", "全漏 / 观测", "目标", "统计单元", "校正 p"),
                 ("Class", "Combination", "Misses / obs.", "Tracks", "Units", "Adj. p"),
             ),
             [
@@ -1269,7 +1275,7 @@ def build(r, meta, facts, en, previews):
             raise ValueError("Unknown analysis section")
         method = getattr(reader, k)
         out[k] = method(previews[k]) if k in ("checks", "retest") else method()
-    if "cases" in out and meta["matching"]:
+    if "cases" in out and meta.get("raw_case_count", meta["matching"]):
         illustrate(r, out, meta["case_filters"], en)
     return out
 

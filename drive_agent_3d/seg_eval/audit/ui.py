@@ -5,6 +5,7 @@ import sqlite3
 
 import streamlit as st
 
+from ...model_labels import model_label
 from ...workspace_layout import workspace_panels
 from ...general_chat import render_general_chat
 from ...public_site import public_site
@@ -13,10 +14,10 @@ from ..agent import error_reply
 from . import agent, charts, dialogs, player
 from .acceptance import acceptance
 from .catalog import DISPLAY, opened, registry
-from .events import EN, ZH
+from .events import EVENT_EN as EN, EVENT_ZH as ZH
 from .export import case_row
 from .report import VERSION, report, prepare
-from .review import save
+from .review import save, session_hint
 
 FAILURES = (ValueError, KeyError, RuntimeError, sqlite3.Error, OSError, IndexError)
 
@@ -45,7 +46,18 @@ def details(s, r, c, en):
     t = lambda zh, eng: eng if en else zh
     ds = r.spec["dataset"]
     if s.get("changes"):
-        st.info(t("复测归档", "Retested with") + " · " + s["changes"]["model"])
+        st.info(t("复测归档", "Retested with") + " · " + model_label(s["changes"]["model"]))
+    if (s.get("changes") or {}).get("reference_spec"):
+        st.caption(
+            model_label(r.spec["model"])
+            + " → "
+            + model_label(s["changes"]["model"])
+            + t(
+                " · 仅标记修复、新增与仍错的点",
+                " · Only fixed, new and persistent errors highlighted",
+            )
+        )
+        return
     target = r.names[c["cls"]]
     dest = r.names[c["major"]] if c["major"] is not None else None
     if c["kind"] == "fp":
@@ -119,6 +131,8 @@ def details(s, r, c, en):
                         generation=s.get("generation", 0) + 1,
                     )
                     st.rerun()
+    if agent.private() is not None:
+        st.caption(session_hint(agent.private(), c, en))
     a, b = st.columns(2)
     if a.button(t("保存案例", "Save case"), icon=":material/bookmark_add:", width="stretch"):
         saved = save(r.spec, c, private=agent.private(), filters=s["filters"], cursor=s["cursor"])
@@ -247,13 +261,18 @@ def cases(s, r, en):
     a, b, d, e = st.columns([4, 1, 1, 1.1], vertical_alignment="center")
     if whole:
         label = (s.get("changes") or {}).get("model", r.spec["model"])
-        a.markdown(t("**点云回放**　整帧 · ", "**Replay**　Full frame · ") + label)
+        a.markdown(t("**点云回放**　整帧 · ", "**Replay**　Full frame · ") + model_label(label))
     elif c:
-        label = f"{compact(c['scene'])}　/　{c['focus']:06d}　/　{r.names[c['cls']]}"
+        name = t("全帧变化", "Frame changes") if c["kind"] == "paired" else r.names[c["cls"]]
+        label = f"{compact(c['scene'])}　/　{c['focus']:06d}　/　{name}"
         if c["kind"] == "object":
             label += f" #{compact(c['uid'])}"
         a.markdown(t("**点云回放**", "**Replay**") + "　" + label)
-    if c and c.get("event_id") and not whole:
+    if c and c.get("diagnostic") and not whole:
+        if st.button(t("返回专项诊断", "Back to diagnostics"), icon=":material/arrow_back:"):
+            agent.route(r.spec["dataset"], "diagnostics")
+            st.rerun()
+    elif c and c.get("event_id") and not whole:
         if st.button(t("返回事件分析", "Back to incidents"), icon=":material/arrow_back:"):
             agent.route(r.spec["dataset"], "events")
             st.rerun()
@@ -296,6 +315,7 @@ def render(ds, en, requested=None):
         "summary": t("总览", "Overview"),
         "groups": t("分组统计", "Breakdown"),
         "events": t("事件分析", "Incidents"),
+        "diagnostics": t("专项诊断", "Diagnostics"),
         "cases": t("错误案例", "Cases"),
         "acceptance": t("验收与复测", "Acceptance & retest"),
     }
@@ -318,6 +338,7 @@ def render(ds, en, requested=None):
                 t("评测模型", "Archive"),
                 available,
                 index=available.index(picked),
+                format_func=model_label,
                 label_visibility="collapsed",
                 width=300,
                 key=f"eval_{ds}_{s.get('rev', 0)}_{picked}",
@@ -429,6 +450,10 @@ def render(ds, en, requested=None):
                     from . import event_view
 
                     event_view.render(s, r, en)
+                elif tab == "diagnostics":
+                    from . import diagnostic_view
+
+                    diagnostic_view.render(s, r, en)
                 elif tab == "acceptance":
                     acceptance(s, r, en)
             with chat:
@@ -461,6 +486,11 @@ def render(ds, en, requested=None):
                         场景数=v.get("scene_count"),
                         仅供浏览_评测以应用范围为准=True,
                     )
+                if tab == "diagnostics":
+                    case = None
+                    context["专项诊断"] = s.get("diagnostic_mode", "cluster")
+                    context["聚类类别"] = (s.get("cluster") or {}).get("category")
+                    context["候选版本"] = (s.get("regression") or {}).get("candidate")
                 if tab == "events":
                     context["事件条件"] = s.get("event_query", {})
                     case = None
@@ -480,6 +510,13 @@ def render(ds, en, requested=None):
                         场景=frame.get("scene"),
                         当前帧=frame.get("n"),
                         评测模型=(s.get("changes") or {}).get("model", model),
+                    )
+                elif case and case["kind"] == "paired":
+                    context.update(
+                        视图="整帧回归",
+                        场景=case["scene"],
+                        当前帧=case["focus"],
+                        候选版本=s["changes"]["model"],
                     )
                 elif case:
                     context.update(
@@ -506,6 +543,13 @@ def render(ds, en, requested=None):
                         t(
                             "可提问「归并全验证集行人连续全漏事件」「打开第 1 个事件的最差帧」。",
                             "Try “Find pedestrian sustained miss events” or “Open event 1”.",
+                        )
+                    )
+                elif tab == "diagnostics":
+                    st.caption(
+                        t(
+                            "可提问「对行人做无监督聚类」「给第1个片段找成功对照」「Baseline 到 RangeProto 全量跨版本回归」。",
+                            "Try “cluster failures”, or ask for matched controls and regression.",
                         )
                     )
                 elif tab == "cases" and case:

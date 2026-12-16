@@ -4,6 +4,7 @@ from html import escape
 
 import streamlit as st
 
+from .model_labels import model_label
 from .i18n import language, tr
 
 from .workspace_layout import divider
@@ -90,7 +91,10 @@ def show_messages(messages, *, dataset=None):
                         local = page.get("场景内帧号", page.get("提问时播放帧"))
                         frame = f" · {'Scan' if language() == 'en' else '场景内帧'} {local}" if local is not None else ""
                         st.caption(f"Waymo · {label}{frame}")
-                    st.write(message["content"])
+                    content = message["content"]
+                    if message["role"] == "assistant" and isinstance(content, str):
+                        content = model_label(content)
+                    st.write(content)
                     if message.get("seg_eval"):
                         from .seg_eval.receipts import export_controls
                         export_controls(message["seg_eval"], language())

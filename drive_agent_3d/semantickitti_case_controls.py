@@ -7,6 +7,7 @@ from agents import function_tool
 from agents.agent import ToolsToFinalOutputResult
 import streamlit as st
 
+from .model_labels import model_label
 from .i18n import ui_choice
 
 from .semantickitti import MODELS, NAMES, ZH, sequence_root
@@ -231,7 +232,7 @@ def case_library(root, review):
             st.session_state["sk_case_picker"] = pending
         key = ui_choice(st.selectbox, "已保存案例", list(cases), format_func=lambda k: title(cases[k]), key="sk_case_picker")
         case = cases[key]
-        st.caption(f'保存时 A · {case["models"][0]}　 B · {case["models"][1]}')
+        st.caption(f'保存时 A · {model_label(case["models"][0])}　 B · {model_label(case["models"][1])}')
         left, right = st.columns([1, 2])
         side = ui_choice(left.selectbox, "对照快照", ["B", "A"], key="sk_case_reference")
         model = ui_choice(right.selectbox, "复测模型或权重", models_for_retest(), index=None, format_func=model_title,

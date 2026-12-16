@@ -7,6 +7,7 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
+from .model_labels import model_label
 from .i18n import ui_choice, dataframe
 
 from .workspace_layout import scene_metadata, scene_toolbar, scene_plot, workspace_panels
@@ -125,7 +126,7 @@ def render_lidarseg():
         if compare:
             pred = read_prediction(directory, frame.token, len(labels))
         if live:
-            models_panel.caption(f"{model} · 单视图 · 5 cm 体素")
+            models_panel.caption(f"{model_label(model)} · 单视图 · 5 cm 体素")
             scan = root / frame.scan_path
             directory = prediction_directory(scan, model)
             cached = (directory / f"{frame.token}_pred.npy").is_file()
@@ -298,7 +299,7 @@ def render_lidarseg():
     with st.expander(f"标注类别明细 · {total:,} 个有效点 · {len(labels)-total:,} 个忽略点"):
         if pred is not None:
             errors = int(matrix.sum() - matrix.trace())
-            st.caption(f"{model} · {protocol} · 有效点中 {errors:,} 个误分点")
+            st.caption(f"{model_label(model)} · {protocol} · 有效点中 {errors:,} 个误分点")
         dataframe({"训练 ID": np.arange(16), "训练类别": NAMES, "真值点数": counts,
                       "占有效点 (%)": np.round(counts * 100 / max(total, 1), 2)},
                      hide_index=True, width="stretch")

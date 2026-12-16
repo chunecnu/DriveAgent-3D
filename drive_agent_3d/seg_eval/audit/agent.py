@@ -12,11 +12,14 @@ from .catalog import DISPLAY, registry, GROUPS
 from .report import prepare, report, summary
 from .review import save, saved_frame, frame_addresses, open_frame, point_summary
 from .events import ZH
+from . import conditions as scenario
 from .export import case_row
 
 GUIDANCE = (
-    """在分割评测页或要求单模型批量 Bad Case、16类失效、批量导出时使用 segmentation_audit。只读所选归档与 GT。
-长尾发现用 discover，tail_page 翻页，tail_open 按 combination_id 或排名筛出全漏事件。tags 是同时满足的观测条件，用 tag_catalog 查字典和来源。不可把未标注当晴天。长尾率为实例帧全漏率，只能说明关联。不要按猜测填入标签或主动切换模型。
+    """无监督聚类用 cluster，按漏分点降序的片段 rank 做成功对照和自动归因用 attribute。离群或未命中规则仅为候选，不能推断因果。全量跨版本回归用 regression，model 是旧版，candidate 是新版，whole=True 指全验证集。\n在分割评测页或要求单模型批量 Bad Case、16类失效、批量导出时使用 segmentation_audit。只读所选归档与 GT。
+长尾发现用 discover，tail_page 翻页，tail_open 按 combination_id 或排名筛出全漏事件。长尾率为实例帧全漏率，只能说明关联。不要主动切换模型。split_by=instance 按实例隔离，只作探索。range_gap_pp、density_gap_pp、joint_gap_pp 为留出组同距离、同点数与两者匹配的补充对照，缺失不能当零。整帧漏分为 scope_fn，等于事件内 missed、合格但未入事件 non_event_fn、筛除或未关联 outside_cohort_fn 之和。
+tags 为同时满足，any_tags 为至少一项，两个条件组之间取交集。“或”不能放进 tags。一般漏分事件用事件专用 codes=[17]，完全漏分用 [1]，连续全漏用 [11]，部分低召回用 [2]。发现长尾如需沿用当前条件省略两组参数，重置范围用 whole=True。查全验证集事件时没有指定条件就用 tags=[]、codes=[]，不要把待分析的特征、字典或示例当成筛选条件。指定环境时先用相同范围的 tag_catalog 核对，缺少标注时说明无法评估，不得报告为零失效或擅自放宽条件。
+场景描述命中只说明整段文本含有关键词，不能确认每帧环境。sample_size 或 cohort_observations 为零时说明没有符合条件的观测，无法评估。事件跨度可含已恢复帧，不能当作连续全漏时长。
 归并或查找实例事件用 events，按整份 summary 回答，event_page 翻页。event_evidence 取可核对的帧证据，event_open 跳转，event_save 保存。查询事件与原始案例分开，不可直接相加。整验证集用 whole=True。复测前可用 saved 查询保存 ID，指定 saved_ids 或明确要求全部时调用 retest。用 retest_page 查看结果、retest_open 打开修复与新增。不要将样本不足、单序列或估计 ID 推广到独立场景。
 模型须为对应数据集归档。无需提供基线。按排名打开、翻页、保存、复测、框选统计及导出沿用当前报告。
 在分割评测页，用户要求图文诊断报告时调用 export，默认 pdf，可选 html。图文报告内置可点击目录、结论和点云示例。
@@ -42,6 +45,13 @@ def route(ds, tab):
 
 def choose(ds, r, filters=None):
     s = state(ds)
+    if s.get("spec") != r.spec:
+        for key in ("cluster", "attribute", "regression", "diagnostic_mode"):
+            s.pop(key, None)
+        if "batch" in s:
+            s["retest_scope_changed"] = True
+        s.pop("batch", None)
+        s.pop("retests", None)
     s.update(
         spec=r.spec,
         filters=filters or {},
@@ -56,7 +66,6 @@ def choose(ds, r, filters=None):
         "frame_review",
         "roi",
         "changes",
-        "retests",
         "seek",
         "saved_selection",
         "export",
@@ -70,7 +79,6 @@ def choose(ds, r, filters=None):
         "tail_parent",
         "show_tail",
         "tail_combination",
-        "batch",
     ):
         s.pop(key, None)
 
@@ -138,55 +146,88 @@ def run(
     event_id=None,
     target="focus",
     saved_ids=None,
-    min_samples=20,
-    min_tracks=5,
-    min_units=5,
+    min_samples=None,
+    min_tracks=None,
+    min_units=None,
     uid=None,
     tags=None,
+    any_tags=None,
+    split_by=None,
     max_points=None,
-    share=20,
+    share=None,
     combination_id=None,
 ):
     if ds not in DISPLAY:
         raise ValueError("Unknown dataset")
     require_access(ds)
     s = state(ds)
-    if action == "tag_catalog":
-        from . import conditions
-
-        source, custom = conditions.annotations(ds)
-        return dict(
-            tags=conditions.LABELS,
-            description_tags=sorted(set().union(*source.values())),
-            manual_tags=sorted(
-                {tag for rows in custom.values() for _, _, labels in rows for tag in labels}
-            ),
-            mode="All tags AND. Unreported weather unknown. Range in horizontal m [lower,upper), point intervals inclusive.",
-        )
-    if (tags or max_points is not None) and action not in ("events", "discover"):
+    if split_by is not None and (
+        split_by not in ("default", "instance") or action not in ("events", "discover")
+    ):
+        raise ValueError("Use split_by=default or instance for events/discover")
+    if (tags or any_tags or max_points is not None) and action not in ("events", "discover"):
         raise ValueError("Tags require events or discover")
-    if action in ("summary", "mine", "slices", "events", "discover"):
+    from . import diagnostics
+
+    if action in (
+        "cluster_open",
+        "attribute_open",
+        "regression_open",
+        "regression_frame_open",
+        "cluster_page",
+        "regression_page",
+    ):
+        mode, op = action.rsplit("_", 1)
+        if op == "page":
+            return diagnostics.digest(s, mode, offset, limit)
+        return diagnostics.open_result(s, mode, rank if rank is not None else 1)
+    if action in (
+        "summary",
+        "mine",
+        "slices",
+        "events",
+        "discover",
+        "tag_catalog",
+        *diagnostics.ACTIONS,
+    ):
         m = resolve(ds, model, page)
+        if whole and any(v is not None for v in (scene, start, end)):
+            raise ValueError("全验证集与场景或帧范围只能选一项 · Choose a single scope")
+        # A follow-up discovery starts from the same observations as the page.
+        # Never carry over outcome codes or event duration to the denominator.
+        follow = (
+            action == "discover"
+            and not whole
+            and scene is None
+            and start is None
+            and end is None
+            and s.get("spec", {}).get("model") == m
+        )
+        prior = s.get("event_query", {}) if follow else {}
+        if follow:
+            if not tags and not any_tags:
+                tags, any_tags = prior.get("tags"), prior.get("any_tags")
+            if uid is None:
+                uid = prior.get("uid")
+            if max_points is None:
+                max_points = prior.get("max_points")
         clips = None
         if (
             not whole
             and scene is None
             and start is None
             and end is None
-            and page
-            and page.get("评测模型")
+            and (follow or action in diagnostics.ACTIONS or (page and page.get("评测模型")))
             and s.get("spec")
         ):
             prev = s["spec"]
             clips = prev.get("clips")
             scene, start, end = prev["scene"], prev["start"], prev["end"]
-        if whole and (start is not None or end is not None):
-            raise ValueError("Choose full validation or a specific frame range.")
         if order not in ("priority", "span", "errors", "distance", "time"):
             raise ValueError("Unknown case order.")
         if group and group not in GROUPS[:-1]:
             raise ValueError("Unknown band")
-        if group and action in ("mine", "events", "discover"):
+        if group and action in ("mine", "events", "discover", *diagnostics.ACTIONS):
             raise ValueError(
                 "Point bands are for scores. Use min_distance and max_distance for instances."
             )
@@ -203,7 +244,7 @@ def run(
         rules = {
             k: v
             for k, v in dict(
-                minimum=minimum,
+                minimum=None if minimum == 1 and action == "events" else minimum,
                 min_points=min_points,
                 min_distance=min_distance,
                 max_distance=max_distance,
@@ -236,21 +277,53 @@ def run(
         if min_distance == 0:
             rules.pop("min_distance", None)
         if (
-            action in ("events", "discover")
+            action in ("events", "discover", *diagnostics.ACTIONS)
             and not whole
-            and page
-            and page.get("评测模型")
+            and (follow or action in diagnostics.ACTIONS or (page and page.get("评测模型")))
             and s.get("spec")
         ):
             carried = dict(s["spec"]["rules"])
             if min_distance is not None:
                 carried.pop("min_distance", None)
             rules = {**carried, **rules}
+        if follow and category is None:
+            classes = prior.get("classes", [])
+        if action == "tag_catalog" or (set(tags or ()) | set(any_tags or ())) & scenario.ENV.keys():
+            from .catalog import opened
+            from .report import spec_for
+
+            with opened(ds, m) as (_, meta):
+                scope_spec = spec_for(ds, m, meta, rules, scene, start, end, clips=clips)
+            environment = scenario.Environment(scope_spec)
+            if action == "tag_catalog":
+                return environment.catalog()
+            problem = environment.problem(tags or (), any_tags=any_tags or ())
+            if problem:
+                raise ValueError(
+                    problem + " " + environment.problem(tags or (), True, any_tags or ())
+                )
         spec = prepare(ds, m, rules, scene, start, end, clips=clips)
         with report(spec) as r:
             filters = dict(classes=classes, codes=codes or [], unique=unique, order=order)
             if set(rules) - {"minimum"}:
                 filters["kind"] = "object"
+            if action in diagnostics.ACTIONS:
+                if len(classes) > 1 or codes or uid or minimum or group or unique:
+                    raise ValueError("Use a single instance class with no case filters")
+                data = diagnostics.compute(
+                    spec,
+                    action,
+                    names[classes[0]] if classes else None,
+                    resolve(ds, candidate, page) if candidate else None,
+                    rank,
+                    min_samples,
+                    s.get("cluster"),
+                )
+                if spec != s.get("spec"):
+                    choose(ds, r)
+                diagnostics.remember(s, action, data)
+                route(ds, "diagnostics")
+                return diagnostics.digest(s, action, offset, limit)
             if action == "mine":
                 from .report import conditions
 
@@ -265,12 +338,16 @@ def run(
                     classes=classes,
                     codes=codes or [],
                     order=order,
-                    min_frames=minimum or 1,
-                    min_samples=min_samples,
-                    min_tracks=min_tracks,
-                    min_units=min_units,
+                    min_frames=1 if minimum is None else minimum,
+                    min_samples=prior.get("min_samples", 20)
+                    if min_samples is None
+                    else min_samples,
+                    min_tracks=prior.get("min_tracks", 5) if min_tracks is None else min_tracks,
+                    min_units=prior.get("min_units", 5) if min_units is None else min_units,
                     uid=uid or "",
                     tags=tags or [],
+                    any_tags=any_tags or [],
+                    split_by=split_by or prior.get("split_by", "default"),
                     max_points=max_points,
                 )
                 trial = dict(event_query=query)
@@ -281,6 +358,8 @@ def run(
                         raise ValueError(
                             "长尾发现需包括正常观测，请打开组合后再筛选事件类型 / Discover before filtering failures"
                         )
+                    if share is None:
+                        share = s.get("tail_share", 20) if follow else 20
                     result = long_tail.page(long_tail.start(trial, r, share), offset, limit)
                     result.update(
                         dataset=ds,
@@ -289,9 +368,16 @@ def run(
                         expected=r.info["expected"],
                         coverage=r.info["coverage"],
                         identity=r.info["evidence"],
+                        rules=r.spec["rules"],
+                        scene=r.spec["scene"],
+                        first=r.spec["start"],
+                        last=r.spec["end"],
+                        clip_count=len(r.spec.get("clips", [])),
                     )
                 else:
                     result = event_commands.event_page(trial, r, offset, limit)
+                if codes == [17]:
+                    filters["codes"] = []  # event-only selector, not a raw case code
                 choose(ds, r, filters)
                 event_view.sync(s, query, offset if action == "events" and result["results"] else 0)
                 s.update(trial)
@@ -412,7 +498,31 @@ def run(
                 if fmt not in FORMATS:
                     raise ValueError("Unsupported report format")
                 s["export"] = fmt
-                result.update(format=fmt, dialog=True)
+                result.update(format=fmt, dialog=True, raw_case_count=result["matching"])
+                if s.get("show_tail") and s.get("tail_result"):
+                    from . import long_tail
+
+                    tail = long_tail.current(s, r)
+                    result.update(
+                        matching=tail["summary"]["candidates"],
+                        matching_unit="long_tail",
+                        query=tail["query"],
+                    )
+                elif s.get("event_result"):
+                    from . import incidents
+
+                    events = incidents.cached(s, r)
+                    z = events["summary"]
+                    result.update(
+                        matching=z["events"],
+                        matching_unit="events",
+                        source_segments=z["cases"],
+                        missed=z["missed"],
+                        query=events["query"],
+                        query_id=z["query_id"],
+                    )
+                else:
+                    result["matching_unit"] = "cases"
                 route(ds, s.get("tab", "cases"))
             return result
         if action in ("inspect", "compare_frame"):
@@ -478,9 +588,12 @@ def run(
                     if v
                 }
 
+            info = case_row(r, c)
+            if c["kind"] == "paired":
+                info.update(category=None, evidence="all valid points")
             return dict(
                 model=model,
-                case=case_row(r, c),
+                case=info,
                 scene=c["scene"],
                 frame=n,
                 scope="case",
@@ -527,6 +640,8 @@ def run(
             raise ValueError("请先选择案例 / Select a case.")
         if action in ("save", "similar") and s.get("frame_review") is not None:
             raise ValueError("请先返回案例聚焦 / Switch back to the case before using this action.")
+        if action in ("save", "similar") and (s.get("changes") or {}).get("reference_spec"):
+            raise ValueError("Return to the source case first")
         if action == "save":
             info = save(
                 s["spec"],
@@ -577,17 +692,20 @@ def tools(page):
         event_id: str | None = None,
         target: str = "focus",
         saved_ids: list[str] | None = None,
-        min_samples: int = 20,
-        min_tracks: int = 5,
-        min_units: int = 5,
+        min_samples: int | None = None,
+        min_tracks: int | None = None,
+        min_units: int | None = None,
         uid: str | None = None,
         tags: list[str] | None = None,
+        any_tags: list[str] | None = None,
+        split_by: str | None = None,
         max_points: int | None = None,
-        share: int = 20,
+        share: int | None = None,
         combination_id: str | None = None,
     ) -> dict:
         """Single-model segmentation analysis. Actions brief (current findings), summary, mine, slices, inspect (current case or full frame), compare_frame (open full GT vs prediction, optional scene and native start), open, next, previous, similar, roi, save, retest, acceptance, export.
-        tag_catalog lists supported filters. events and discover accept tags (all must match, e.g. night, rain, turning, near_vehicle, range_30-40, points_1-5) and max_points. discover ranks uncommon combinations by excess all-missed observation rate, share (percent) caps discovery frequency. tail_page pages results, tail_open selects a combination_id or rank.
+        cluster discovers candidate FN patterns for one object category (min_samples 3–100). attribute matches successful controls to the 1-based episode rank by FN. regression compares all classes of model A vs candidate B. cluster_page and regression_page use offset. cluster_open opens an episode, attribute_open a matched control, regression_open an event and regression_frame_open a frame by rank in these results.
+        tag_catalog lists filters available for the requested scope. events and discover accept tags (AND), any_tags (OR), and max_points. Both groups must pass. Omit both to inherit current conditions for discover. whole=true resets the scope and cannot accompany scene, start or end. Events only: codes=[17] for any missed points in assigned objects, [1] all missed, [2] partial low recall, [11] sustained complete miss. An absent environment label means unknown, not zero failures. Use split_by=instance for disjoint track discovery (exploratory only), default for disjoint scenes or 100-scan blocks. front means x>0, front tag means a 90-degree sector. Ranges are [min_distance,max_distance). discover ranks uncommon combinations by excess all-missed observation rate, share (percent) caps discovery frequency. tail_page pages results, tail_open selects a combination_id or rank.
         events merges overlapping tracked failures (optional uid, category, codes 1,2,3,5-8,11-14, minimum frames). Full cohort summaries with support min_samples, min_tracks, min_units. Use event_page, event_evidence, event_open or event_save by event_id or 1-based rank (default current), target focus/onset/recovery/first/last.
         saved lists IDs. retest takes candidate, optional reference model, category, saved_ids. retest_page returns deduplicated totals and per-case rows. retest_open accepts one saved ID. offset is a zero-based page offset. Use next_offset until null.
         Dataset nuscenes, semantickitti, waymo or current. category can be comma-separated; codes are integers 1-16.
@@ -628,6 +746,16 @@ def local(prompt, page, en=False):
 
     ds = current_dataset(page)
     q = prompt.strip().strip("！。？!?")
+    if re.search(
+        r"无监督聚类|未知失效模式发现|成功对照|成功样本对照|自动归因|跨版本回归|cluster failures",
+        q,
+        re.I,
+    ):
+        from . import diagnostics
+
+        answer = diagnostics.local(q, page, en)
+        if answer is not None:
+            return answer
     explicit = re.match(r"^(?:批量评测|分割诊断|分割巡检|seg audit|bad\s*case\s*挖掘)", q, re.I)
     inside = page.get("页面") == "分割评测" or page.get("评测模型")
     event_intent = bool(
@@ -736,6 +864,22 @@ def local(prompt, page, en=False):
                 intro += tr(" · 覆盖不完整", " · Partial coverage")
             if not brief:
                 intro += " · " + fmt.upper()
+                if result["matching_unit"] == "events":
+                    lines.insert(
+                        0,
+                        tr(
+                            f"当前事件 {result['matching']:,} 个 · 归并前片段 {result['source_segments']:,} 个 · 独立案例表 {result['raw_case_count']:,} 行。",
+                            f"{result['matching']:,} events from {result['source_segments']:,} segments · separate cases table {result['raw_case_count']:,} rows.",
+                        ),
+                    )
+                elif result["matching_unit"] == "long_tail":
+                    lines.insert(
+                        0,
+                        tr(
+                            f"长尾候选 {result['matching']:,} 个。",
+                            f"{result['matching']:,} tail candidates.",
+                        ),
+                    )
                 if fmt in ("html", "pdf"):
                     lines.append(
                         tr(
