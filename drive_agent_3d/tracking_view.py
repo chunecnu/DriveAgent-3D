@@ -61,9 +61,9 @@ def annotation_tracks(records, poses):
 
 
 @st.cache_data(show_spinner=False, max_entries=8)
-def window_geometry(index, root, tokens, scenes=(), logs=()):
+def window_geometry(index, root, tokens, scenes=(), logs=(), *, scan_limit=10):
     with closing(sqlite3.connect(index)) as db:
-        records = [frame_data(db, root, token) for token in tokens]
+        records = [frame_data(db, root, token, scan_limit) for token in tokens]
         rows = [db.execute("SELECT s.ts,t.mat FROM scans s JOIN transforms t ON t.token=s.pose "
                            "WHERE s.token=?", (token,)).fetchone() for token in tokens]
     poses = [np.frombuffer(blob, dtype="<f8").reshape(4, 4) for _, blob in rows]

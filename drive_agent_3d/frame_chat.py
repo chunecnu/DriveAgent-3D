@@ -1,7 +1,9 @@
 """Frame-scoped chat history and the handoff from a completed tool call to the view."""
 
 import asyncio
+import logging
 import sqlite3
+from time import monotonic
 
 import streamlit as st
 
@@ -10,11 +12,14 @@ from . import APP_NAME
 from .public_gpt import PublicGPTError
 from .public_site import chat_enabled
 from .chat_layout import show_messages, show_tool_log
+from .chat_markdown import assistant_markdown
 
 from .segmentation_diagnosis import activate
 from .frame_agent import FrameAnalysis, build_frame_agent
 from .scene_agent import reply_preferences, run_turn
 from .i18n import tr
+
+logger = logging.getLogger(__name__)
 
 
 def conversation():
@@ -30,7 +35,58 @@ def frame_chat(context_key):
     return state
 
 
-def complete_chat_turn(state, prompt, analysis, agent_factory, *, context=None):
+class ChatProgress:
+    def __init__(self, lang):
+        self.en = lang == "en"
+        self.started = monotonic()
+        self.last_write = 0
+        self.previous_label = None
+        self.text = ""
+        self.draft = None
+        self.slot = st.empty()
+        with self.slot.container():
+            self.status = st.status(
+                "Question received" if self.en else "已收到问题", expanded=False
+            )
+            self.preview = st.empty()
+
+    def label(self, zh, en):
+        label = en if self.en else zh
+        if label != self.previous_label:
+            elapsed = int(monotonic() - self.started)
+            self.status.update(label=f"{label} · {elapsed} s" if elapsed else label)
+            self.previous_label = label
+
+    def __call__(self, stage, detail=None):
+        if stage == "text":
+            self.label("正在输出回复", "Writing the reply")
+            self.text += detail
+            now = monotonic()
+            if now - self.last_write >= 0.12:
+                if self.draft is None:
+                    with self.preview.container(height=220, border=False, autoscroll=True):
+                        self.draft = st.empty()
+                self.draft.markdown(assistant_markdown(self.text, streaming=True))
+                self.last_write = now
+            return
+        if self.text:
+            # If the model continues to a tool call, its preliminary text is superseded.
+            self.preview.empty()
+            self.text, self.draft, self.last_write = "", None, 0
+        if stage == "collecting":
+            if detail in ("motion_frame", "motion_evidence"):
+                self.label("正在核对当前帧与相邻帧", "Checking the current and adjacent frames")
+            elif detail == "motion_speeds":
+                self.label("正在统计各速度区间", "Calculating speed-band statistics")
+            else:
+                self.label("正在查询本地评测数据", "Looking up local evaluation data")
+        elif stage == "replying":
+            self.label("正在整理分析结果", "Preparing the analysis")
+        else:
+            self.label("正在理解问题", "Reading the question")
+
+
+def complete_chat_turn(state, prompt, analysis, agent_factory, *, context=None, progress=None):
     from agents.exceptions import AgentsException
     from openai import APIConnectionError, APITimeoutError, OpenAIError
 
@@ -61,21 +117,35 @@ def complete_chat_turn(state, prompt, analysis, agent_factory, *, context=None):
         if answer is not None:
             state["messages"].append({"role": "assistant", "content": answer, "lang": reply_lang})
             return
-    with st.spinner("DriveAgent-3D 正在回复…"):
-        try:
-            answer = asyncio.run(run_turn(analysis, state["messages"], agent_factory,
-                                          model_name=st.session_state.get("agent_model_selection"), page=page,
-                                          reply_lang=reply_lang))
-        except PublicGPTError as error:
-            answer = str(error)
-        except sqlite3.Error:
-            answer = tr("暂时无法读取站点账本或场景数据，请稍后重试。", reply_lang)
-        except APITimeoutError:
-            answer = tr("等待 OpenAI API 超时。请检查本机网络及项目 .env 中的 DRIVEAGENT_OPENAI_PROXY，然后重新发送问题。", reply_lang)
-        except APIConnectionError:
-            answer = tr("连接 OpenAI API 失败。请检查本机网络和代理服务后重试。", reply_lang)
-        except (OpenAIError, AgentsException) as error:
-            answer = tr(f"对话未完成（{type(error).__name__}），请检查 API 配置或网络。", reply_lang)
+    progress = progress or ChatProgress(reply_lang)
+    failed = True
+    try:
+        answer = asyncio.run(run_turn(analysis, state["messages"], agent_factory,
+                                      model_name=st.session_state.get("agent_model_selection"), page=page,
+                                      reply_lang=reply_lang, progress=progress))
+        failed = False
+    except PublicGPTError as error:
+        answer = str(error)
+    except sqlite3.Error:
+        answer = tr("暂时无法读取站点账本或场景数据，请稍后重试。", reply_lang)
+    except APITimeoutError:
+        answer = tr("等待 OpenAI API 超时。请检查本机网络及项目 .env 中的 DRIVEAGENT_OPENAI_PROXY，然后重新发送问题。", reply_lang)
+    except APIConnectionError:
+        answer = tr("连接 OpenAI API 失败。请检查本机网络和代理服务后重试。", reply_lang)
+    except (OpenAIError, AgentsException) as error:
+        answer = tr(f"对话未完成（{type(error).__name__}），请检查 API 配置或网络。", reply_lang)
+    except Exception as error:
+        logger.error("DriveAgent chat failed during the model turn (%s)", type(error).__name__)
+        answer = (
+            "An error interrupted this reply. Please resend your question."
+            if reply_lang == "en" else "生成回复时遇到错误，请重新发送问题。"
+        )
+    if answer is None or isinstance(answer, str) and not answer.strip():
+        failed = True
+        answer = (
+            "The selected model returned no text. Please retry or choose another model."
+            if reply_lang == "en" else "当前对话模型没有返回文字。请重试，或切换对话模型。"
+        )
     reply = {"role": "assistant", "content": answer, "lang": reply_lang}
     attach(reply, command)
     diagnosis = getattr(analysis, "diagnosis", None)
@@ -94,6 +164,11 @@ def complete_chat_turn(state, prompt, analysis, agent_factory, *, context=None):
                                       f"{hit['source']} → {hit['dest']} · {hit['count']:,} / "
                                       f"{hit['total']:,} = {hit['percent']:.2f}%")
     state["messages"].append(reply)
+    if failed:
+        progress.preview.empty()
+        progress.status.update(label="Reply interrupted" if progress.en else "回复未完成", state="error")
+    else:
+        progress.status.update(label="Reply ready" if progress.en else "回复已完成", state="complete")
 
 
 def render_frame_chat(state, context, matrix, spatial=None, semantic=None, commands=None, nearest_action=None):

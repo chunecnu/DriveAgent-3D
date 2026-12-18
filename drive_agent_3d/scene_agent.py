@@ -1,9 +1,12 @@
 """将 SDK 的工具调用接到当前网页会话的场景状态。"""
 
+import json
+import logging
 import os
 import re
+import sqlite3
 
-from agents import Agent, OpenAIResponsesModel, RunConfig, Runner, function_tool
+from agents import Agent, OpenAIResponsesModel, RunConfig, RunHooks, Runner, function_tool
 from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 
 from . import APP_NAME
@@ -57,9 +60,47 @@ def build_agent(view, model):
     )
 
 
-async def run_turn(view, messages, agent_factory=build_agent, *, model_name=None, page=None, reply_lang=None):
+
+class TurnHooks(RunHooks):
+    def __init__(self, progress, has_evidence):
+        self.progress = progress
+        self.has_evidence = has_evidence
+
+    async def on_llm_start(self, context, agent, system_prompt, input_items):
+        self.progress("replying" if self.has_evidence else "reading_question")
+
+    async def on_tool_start(self, context, agent, tool):
+        action = None
+        if tool.name == "segmentation_audit":
+            try:
+                action = json.loads(getattr(context, "tool_arguments", "")).get("action")
+            except (ValueError, TypeError, AttributeError):
+                pass
+        self.progress("collecting", action)
+
+    async def on_tool_end(self, context, agent, tool, result):
+        self.has_evidence = True
+
+
+async def run_with_progress(agent, history, *, progress, has_evidence, hosted):
+    options = dict(max_turns=6, run_config=RunConfig(tracing_disabled=True))
+    if progress is None:
+        return (await Runner.run(agent, history, **options)).final_output
+    hooks = TurnHooks(progress, has_evidence)
+    if hosted:
+        # The public client reserves and settles usage on a complete response.
+        return (await Runner.run(agent, history, hooks=hooks, **options)).final_output
+
+    result = Runner.run_streamed(agent, history, hooks=hooks, **options)
+    async for event in result.stream_events():
+        if event.type == "raw_response_event" and event.data.type == "response.output_text.delta":
+            progress("text", event.data.delta)
+    return result.final_output
+
+async def run_turn(view, messages, agent_factory=build_agent, *, model_name=None, page=None, reply_lang=None, progress=None):
     from .public_site import api_notice, chat_enabled, public_site
-    if public_site():
+    hosted = public_site()
+    if hosted:
         if not chat_enabled():
             return api_notice("", reply_lang)
         from .public_gpt import MODEL, public_client
@@ -71,11 +112,21 @@ async def run_turn(view, messages, agent_factory=build_agent, *, model_name=None
         client = AsyncOpenAI(http_client=transport, timeout=120, max_retries=1)
         model_name = model_name or configured_model()
     async with client:
+        proof = {}
+        if page and page.get("视图") == "motion" and type(page.get("当前帧")) is int:
+            from .seg_eval.audit.motion_agent import ready_evidence
+
+            if progress:
+                progress("collecting", "motion_frame")
+            try:
+                proof = ready_evidence(page)
+            except (OSError, ValueError, KeyError, IndexError, sqlite3.Error) as exc:
+                logging.getLogger(__name__).debug("Motion evidence preload unavailable (%s)", type(exc).__name__)
         model = OpenAIResponsesModel(model=model_name, openai_client=client)
         adapter = agent_factory(view, model) if agent_factory else None
         prompt = messages[-1]["content"]
         reply_lang = reply_lang or reply_preferences(prompt)[0]
-        agent = platform_agent(model, page, adapter, prompt=prompt, reply_lang=reply_lang)
+        agent = platform_agent(model, page, adapter, prompt=prompt, reply_lang=reply_lang, evidence=proof)
         agent.instructions += f" 本轮使用 OpenAI Responses API，模型 ID 为 {model_name}。"
         preferred = "English" if reply_lang == "en" else "Simplified Chinese"
         agent.instructions += (
@@ -86,10 +137,13 @@ async def run_turn(view, messages, agent_factory=build_agent, *, model_name=None
         for index, message in enumerate(messages):
             content = message["content"]
             if index < len(messages) - 1 and message["role"] == "user" and message.get("page"):
-                content = f"〔提问时的页面上下文 {message['page']}〕\n{content}"
+                previous_page = message["page"]
+                if page and page.get("视图") == "motion" and previous_page.get("视图") == "motion":
+                    previous_page = {key: previous_page[key] for key in
+                                     ("数据源", "评测模型", "当前帧", "动态案例排名") if key in previous_page}
+                    case = message["page"].get("当前动态事件") or {}
+                    previous_page.update({key: case[key] for key in ("scene", "uid", "category") if key in case})
+                content = f"〔提问时的页面上下文 {previous_page}〕\n{content}"
             history.append({"role": message["role"], "content": content})
-        result = await Runner.run(
-            agent, history, max_turns=6,
-            run_config=RunConfig(tracing_disabled=True),
-        )
-        return result.final_output
+        return await run_with_progress(agent, history, progress=progress,
+                                       has_evidence=bool(proof), hosted=hosted)

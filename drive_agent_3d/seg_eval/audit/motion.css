@@ -1,0 +1,31 @@
+.motion{line-height:1.5;font-family:inherit;font-size:13px;font-variant-numeric:tabular-nums;--bg:#fff;--ink:#24343b;--muted:#526471;--edge:#d8e0e4;--line:#206c70;--tint:#f3f7f7;background:var(--bg);color:var(--ink);border:1px solid var(--edge);border-radius:5px;overflow:hidden;container-type:inline-size}
+.motion.dark{--bg:#232b2f;--ink:#ebf1f4;--muted:#bfccd2;--edge:#465056;--line:#84d7cc;--tint:#2c383e}
+.motion *{box-sizing:border-box}
+header,.tabs,.transport,.info,.measure{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}
+header strong{font-size:15px}
+.interval,.measure,.info span{color:var(--muted);font-size:12px}
+.tabs{margin-left:auto;padding:0;gap:0}
+.motion button{font:inherit;color:inherit;border:1px solid var(--edge);background:var(--bg);height:30px;min-width:30px;padding:0 9px;border-radius:4px;cursor:pointer}
+.motion button:hover{border-color:var(--line)}
+.motion .tabs button{border-radius:0;margin-left:-1px}
+.motion .tabs button:first-child{border-radius:4px 0 0 4px}
+.motion .tabs button:last-child{border-radius:0 4px 4px 0}
+.motion button[aria-pressed="true"],.transport button:nth-child(2){background:var(--ink);color:var(--bg)}
+.views{display:grid;grid-template-columns:1fr 1fr;background:#172127;gap:1px}
+.views article{position:relative;min-width:0;height:clamp(285px,35cqw,430px);background:#19242a;color:#eef4f6}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.tag,.legend,.axis,.motion .reset{line-height:1.5;font-family:inherit;font-size:12px;position:absolute;left:8px;top:8px;padding:4px 8px;border-radius:3px;background:#111c22d9;pointer-events:none}
+.legend,.axis{top:auto;bottom:8px;max-width:calc(100% - 16px)}
+.motion .reset{right:8px;left:auto;border-color:#677882;pointer-events:auto;font-size:16px;padding:0}
+.transport input{accent-color:var(--line);flex:1;min-width:60px}
+.transport button:not(.seek){font-size:16px}
+.track{height:95px;border-block:1px solid var(--edge)}
+.track canvas{cursor:crosshair}
+.info{gap:10px 22px}
+.info b{display:block;font-size:15px}
+.measure{background:var(--tint);line-height:1.7}
+@container(max-width:600px){.views{grid-template-columns:1fr}.tabs{margin-left:0}.transport{gap:4px;padding:6px}.motion .seek{padding:0 5px}}
+@media(pointer:coarse){.motion button{height:40px;min-width:36px}}
+
+.motion .reference{position:absolute;top:8px;right:47px;border-color:#647882;color:#eef4f6;background:#111c22d9;font-size:12px}
+@container(max-width:750px){.motion .reference{right:44px;padding:0 5px}}

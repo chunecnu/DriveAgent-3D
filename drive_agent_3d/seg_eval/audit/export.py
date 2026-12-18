@@ -12,7 +12,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from .catalog import CACHE, DISPLAY, GROUPS, array, opened, registry
-from .events import EN, observations
+from .events import EVENT_EN, observations
 from .report import report, scope, frame_source, summary, prepare
 
 SECTIONS = {
@@ -27,11 +27,7 @@ SECTIONS = {
     "frame_classes": ("逐帧分类别", "Per-frame classes"),
     "objects": ("逐实例逐帧", "Object observations"),
     "tracks": ("时序稳定性", "Temporal stability"),
-    "checks": ("验收结果", "Acceptance"),
-    "retest": ("复测明细", "Retest"),
-    "long_tail": ("长尾组合与验证", "Tail validation"),
     "events": ("归并事件与证据", "Event evidence"),
-    "batch": ("复测去重统计", "Unique retest points"),
 }
 FORMATS = {
     "csv": "CSV · ZIP",
@@ -88,8 +84,8 @@ def case_row(r, c):
     )
 
 
-def rows(r, name, filters, checks, retests, extra=None):
-    if name in ("events", "batch", "long_tail"):
+def rows(r, name, filters, extra=None):
+    if name == "events":
         if extra and name in extra:
             yield from extra[name]()
         return
@@ -139,10 +135,6 @@ def rows(r, name, filters, checks, retests, extra=None):
         for (t,) in r.db.execute("SELECT data FROM temporal"):
             v = json.loads(t)
             yield dict(category=r.names[v.pop("category_index")], **v)
-    elif name == "checks":
-        yield from r.assess(checks)
-    elif name == "retest":
-        yield from retests
     elif name in ("frame_classes", "objects"):
         s = r.spec
         with opened(s["dataset"], s["model"], s["revision"]) as (db, meta):
@@ -195,9 +187,8 @@ def metadata(r, parts, filters):
         groups="3D range [a,b) from sensor. Direction quadrants in ego axes. Object distances are horizontal. Height is ego z (KITTI LiDAR).",
         errors="edge within 0.2m of another GT class, interior outside; area = largest 4-connected 1m FN footprint. Persistent FP = same 2m world cell, background GT to thing.",
         stability="A class must have a unique maximum. Transitions exclude adjacent pairs with a tie on either side. Recall crossings use all adjacent observations.",
-        acceptance_support="FN needs GT positives. FP needs valid GT negatives. Missing coverage or undefined support yields insufficient evidence.",
         cases_note="Cases can overlap. Never sum case errors as unique points. Counterpart = truth for fp and prediction for misses.",
-        codes={f"BC-{i + 1:02}": name for i, name in enumerate(EN)},
+        codes={f"BC-{i + 1:02}": name for i, name in enumerate(EVENT_EN)},
     )
 
 
@@ -235,22 +226,7 @@ def parquet_parts(z, name, source, size):
         "longest_miss_frames",
         "longest_miss_first",
         "longest_miss_last",
-        "validation_missed",
-        "range_control_n",
-        "range_control_misses",
-        "range_reversal",
-        "density_matched_n",
-        "density_control_n",
-        "joint_matched_n",
-        "joint_control_n",
-        "discovery_n",
-        "validation_n",
-        "control_n",
-        "other_observations",
-        "wins",
-        "losses",
         "tracks",
-        "discovery_supported",
         "recovery",
         "onset",
         "major_points",
@@ -295,23 +271,13 @@ def parquet_parts(z, name, source, size):
         "unresolved",
         "longest_below_frames",
         "threshold_changes",
-        "fixed",
-        "new",
-        "remaining",
-        "evaluated",
-        "requested",
-        "original",
-        "current",
     }
     strings = {
         "full_miss_ranges",
         "event_id",
         "primary",
         "source_ids",
-        "combination_id",
         "conditions",
-        "reference_revision",
-        "candidate_revision",
         "reason",
         "missed_as",
         "fp_from",
@@ -339,8 +305,6 @@ def parquet_parts(z, name, source, size):
         "unit",
         "band",
         "recovery_s",
-        "candidate",
-        "reference",
         "id",
         "note",
         "model",
@@ -449,16 +413,9 @@ def export(
     fmt="csv",
     parts=DEFAULT,
     filters=None,
-    checks=(),
-    retests=(),
     *,
     event_query=None,
-    tail_query=None,
-    prefer_tail=False,
-    share=20,
-    tail_id=None,
     event_id=None,
-    batch=None,
     size=250000,
     en=False,
     focus=None,
@@ -513,27 +470,8 @@ def export(
                 meta.update(matching=z["events"], matching_unit="events")
                 meta["codes"]["BC-17"] = "Any missed point (object events only)"
                 extra["events"] = lambda: (incidents.row(r, e) for e in items)
-            if "long_tail" in parts:
-                from . import long_tail
-
-                tails = long_tail.analyze(
-                    r, tail_query if tail_query is not None else event_query, share
-                )
-                if tail_id and tails["summary"]["selection_id"] != tail_id:
-                    raise ValueError("Long-tail selection changed")
-                meta["tail_analysis"] = {k: v for k, v in tails.items() if k != "rows"}
-                meta["tail_analysis"]["leading"] = tails["rows"][:5]
-                if "events" not in parts or prefer_tail:
-                    meta.update(matching=tails["summary"]["candidates"], matching_unit="long_tail")
-                extra["long_tail"] = lambda: iter(tails["rows"])
-            if batch and ("retest" in parts or "batch" in parts):
-                if batch["dataset"] != spec["dataset"]:
-                    raise ValueError("Retest belongs to another dataset")
-                meta["batch_summary"] = {k: v for k, v in batch.items() if k != "rows"}
-                extra["batch"] = lambda: iter(batch["groups"])
-                retests = batch["rows"]
             tables = (
-                (name, rows(r, name, filters, checks, retests, extra)) for name in parts
+                (name, rows(r, name, filters, extra)) for name in parts
             )
             counts = {}
             if fmt in ("csv", "parquet"):
@@ -547,7 +485,7 @@ def export(
                         from .publication import document
 
                         sources = (
-                            (name, rows(r, name, filters, checks, retests, extra))
+                            (name, rows(r, name, filters, extra))
                             for name in parts
                         )
                         html, _ = document(

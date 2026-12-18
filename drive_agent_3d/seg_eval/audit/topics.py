@@ -831,55 +831,6 @@ class Topics:
             "sequence",
         )
 
-    def checks(self, checks):
-        if not checks:
-            return
-        t = self.t
-        status = {
-            "fail": t("未通过", "Failed"),
-            "insufficient": t("证据不足", "Insufficient"),
-            "pass": t("通过", "Passed"),
-        }
-        values = sorted(checks, key=lambda v: list(status).index(v["status"]))
-        x = values[0]
-        counts = [(s, sum(c["status"] == k for c in checks)) for k, s in status.items()]
-        return Brief(
-            t(
-                f"{counts[2][1]} / {len(checks)} 项满足验收条件",
-                f"{counts[2][1]} of {len(checks)} checks passed",
-            ),
-            t(
-                f"{counts[0][1]} 项未通过，另有 {counts[1][1]} 项因样本、分组或帧覆盖不足无法判定。",
-                f"{counts[0][1]} failed. {counts[1][1]} lack support or full coverage.",
-            ),
-            t("按结论统计 · 项数", "Checks by outcome"),
-            columns(counts),
-            t(
-                f"首项 {x['metric']} 要求 {x['operator']} {x['threshold']:g}，结论为{status[x['status']]}。",
-                f"First check requires {x['metric']} {x['operator']} {x['threshold']:g}. Result • {status[x['status']]}.",
-            ),
-            t(
-                "先复查未达标项。对证据不足的项，补齐缺失帧并核对类别与区间，再按原门槛验收。",
-                "Review failed checks first. Confirm coverage and label support before reassessing inconclusive results.",
-            ),
-            t(
-                ("指标", "类别", "范围", "目标", "实测", "结论"),
-                ("Metric", "Class", "Slice", "Target", "Actual", "Status"),
-            ),
-            [
-                (
-                    v["metric"],
-                    self.lab(v["category"]),
-                    v["band"] or "—",
-                    f"{v['operator']} {v['threshold']:g}",
-                    f"{v['value']:.3f}" if v["value"] is not None else "—",
-                    status[v["status"]],
-                )
-                for v in values[:4]
-            ],
-            "checks",
-        )
-
     def events(self):
         a = self.meta["event_analysis"]
         z = a["summary"]
@@ -939,199 +890,6 @@ class Topics:
                 for v in rows
             ],
             "case0",
-        )
-
-    def long_tail(self):
-        from .conditions import LABELS, EN
-
-        t = self.t
-        a = self.meta["tail_analysis"]
-        z = a["summary"]
-        rows = a["leading"][:4]
-        if not rows:
-            return
-        words = EN if self.en else LABELS
-
-        def describe(v):
-            return " · ".join(words[k] for k in v["conditions"].split(","))
-
-        first = rows[0]
-        from .long_tail import control_text, split_text
-
-        if z["unit"] == "instance":
-            caution = t(
-                "同一目标不会跨组，场景仍可重合。",
-                "Track identities are disjoint. Scenes can overlap.",
-            )
-        elif self.r.spec["dataset"] == "semantickitti":
-            caution = t(
-                "单序列时间块仍可能包含同一目标。",
-                "Single sequence. Verify on independent drives.",
-            )
-        elif first["status"] == "replicated":
-            caution = t(
-                "首组通过全距离对照。匹配对照仅供排查。",
-                "Replicated vs all ranges. Matched gaps are descriptive.",
-            )
-        else:
-            caution = t(
-                "首组未通过独立场景检验。先复核目标关联，补足同场景的对照样本。",
-                "First candidate unconfirmed. Check identity and collect matched within-scene controls.",
-            )
-        caution += t(
-            "留出差值（组合 / 对照） · ", " Holdout gaps (selected / controls) · "
-        ) + control_text(first, self.en)
-        return Brief(
-            t(
-                f"发现 {z['candidates']} 个长尾候选，{z['replicated']} 个通过留出验证",
-                f"{z['candidates']} tail candidates · {z['replicated']} replicated",
-            ),
-            split_text(z, self.en)
-            + t(
-                f"。按发现集排序，类内占比上限 {z['max_share_pct']}%。有 {z['replicated_reversals']} 个通过项在同距离对照下差值不再为正。",
-                f" · Discovery share ≤ {z['max_share_pct']}%. {z['replicated_reversals']} replications with non-positive range-matched gap.",
-            ),
-            t("全量实例帧全漏率", "All-miss rate across observations"),
-            comparison(
-                (t("组合内", "Selected"), t("同类其余", "Other")),
-                [
-                    (f"#{i} {v['category']}", v["miss_rate"], v["other_rate"])
-                    for i, v in enumerate(rows, 1)
-                ],
-            ),
-            t(
-                f"首组 {first['category']} 在 {first['scene'][:16]} 的第 {first['focus']} 帧全漏 {first['points']} 点。先核对该帧点云与相邻观测。",
-                f"Review {first['category']} in {first['scene'][:16]} at scan {first['focus']}. All {first['points']} points were missed.",
-            ),
-            caution,
-            t(
-                ("类别", "组合", "全漏 / 观测", "目标", "统计单元", "校正 p"),
-                ("Class", "Combination", "Misses / obs.", "Tracks", "Units", "Adj. p"),
-            ),
-            [
-                (
-                    v["category"],
-                    describe(v),
-                    f"{v['all_missed']} / {v['observations']}",
-                    v["tracks"],
-                    v["units"],
-                    "—" if v["adjusted_p"] is None else f"{v['adjusted_p']:.3g}",
-                )
-                for v in rows
-            ],
-            "overview",
-        )
-
-    def batch(self):
-        x = self.meta.get("batch_summary")
-        if not x or not x["groups"]:
-            return
-        t = self.t
-        rows = sorted(x["groups"], key=lambda v: (-v["new"], -v["remaining"]))[:5]
-        v = rows[0]
-        return Brief(
-            t(
-                f"复测 {x['cases']} 例，完整对齐 {x['complete']} 例",
-                f"{x['complete']} / {x['cases']} retests aligned",
-            ),
-            t(
-                "同一原归档、类别、错误方向内，对齐点仅计一次。按新增错误数排序。",
-                "Aligned points counted once per reference revision, class and direction. Sorted by new errors.",
-            ),
-            x["candidate"],
-            comparison(
-                (t("修复", "Fixed"), t("新增", "New")),
-                [
-                    (f"{g['category']} {g['direction']}", g["fixed"], g["new"])
-                    for g in rows
-                ],
-                rates=False,
-            ),
-            t(
-                f"{v['reference']} · {v['category']} {v['direction']} 仍有 {v['remaining']:,} 个原错点，错误净变化 {v['new'] - v['fixed']:+,}。",
-                f"{v['reference']} · {v['category']} {v['direction']} retains {v['remaining']:,} errors. Net change {v['new'] - v['fixed']:+,}.",
-            ),
-            t(
-                "先检查新增错误与修复是否发生在不同目标。缺失帧需补齐后再验收。",
-                "Review whether regressions affect different targets from the fixes. Complete missing scans before acceptance.",
-            ),
-            t(
-                ("原模型", "类别", "方向", "帧数", "原错误", "修复", "新增", "仍错"),
-                (
-                    "Reference",
-                    "Class",
-                    "Type",
-                    "Scans",
-                    "Original",
-                    "Fixed",
-                    "New",
-                    "Remaining",
-                ),
-            ),
-            [
-                (
-                    g["reference"][:24],
-                    g["category"],
-                    g["direction"],
-                    g["aligned_frames"],
-                    g["original"],
-                    g["fixed"],
-                    g["new"],
-                    g["remaining"],
-                )
-                for g in rows
-            ],
-            "checks",
-        )
-
-    def retest(self, results):
-        if not results:
-            return
-        t = self.t
-        results = sorted(
-            results, key=lambda v: (-v["new"], -v["remaining"], v["case_id"])
-        )
-        x = results[0]
-        return Brief(
-            t(
-                f"共 {len(results)} 例，按新增降序，首例修复 {x['fixed']:,} 点，新增 {x['new']:,} 个错点",
-                f"{len(results)} cases by new errors · #1 · {x['fixed']:,} fixed and {x['new']:,} new errors",
-            ),
-            t(
-                f"案例 {x['case_id'][:8]} 对齐 {x['evaluated']} / {x['requested']} 帧，原错误 {x['original']:,} 点，复测后 {x['current']:,} 点。",
-                f"Case {x['case_id'][:8]} aligned {x['evaluated']} of {x['requested']} scans. Errors went from {x['original']:,} to {x['current']:,}.",
-            ),
-            t("按案例比较修复与新增 · 点数", "Fixed and new errors per case"),
-            comparison(
-                (t("修复", "Fixed"), t("新增", "New")),
-                [(v["case_id"][:8], v["fixed"], v["new"]) for v in results[:6]],
-                rates=False,
-            ),
-            t(
-                f"首例仍有 {x['remaining']:,} 个原错点未修复，错误总数净变化为 {x['new'] - x['fixed']:+,} 点。",
-                f"The first case retains {x['remaining']:,} original errors. Net change is {x['new'] - x['fixed']:+,} points.",
-            ),
-            t(
-                "仅比较对齐帧。对齐不完整的案例需要补齐再复测。案例间可能有重叠，避免相加。",
-                "Only aligned scans are compared. Complete partial cases before retesting. Overlapping cases cannot be summed.",
-            ),
-            t(
-                ("案例", "对齐帧", "原错误", "修复", "新增", "仍错", "复测"),
-                ("Case", "Aligned", "Original", "Fixed", "New", "Remaining", "Current"),
-            ),
-            [
-                (
-                    v["case_id"][:8],
-                    f"{v['evaluated']} / {v['requested']}",
-                    v["original"],
-                    v["fixed"],
-                    v["new"],
-                    v["remaining"],
-                    v["current"],
-                )
-                for v in results[:4]
-            ],
-            "checks",
         )
 
 
@@ -1274,7 +1032,7 @@ def build(r, meta, facts, en, previews):
         if k not in UNAVAILABLE:
             raise ValueError("Unknown analysis section")
         method = getattr(reader, k)
-        out[k] = method(previews[k]) if k in ("checks", "retest") else method()
+        out[k] = method()
     if "cases" in out and meta.get("raw_case_count", meta["matching"]):
         illustrate(r, out, meta["case_filters"], en)
     return out
@@ -1282,9 +1040,7 @@ def build(r, meta, facts, en, previews):
 
 # Keep reasons for absent charts visible, without printing empty pages.
 UNAVAILABLE = {
-    "long_tail": ("没有匹配的长尾候选", "No matching tail combinations"),
     "events": ("没有符合条件的实例事件", "No matching object events"),
-    "batch": ("未选择复测结果", "No batch results"),
     "classes": ("没有可统计的真值点", "No labeled points in scope"),
     "weaknesses": (
         "最低 IoU 类别未发生漏分或误报",
@@ -1305,6 +1061,4 @@ UNAVAILABLE = {
     ),
     "objects": ("没有满足规则的实例观测", "No eligible observations"),
     "tracks": ("没有满足规则的轨迹段", "No eligible runs"),
-    "checks": ("未设置验收条件", "No acceptance criteria"),
-    "retest": ("没有复测记录", "No retest results"),
 }

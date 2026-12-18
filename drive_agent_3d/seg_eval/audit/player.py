@@ -14,8 +14,7 @@ from ...replay_view import quantize_cloud
 from .catalog import opened, aligned
 from .review import frame_addresses, open_frame
 from ...semantic_filter import CHINESE
-from .review import view_data, exact_roi, replay_interval, saved_frame, camera_images
-from .agent import private
+from .review import view_data, exact_roi, replay_interval, camera_images
 
 viewer = components.declare_component(
     "seg_audit_viewer", path=str(Path(__file__).with_name("player"))
@@ -27,7 +26,7 @@ def rgb(v):
     return list(bytes.fromhex(v.lstrip("#")))
 
 
-def packet(data, region=None, mask=None, case=None, kind=None):
+def packet(data, region=None, mask=None, case=None):
     f, xyz, gt, pred, ego, world = data
     pts = xyz @ ego[:3, :3].T + ego[:3, 3]
     status = np.zeros(len(gt), np.uint8)
@@ -41,13 +40,6 @@ def packet(data, region=None, mask=None, case=None, kind=None):
         if case["kind"] == "object":
             status[region & (gt == pred)] = 3
         status[mask] = 2 if case["kind"] in ("fp", "cell") else (4 if case["kind"] == "pair" else 1)
-    if kind is not None:
-        fixed, new, both = kind
-        status[:] = 0
-        status[fixed] = 3
-        status[new] = 1
-        status[both] = 4
-        mask = status > 0
     ids = pts[mask if mask.any() else region] if case is not None else pts[:0]
     center = np.median(ids, axis=0) if len(ids) else np.zeros(3)
     rad = np.percentile(np.linalg.norm(ids - center, axis=1), 97) if len(ids) > 1 else 3
@@ -78,9 +70,8 @@ def render(s, r, c, en):
     }[ds].COLORS
     colors = s.get("colors", DEFAULT_COLORS)
     pad = s.get("pad", 2)
-    change = s.get("changes")
-    model = change["model"] if change else m
-    with opened(ds, model, change.get("revision") if change else r.spec["revision"]) as (db, meta):
+    model = m
+    with opened(ds, model, r.spec["revision"]) as (db, meta):
         browse = s.get("frame_review")
         whole = browse is not None
         navigation = None
@@ -123,7 +114,6 @@ def render(s, r, c, en):
                     window,
                     initial,
                     whole,
-                    change,
                     colors,
                     s.get("generation", 0),
                     r.spec,
@@ -139,17 +129,8 @@ def render(s, r, c, en):
                     data = aligned(db, meta, model, scene, n)
                     frames.append(packet(data))
                     continue
-                diff = None
-                if change:
-                    data = aligned(db, meta, model, c["scene"], n)
-                    bad = np.zeros(len(data[2]), bool)
-                    area, diff = saved_frame(change, c, data, private()) or (
-                        bad,
-                        (bad,) * 3,
-                    )
-                else:
-                    data, area, bad = view_data(db, meta, model, c, n)
-                frames.append(packet(data, area, bad, c, diff))
+                data, area, bad = view_data(db, meta, model, c, n)
+                frames.append(packet(data, area, bad, c))
             if not whole:
                 reference = frames[initial]
                 for v in frames:
@@ -160,12 +141,6 @@ def render(s, r, c, en):
             st.session_state["_audit_packets"] = cached
         legend = (
             [
-                (tr("新增", "New"), colors[1]),
-                (tr("修复", "Fixed"), colors[3]),
-                (tr("仍错", "Remaining"), colors[4]),
-            ]
-            if change
-            else [
                 (tr("漏分", "Miss"), colors[1]),
                 (tr("误报", "FP"), colors[2]),
                 (tr("正确", "Hit"), colors[3]),
@@ -183,7 +158,6 @@ def render(s, r, c, en):
             navigation=navigation,
             hasCase=bool(c),
             caseType=c["kind"] if c else None,
-            retest=bool(change) and not whole,
             model=model,
             modelLabel=model_label(model),
             names=list(r.names),

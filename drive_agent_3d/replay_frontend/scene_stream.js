@@ -1,11 +1,25 @@
 // A bounded set of GPU buffers. Further scans arrive only on the active session.
 const SceneStream = (() => {
   let inflight, timeout, repaint, lastPage = -1, current=-1;
+  function blankScan(url) {
+    return {url,groups:[],rawCount:0,count:0};
+  }
   function dispose(url,item) {
     item.controller?.abort();
     if (item.buffer) gl.deleteBuffer(item.buffer);
     if (item.color) gl.deleteBuffer(item.color);
     returnBuffers.delete(url);
+    const frame=dataFrames[item.index];
+    if (frame?.semanticScan.url===url) {
+      dataFrames[item.index]={...frame,boxes:[],byId:new Map(),pointCount:0,bevPoints:null,semanticScan:blankScan(url)};
+    }
+  }
+  function resetBuffers() {
+    clearTimeout(timeout);
+    clearTimeout(repaint);
+    inflight=null;
+    current=-1;
+    for (const [url,item] of returnBuffers) dispose(url,item);
   }
   function setup(data) {
     const {scenes,offsets,delays,first,scope}=data.stream;
@@ -18,46 +32,83 @@ const SceneStream = (() => {
         times.push(clock/1e6);
         numbers.push(j+1);
         frames.push({scene:scenes[i],playlistPosition:j+1,local:j-offsets[i]+first,
-          ego:[0,0,0],forward:[1,0,0],up:[0,0,1],boxes:[],clouds:[],
-          semanticScan:{url:scope+"-"+j,groups:[],rawCount:0,count:0}});
+          ego:[0,0,0],forward:[1,0,0],up:[0,0,1],boxes:[],clouds:[],cameras:[],
+          pointCount:0,semanticSource:data.fusionMeta?.semanticSource,
+          detector:data.fusionMeta?.detector,showBoxScores:!!data.fusionMeta,
+          semanticScan:blankScan(scope+"-"+j)});
       }
     }
     return {frames,numbers,times};
   }
+  function sampleBev(raw,scan) {
+    const xyz=new Int16Array(raw.buffer,raw.byteOffset,scan.count*3);
+    const rgb=raw.subarray(scan.count*6);
+    const result=[];
+    const stride=3*Math.max(1,Math.ceil(scan.count/1600));
+    for(let k=0;k<xyz.length;k+=stride) {
+      result.push([scan.origin[0]+xyz[k]*scan.step,scan.origin[1]+xyz[k+1]*scan.step,
+        "rgb("+rgb[k]+","+rgb[k+1]+","+rgb[k+2]+")"]);
+    }
+    return result;
+  }
   function receive(data) {
     if(!program)return;
-    const {scope,batch}=data.stream;
+    const {scope,batch,layerRevision}=data.stream;
     const fresh=scope!==args?.stream?.scope;
+    const changedLayers=!fresh && layerRevision!==args.stream.layerRevision;
+    const seek=!!data.seekToken && (fresh || data.seekToken.revision!==args.seekToken?.revision);
     if (fresh) {
-      clearTimeout(timeout); clearTimeout(repaint);
-      inflight=null;
-      lastPage=-1; current=-1;
-      for (const [url,item] of returnBuffers) dispose(url,item);
-      update({...data,...setup(data),key:scope,stream:{scope}});
+      resetBuffers();
+      lastPage=-1;
+      update({...data,...setup(data),key:scope,stream:{scope,layerRevision}});
     } else {
+      const previous={...args};
+      if (changedLayers) {
+        resetBuffers();
+        args.stream.layerRevision=layerRevision;
+        args.fusionMeta=data.fusionMeta;
+        args.legend=data.legend;
+        renderLegend(args);
+        $("ids").hidden=!data.fusionMeta?.hasBoxes;
+      }
       if (args.index!==data.index) {
         args.index=data.index;
         seekFrame(data.index);
       }
+      args.seekToken=data.seekToken;
+      args.focus=data.focus;
+      if (changedLayers || seek || data.focus!==previous.focus) FusionDesk.configure(args,previous);
       if (data.cameraCommand && data.cameraCommand.revision!==args.cameraCommand?.revision)
         setView(data.cameraCommand.mode);
       args.cameraCommand=data.cameraCommand;
       if (pendingQuestion && data.questionAck===pendingQuestion) pendingQuestion=undefined;
     }
+    if (seek) seekFrame(data.seekToken.index);
     if (inflight===batch[0]?.i) {inflight=null;clearTimeout(timeout);}
     const pos=visibleIndex();
-    for (const {i,bytes,...values} of batch) {
+    for (const {i,bytes,fusionFrame,...values} of batch) {
       if (i<pos-2 || i>pos+9) continue;
-      const scan=dataFrames[i].semanticScan;
+      const frame=dataFrames[i], scan={...frame.semanticScan,...values};
       if(returnBuffers.has(scan.url))continue;
-      Object.assign(scan,values);
+      const entry={index:args.fusion?i:undefined};
       if (values.unavailable) {
-        returnBuffers.set(scan.url,{unavailable:true});
+        entry.unavailable=true;
+        dataFrames[i]={...frame,semanticScan:scan};
       } else {
         const raw=bytesFromBase64(bytes);
         if(raw.length!==scan.count*9)throw Error("Inconsistent scan packet");
-        returnBuffers.set(scan.url,{buffer:upload(raw.subarray(0,scan.count*6)),color:upload(raw.subarray(scan.count*6))});
+        entry.buffer=upload(raw.subarray(0,scan.count*6));
+        entry.color=upload(raw.subarray(scan.count*6));
+        if (fusionFrame) {
+          const {boxes,pointCount}=fusionFrame;
+          dataFrames[i]={...frame,semanticScan:scan,boxes,pointCount,
+            semanticSource:data.fusionMeta.semanticSource,bevPoints:sampleBev(raw,scan),
+            byId:new Map(boxes.map(box=>[box.id,box]))};
+        } else {
+          frame.semanticScan=scan;
+        }
       }
+      returnBuffers.set(scan.url,entry);
     }
     request();
   }
@@ -71,7 +122,9 @@ const SceneStream = (() => {
     const count=dataFrames[index].semanticScan.count;
     const label=item?.unavailable ? tr("该帧数据或预测不可用","Scan or prediction unavailable") :
       !item?.buffer?tr("正在读取点云…","Loading scan…"):
-      scanCountFormat.format(count)+tr(" 点"," pts");
+      (args.fusion ? tr("显示 ","Displaying ")+scanCountFormat.format(count)+" / "+
+        scanCountFormat.format(dataFrames[index].semanticScan.rawCount) : scanCountFormat.format(count))+
+        tr(" 点"," pts");
     const note=scanLabel(index)+" · "+label;
     if($("returns-note").textContent!==note)$("returns-note").textContent=note;
     if(current!==index){

@@ -1,0 +1,92 @@
+<!doctype html><html lang="{{'en' if en else 'zh-CN'}}"><meta charset="utf-8">
+<title>DriveAgent-3D · {{dataset}} · {{model}} · {{t("错分影响评审","Segmentation impact review")}}</title>
+<style>
+@page{size:A4;margin:15mm 16mm 18mm;@bottom-right{content:counter(page)"   /   "counter(pages);font:10pt sans-serif;color:#1e3840}}
+*{box-sizing:border-box}body{font:11pt/1.54 "Noto Sans CJK SC",sans-serif;color:#1b3040;margin:auto;max-width:180mm;overflow-wrap:anywhere}
+section{break-before:page}section:first-child{break-before:auto}
+header{font:bold 17px sans-serif;margin-bottom:18px}svg{vertical-align:middle;margin-right:6px}h1{font-size:22pt;margin:0 0 10px;line-height:1.3}h2{font-size:14pt;margin:20px 0 8px}h3{font-size:12pt;margin:0}
+a{color:#10635e;text-decoration:none}p{margin:5px 0 12px}small,.sub{color:#465d69;font-size:10pt}.sub{padding-bottom:11px;border-bottom:1px solid #b7c6cc;margin-bottom:15px}
+article{margin:15px 0;border-left:3px solid #40857f;padding-left:13px;break-inside:avoid}
+table{width:100%;border-collapse:collapse;font-size:10pt;margin:10px 0}tr,figure{break-inside:avoid}th,td{padding:7px 8px;border-bottom:1px solid #dce4e4;text-align:right}th{background:#eef3f3}td:first-child,th:first-child{text-align:left}td small{display:block;font-size:9pt}
+.stats td{background:#eef5f4;text-align:left;padding:12px;width:33%}.stats b{display:block;font:600 24px sans-serif;color:#156b64;margin-top:4px}
+.rail{height:8px;background:#e2ecec;margin:6px 0}.rail i{display:block;height:8px;background:#237a74}nav a{display:inline-block;width:24%;padding:6px 0;border-top:1px solid #c9d9da;font-size:10pt}
+figure{margin:10px 0 14px;display:flex;gap:12px;align-items:center}figure img{width:47%;margin-right:12px}figure div{width:50%;font-size:10pt}figcaption{font-weight:bold}
+footer{position:fixed;bottom:-12mm;font-size:10pt}.muted{background:#f3f6f6;padding:10px 12px}.small td{padding:5px 7px}
+@media screen{body{padding:20px}section{margin-bottom:50px}footer{position:static;margin:10px 0}header{border-top:1px solid #d9e3e5;padding-top:16px}}
+@media screen and (max-width:540px){body{padding:10px}figure{display:block}figure img,figure div{width:100%}nav a{width:49%}td,th,.stats td{padding:4px;font-size:9pt}.stats b{font-size:17px}table{table-layout:fixed}}
+#p6 figure img{width:38%}#p6 figure div{width:57%}#p6 figure{margin:8px 0}#p6 h2{margin:12px 0 4px}@media screen and (max-width:540px){ #p6 figure img,#p6 figure div{width:100%}}</style><body>
+{% macro page(i) %}<section id="p{{i}}"><header><svg width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="3" fill="#192f3c"/><path d="M5 9l3-2v9l-3 2zm5-3 3-2v15l-3 2zm5 2 3-2v10l-3 2z" fill="white"/></svg>DriveAgent-3D</header>
+<h1>{{titles[i-1] if i>1 else t('点云分割错分影响评审','Segmentation impact review')}}</h1>{% endmacro %}
+{% macro bar(a,b) %}<div class="rail"><i style="width:{{pct(a,b) if b else '0%'}}"></i></div>{% endmacro %}
+{% macro note(a,b) %}<article><h3>{{a}}</h3>{{b}}</article>{% endmacro %}
+{% macro empty() %}<p class="muted">{{t('当前范围没有符合条件的观测。','No qualifying observations in this scope.')}}</p>{% endmacro %}
+{% macro cell(x) %}{% if x %}{{pct(x.major,x.total) if x.total>=20 else t("样本少","Limited")}}<small>{{num(x.major)}} / {{num(x.total)}}</small>{% if x.total>=20 %}{{bar(x.major,x.total)}}{% endif %}{% else %}—{% endif %}{% endmacro %}
+{{page(1)}}<footer><a href="#p1">{{t('返回目录','Contents')}} ↑</a></footer>
+<div class="sub">{{dataset}}　 /　{{model}}　 /　{{scope}}　 /　{{t("有效帧","Valid scans")}} {{num(d.ok)}} / {{num(d.frames)}}　 /　{{num(d.points)}} {{t("有效点","points")}}</div>
+{% if d.frames!=d.ok %}<b>{{t("未通过校验或缺少预测的帧已排除，结论仅覆盖有效帧。","Missing or invalid predictions excluded. Conclusions cover valid scans only.")}}</b>{% endif %}
+<table class="stats"><tr>{% for a,b in [(t('低召回片段','Low recall'),d.total.events),(t('持续失效','Sustained'),d.sustained.events),(t('持续失效关联 ID','Sustained IDs'),d.sustained.ids)] %}<td>{{a}}<b>{{num(b)}}</b></td>{% endfor %}</tr></table>
+<h2>{{t("本轮优先复核","Review priorities")}}</h2>
+{% for a,b in findings %}{{note(a,b)}}{% endfor %}
+<p class="muted">{{t('持续失效要求连续至少 0.5 秒，每帧至少 10 个真值点且过半分入环境。复核优先级不能直接推导事故风险。','Sustained loss requires ≥0.5 s with ≥10 GT points and a majority assigned to the environment per scan. Review priorities do not estimate accident risk.')}}</p>
+<h2>{{t('目录','Contents')}}</h2><nav>{% for title in titles %}<a href="#p{{loop.index}}">0{{loop.index}}　{{title}}</a>{% endfor %}</nav></section>
+{{page(2)}}<p class="sub">{{t('按真值到预测方向统计全部有效错点，每个点只计一次。','All valid errors by ground truth → prediction. Each point counted once.')}}</p>
+<table><tr><th>{{t("方向","Direction")}}</th><th>{{t("错点","Errors")}}</th><th>{{t("占全部错点","Share")}}</th><th>{{t("主要错分与点数","Leading pair")}}</th></tr>
+{% for key,title in groups.items() %}{% set x=d.groups.get(key,0) %}{% set f=d.flows|selectattr('group','equalto',key)|first|default(none) %}<tr><td>{{title}}</td><td>{{num(x)}}</td><td>{{pct(x,d.errors)}}{{bar(x,d.errors)}}</td><td>{% if f %}{{f.gt}} → {{f.pred}}<small>{{num(f.count)}}</small>{% else %}—{% endif %}</td></tr>{% endfor %}</table>
+{% set loss=d.groups.get('road',0)+d.groups.get('background',0) %}
+<h2>{{t("目标语义是否保留","Actor semantics")}}</h2>
+<p>{{t("参与者被分为环境","Actor → environment")}}　{{num(loss)}} / {{num(d.actors)}} {{t("参与者真值点","actor GT points")}}　<b>{{pct(loss,d.actors)}}</b></p>
+{% if d.errors %}{% set f=d.flows|rejectattr("group","equalto","correct")|first|default(none) %}{{note(f.gt+' → '+f.pred,t("全量错点最多的类别对，涉及 ","The largest pair affects ")~num(f.affected_frames)~t(" 帧。"," scans. ")~advice(f.gt,f.pred))}}{% else %}{{empty()}}{% endif %}
+<p class="muted">{{t("参与者内部错分可能保留目标存在信息，分到环境则可能丢失该信息。应结合下游实际输入核实。环境反向误报单列，不能与漏分相抵。","Internal confusion may retain actor presence. Check downstream inputs. Environment false positives are reported independently of misses.")}}</p></section>
+{{page(3)}}<p class="sub">{{t('按场景、类别和 ID 合并连续低召回帧。持续专题按涉及 ID 数降序，主要去向按整段错点数确定，并列时全部保留。','Merge contiguous low-recall scans per scene, class and ID. Rank sustained issues by affected IDs. Ties in episode destinations are retained.')}}</p>
+<table class="stats"><tr><td>{{t('涉及场景','Scenes')}}<b>{{d.sustained.scenes}}</b></td><td>{{t('行人持续片段','Pedestrian episodes')}}<b>{{d.ped.events}}</b></td><td>{{t('单 ID 最多片段','Max per ID')}}<b>{{d.sustained.top_id}}</b></td></tr></table>
+{% if d.topics %}<table><tr><th>{{t('真值 → 主要去向','GT → primary prediction')}}</th><th>{{t('片段','Episodes')}}</th><th>ID</th><th>{{t('场景','Scenes')}}</th><th>{{t('关联 ID 数','IDs')}}</th></tr>
+{% for x in d.topics[:8] %}<tr><td>{{x.category}} → {{x.main}}</td><td>{{x.events}}</td><td>{{x.ids}}</td><td>{{x.scenes}}</td><td style="width:20%">{{bar(x.ids,d.topics[0].ids)}}</td></tr>{% endfor %}</table>
+<small>{{t("条长以首组 ID 数为基准。跨专题可能涉及同一 ID。","Bars relative to the leading topic. IDs can recur across topics.")}}</small>
+{{note(t("重复观测","Repeated observations"), t("同一 ID 最多贡献 ","The most frequent ID accounts for ")~pct(d.sustained.top_id,d.sustained.events)~t(" 的持续片段。"," of sustained episodes. ")~(t("仅一个场景，先按 ID 复核，跨路线仍需验证。","Only one scene. Verify on separate routes.") if d.sustained.scenes==1 else t("先按场景分层抽检，再复查同一目标的重复片段。","Sample distinct scenes before repeated IDs.")))}}
+{% else %}{{empty()}}{% endif %}
+<h2>{{t("短暂失效也需抽查","Short failures")}}</h2><p>{{t("P1 单帧片段","One-scan P1 episodes")}}　{{num(d.p1single)}}　 /　{{t("P1 代表帧少于 10 点","P1 focus under 10 points")}}　{{num(d.p1few)}}</p>
+<p>{{t("两组可重叠。按持续时间筛选会漏掉短时闪烁与始终稀疏的目标，复核时请从完整片段表补抽。","These sets overlap. Include brief and sparse targets from the complete episode table to avoid duration bias.")}}</p></section>
+{{page(4)}}<p class="sub">{{cat or '—'}}　 /　{{t("优先分析首个持续专题的类别。无持续专题时选观测最多的参与者。","First sustained topic, otherwise the actor with most observations.")}}</p>
+<h2>{{t('过半点分入环境的实例帧比例','Observations with a majority assigned to environment')}}</h2>
+<table><tr><th>{{t("水平距离","Distance")}}</th><th>1–9 {{t("点","points")}}</th><th>≥10 {{t("点","points")}}</th></tr>
+{% for k,tag in [('near','<30 m'),('far','≥30 m')] %}<tr><td>{{tag}}</td><td>{{cell(joint.get(k+'-sparse'))}}</td><td>{{cell(joint.get(k+'-dense'))}}</td></tr>{% endfor %}</table>
+<small>{{t("每格为符合条件的观测 / 总观测。低于 20 次仅列计数。— 表示无观测。","Qualifying / all observations. Counts only below 20. — indicates no observations.")}}</small>
+{% for a,b in contrast %}{{note(a,b)}}{% endfor %}
+<h2>{{t('该类点级误分去向','Point errors for this class')}}</h2>
+{% set rows=d.flows|selectattr("gt","equalto",cat)|rejectattr("group","equalto","correct")|list %}
+{% if rows %}<table><tr><th>{{t("预测","Prediction")}}</th><th>&lt;10 m</th><th>10–30 m</th><th>≥30 m</th><th>{{t("合计","Total")}}</th></tr>{% for r in rows[:4] %}<tr><td>{{r.pred}}</td><td>{{num(r['0-10'])}}</td><td>{{num(r['10-20']+r['20-30'])}}</td><td>{{num(r.count-r['0-10']-r['10-20']-r['20-30'])}}</td><td>{{num(r.count)}}</td></tr>{% endfor %}</table>{% else %}{{empty()}}{% endif %}
+<p class="muted">{{t('上表用目标中心水平距离，下表用每点到传感器的三维距离。不同口径不可直接相除。实例帧可能重复，关联不等于因果。','The upper table uses horizontal center distance. The lower table uses per-point 3D sensor range. These denominators differ. Repeated observations cannot establish causality.')}}</p></section>
+{{page(5)}}<p class="sub">{{cat or '—'}}　 /　{{t("位姿补偿估计目标速度。正接近速度指自车与目标间的水平距离在缩短。","Pose-compensated target speed. Positive closing speed means decreasing horizontal range.")}}</p>
+<table class="small"><tr><th>{{t('速度','Speed')}} m/s</th><th>{{t('过半分入环境 / 观测','Majority lost / observations')}}</th><th>{{t('占比','Rate')}}</th></tr>
+{% for k,name in speeds %}{% set x=speed.get(k) %}<tr><td>{{name}}</td><td>{{(num(x.major)~' / '~num(x.total)) if x else '—'}}</td><td style="width:38%">{% if x and x.total>=20 %}{{pct(x.major,x.total)}}{{bar(x.major,x.total)}}{% else %}—{% endif %}</td></tr>{% endfor %}</table>
+{% if worst %}{{note(t("重点复核速度档","Speed band to review"),dict(speeds)[worst]~" m/s · "~pct(speed[worst].major,speed[worst].total)~t("，在至少 20 次观测的已知速度档中占比最高。复查点数和中心跳动后再比较速度效应。"," leads known bands with at least 20 observations. Check point support and centroid jumps first."))}}{% else %}{{empty()}}{% endif %}
+<h2>{{t("所有参与者的复核优先级","All actor episodes")}}</h2>
+<table class="small">{% for r in rules %}<tr><td>P{{loop.index0}}</td><td>{{r}}</td><td>{{num(d.tiers.get('P'~loop.index0,0))}}</td></tr>{% endfor %}</table>
+<p>{{t("持续门槛","Duration")}}　0.3 / 0.5 / 1 s　 →　 {{d.duration|join(' / ')}}<br>{{t("半宽","Half-width")}}　1.5 / 2 / 3 m　 →　 {{d.width|join(' / ')}}　P0</p>
+<p class="muted">{{t('半宽从 2 m 放宽到 3 m，增加 ','Widening the corridor from 2 m to 3 m adds ')}}{{d.width[2]-d.width[1]}}{{t(' 个 P0 候选。横穿、转弯和速度未知场景可能未入选，另行抽查。',' P0 candidates. Check crossing, turning and unknown-speed cases separately.')}}</p></section>
+{{page(6)}}<p class="sub">{{t("30 m 内同帧同类别对至少 10 个错点。每个方向按场景和帧去重，方向间可重叠。","At least ten points per pair and scan within 30 m. Scans deduplicated per direction. Directions may overlap.")}}</p>
+<table><tr><th>{{t("方向","Direction")}}</th><th>{{t("帧","Scans")}}</th><th>{{t("场景","Scenes")}}</th><th>{{t("占有效帧","Valid scan share")}}</th></tr>
+{% for k,a in d.static.items() %}<tr><td>{{groups[k]}}</td><td>{{num(a.frames)}}</td><td>{{a.scenes}}</td><td>{{pct(a.frames,d.ok)}}{{bar(a.frames,d.ok)}}</td></tr>{% endfor %}</table>
+<h2>{{t("原始扫描复核","Source evidence")}}</h2>
+{% if not d.pins %}{{empty()}}{% endif %}
+{% for x in checks %}{% set e=x.record %}
+{% if 'within30' not in e %}<p>{{t('补充全量峰值帧，未限制距离。','Supplemental peak from all ranges.')}}</p>{% endif %}
+<figure>{% if x.image %}<img alt="BEV" src="{{x.image}}">{% endif %}<div><figcaption>{{e.gt}} → {{e.pred}}</figcaption><small>{{short(e.scene)}} / {{x.n}}</small><p>{% if x.image %}{{t("前方带内","In corridor")}} {{num(x.corridor)}} / {{num(x.errors)}}<br>{{advice(e.gt,e.pred)}}{% else %}{{t("原始扫描未通过复核，已省略。","Source unavailable or changed.")}}{% endif %}</p></div></figure>{% endfor %}
+<small>{{t("每个方向取近距错点最多的帧，橙色为该类别对错点。前方带为纵向 (0, 30] m、横向 ±2 m。错点可能分散，峰值帧不能代表全部帧。","Orange marks the selected pair. Peak frames are examples only. Corridor x (0,30] m, y ±2 m. Errors may be scattered.")}}</small></section>
+{{page(7)}}<p class="sub">{{t("原始 BEV 背景 · 白色自车朝上 · 橙红为错入环境 · 黄色为参与者间错分 · 青色为命中","Original BEV · ego faces up · orange to environment · yellow actor confusion · teal correct")}}</p>
+{% for x in plates %}{% set e=x.record %}
+<h2>{{e.priority}}　{{e.category}} → {{e.main}}</h2><small>{{e.scene}}　 /　 ID {{e.uid}}　 /　 {{e.first}}–{{e.last}}</small>
+<figure>{% if x.image %}<img alt="BEV" src="{{x.image}}">{% endif %}<div><figcaption>{{t("代表帧","Scan")}} {{e.focus}}　 /　 {{num(e.focus_errors)}} {{t("错点","errors")}} / {{num(e.focus_gt)}}</figcaption>
+{% if x.image %}{% for a,b in x.dist[:3] %}{{a}}　{{num(b)}}{{bar(b,x.errors)}}{% endfor %}{% else %}{{t("原始扫描未通过复核，已省略图像。","Source unavailable or changed. Image withheld.")}}{% endif %}</div></figure>
+<p>{{t("整段主错分","Episode mode")}} {{e.main}} × {{num(e.main_count)}}　 /　{{t("持续条件最长","Longest sustained")}} {{'%.2f s'|format(e.sustained_s) if e.sustained_s is not none else '—'}}<br>{{advice(e.category,e.main)}}</p>
+{% else %}{{empty()}}{% endfor %}
+<small>{{t("标题按整段主错分命名，图旁条形表示该帧错点去向。优先选前方接近和高覆盖专题，其次补充同组混淆等不同类型。","Titles use the episode mode. Bars show destinations within the illustrated scan. Selection favors closing exposure, broad coverage and contrasting errors.")}}</small></section>
+{{page(8)}}<p class="sub">{{dataset}}　 /　{{d.model}}　 /　{{scope}}　 /　{{receipt}}</p>
+<h2>{{t("输入覆盖","Coverage")}}</h2>
+<table><tr><td>{{t("关联参与者点","Assigned actor points")}}</td><td>{{num(d.associated)}} / {{num(d.actors)}}</td><td>{{pct(d.associated,d.actors)}}</td></tr><tr><td>{{t("关联的环境漏分点","Assigned actor losses")}}</td><td>{{num(d.linked_env)}} / {{num(loss)}}</td><td>{{pct(d.linked_env,loss)}}</td></tr></table>
+<p>{{basis}}</p>
+{{note(t("归并与持续失效","Episode definition"),t("仅对关联实例归并。同场景、同类、同 ID 连续帧原类召回率 ≤50% 形成片段。缺帧、时间倒序或间隔超过 ","Split tracks by scene, class and ID. Consecutive recall ≤50% forms an episode. Break on gaps, non-increasing timestamps or intervals above ")~('0.18' if d.ds=='semantickitti' else '0.8')~t(" 秒即切断。跨度取首尾时间戳差。持续失效要求连续 ≥0.5 秒内每帧 ≥10 个真值点且过半分入环境。"," seconds. Span is last minus first timestamp. Sustained loss requires ≥0.5 s with ≥10 GT points and >50% to environment every scan."))}}
+{{note(t("分级顺序","Priority order"),t("按 P0 至 P3 首个满足项分级。P0 要求持续失效期间同步满足前方带、自车速度 ≥0.5 m/s、转速 <5°/s、接近速度 ≥0.5 m/s，连续 ≥0.5 秒。速度来自 0.4–1.25 秒的历史位移。参与者分行人、骑手、两轮车及机动车与挂车四组。","First matching tier wins. P0 requires sustained loss in the corridor while ego speed ≥0.5 m/s, turn rate <5°/s and closing ≥0.5 m/s for ≥0.5 s. Speed uses 0.4–1.25 s of history. Families are pedestrians, riders, two-wheelers and motor vehicles including trailers."))}}
+{{note(t("复核边界","Interpretation"),t("参与者类别包括停放车辆。路面只取 road 或 driveable_surface，设施含建筑、围栏、树干、杆、护栏及锥桶。manmade 不等于建筑。阈值为筛查假设，需按场景留出、双人复核及规划回放验证。","Actors include parked vehicles. Road means road or driveable_surface. Structures include buildings, fences, trunks, poles, barriers and cones. Do not equate manmade with buildings. Validate thresholds with independent scenes, double review and planner replay."))}}
+<p>{{t("模型与帧范围见本页及明细。分组使用有效帧全量点，实例口径与普通案例筛选独立。","The detailed export contains the full receipt. All valid points are included. Case-list filters do not apply.")}}</p>
+<small>{{t("评估思路参考","Method references")}}　<a href="https://arxiv.org/abs/2203.02205">Ceccarelli &amp; Montecchi</a>　 /　<a href="https://openaccess.thecvf.com/content_CVPR_2020/html/Philion_Learning_to_Evaluate_Perception_Models_Using_Planner-Centric_Metrics_CVPR_2020_paper.html">Philion et al.</a>　 /　{{t("本项目自行定义分档。","Project-specific thresholds.")}}</small></section></body></html>

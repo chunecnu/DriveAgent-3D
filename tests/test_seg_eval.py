@@ -12,7 +12,7 @@ import numpy as np
 from agents.tool_context import ToolContext
 from openpyxl import load_workbook
 
-from drive_agent_3d.seg_eval import index, regression
+from drive_agent_3d.seg_eval import index
 from drive_agent_3d.seg_eval.agent import agent_tools
 from drive_agent_3d.seg_eval.evidence import (
     aligned,
@@ -119,14 +119,6 @@ class PointTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 with study("waymo"):
                     pass
-            from drive_agent_3d.seg_eval.agent import evaluate_cases
-
-            with self.assertRaises(PermissionError):
-                evaluate_cases("nuscenes", ["baseline"], save=True)
-            with self.assertRaises(PermissionError):
-                evaluate_cases("waymo", ["baseline"])
-            with self.assertRaises(PermissionError):
-                regression.save_suite(b"f")
             with self.assertRaises(RuntimeError):
                 index.build("waymo", DEFAULTS["waymo"])
 
@@ -146,7 +138,6 @@ class IndexedTest(unittest.TestCase):
             ),
             patch.object(index, "CACHE", self.root / "eval"),
             patch.object(sk, "PREDICTIONS", self.root / "pred"),
-            patch.object(regression, "SUITES", self.root / "cases"),
             patch("streamlit.session_state", self.state),
         ]:
             manager.start()
@@ -229,26 +220,9 @@ class IndexedTest(unittest.TestCase):
             self.assertEqual(e["boundary"]["new"], 1)
             self.assertEqual(timeline(s, "08", "car", "40002")["b"]["transitions"], 3)
 
-    def test_frozen_retest(self):
+    def test_source_order_mismatch(self):
         with study(self.ds) as s:
-            cases = search(s, ["car"])["cases"]
-            blob = regression.freeze(s, cases * 2)
-            uid = regression.save_suite(blob)
-            self.assertEqual(blob, regression.load_suite(uid))
-            r = regression.retest(blob, self.models[1], "a")
-            self.assertEqual(
-                (r["evaluated"], r["totals"]["points"], r["totals"]["new"]), (3, 9, 3)
-            )
-            self.assertEqual(r["case_count"], 1)
-            self.assertIsNone(r["repair_percent"])
-            self.assertEqual(
-                regression.retest(blob, self.models[0])["repair_percent"], 100
-            )
-            r = regression.retest(blob, "custom", pred_root=self.root)
-            self.assertEqual((r["evaluated"], r["requested"]), (0, 3))
             self.xyz[::-1].tofile(self.work / "velodyne" / "000000.bin")
-            with self.assertRaises(ValueError):
-                regression.retest(blob, self.models[0])
             with self.assertRaises(ValueError):
                 aligned(s, "08", 0)
 
@@ -270,28 +244,21 @@ class IndexedTest(unittest.TestCase):
         self.assertEqual(call(0, view="opposite", category="car")["matches"], 1)
         self.assertEqual(call(1, categories=["汽车"])["matching"], 1)
         self.assertEqual(call(2, case_rank=1, kind="boundary")["total"]["new"], 1)
-        self.assertEqual(
-            call(3, candidates=["baseline"])["results"][0]["totals"]["fixed"], 3
-        )
         response = {}
         attach(response, "export Excel")
         receipt = response["seg_eval"]
         self.assertEqual((receipt["direct"], receipt["format"]), (True, "xlsx"))
         sections = receipt["sections"]
-        self.assertEqual(sections[-1]["name"], "observations")
-        self.assertEqual(len(sections[-1]["rows"]), 3)
         ext, output = render(sections[-2:], "csv")
         self.assertEqual(ext, "zip")
         self.assertEqual(len(ZipFile(BytesIO(output)).namelist()), 2)
         self.assertEqual(render(sections[-1:], "csv")[0], "csv")
         wb = load_workbook(BytesIO(render(sections[-2:], "xlsx")[1]))
         self.assertEqual(len(wb.worksheets), 2)
-        self.assertEqual(wb.worksheets[-1].max_row, 7)
-        self.assertIn("复测明细", render(sections, "html")[1].decode())
+        self.assertIn("<table", render(sections, "html")[1].decode())
         self.assertEqual(
             len(json.loads(render(sections[:1], "json")[1])["sections"]), 1
         )
-        self.assertFalse(regression.SUITES.exists())
 
     def test_chat_path_offline(self):
         from drive_agent_3d.frame_chat import complete_chat_turn

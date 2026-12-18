@@ -4,6 +4,7 @@ from base64 import b64encode
 from bisect import bisect_right
 from dataclasses import dataclass
 from hashlib import sha256
+import sqlite3
 
 import numpy as np
 import streamlit as st
@@ -48,6 +49,7 @@ class Timeline:
     offsets: tuple
     start: int
     delays: str
+    duration_s: float
 
     @classmethod
     def build(cls, files, selected, waymo):
@@ -77,6 +79,7 @@ class Timeline:
             tuple(offsets),
             0 if waymo else 1,
             b64encode(np.asarray(deltas, dtype="<u4").tobytes()).decode("ascii"),
+            sum(deltas) / 1_000_000,
         )
 
     def __len__(self):
@@ -138,13 +141,18 @@ def encode(xyz, tint, mask, limit):
             idx = np.linspace(0, raw, limit, endpoint=False, dtype=int)
             xyz, tint = xyz[idx], tint[idx]
         groups = [dict(first=0, count=len(xyz), diameter=1.65)]
+    return encode_display_points(xyz, tint, groups, raw)
+
+
+def encode_display_points(xyz, colors, groups, raw_count):
+    """Pack one scan and its matched colors for the client buffer window."""
     packed, origin, step = quantize_cloud(xyz)
-    binary = packed.tobytes() + np.ascontiguousarray(tint, dtype=np.uint8).tobytes()
+    binary = packed.tobytes() + np.ascontiguousarray(colors, dtype=np.uint8).tobytes()
     return dict(
         origin=origin.tolist(),
         step=step,
         count=len(xyz),
-        rawCount=raw,
+        rawCount=raw_count,
         groups=groups,
         bytes=b64encode(binary).decode("ascii"),
     )
@@ -160,7 +168,10 @@ def request_range(event, key, initial, count):
 
 
 @st.fragment
-def player(ds, timeline, source, scope, initial, legend):
+def player(
+    ds, timeline, source, scope, initial, legend, *,
+    fusion_meta=None, layer_revision=None, focus="", seek=None,
+):
     # The normal, paired and shared sites all transport data inside the active
     # WebSocket. A new batch cannot be fetched after revocation.
     require_access(ds)
@@ -172,7 +183,7 @@ def player(ds, timeline, source, scope, initial, legend):
         name, n = timeline.address(i)
         try:
             packet = source(name, n)
-        except (OSError, KeyError, IndexError, ValueError):
+        except (OSError, KeyError, IndexError, ValueError, sqlite3.Error):
             packet = dict(unavailable=True)
         batch.append(dict(i=i, **packet))
     with st.container(key="drive_scene_resize", gap=None):
@@ -181,13 +192,16 @@ def player(ds, timeline, source, scope, initial, legend):
                 key=key,
                 default=None,
                 dataset=ds,
-                stream=dict(scope=scope, batch=batch, **timeline.manifest()),
+                stream=dict(scope=scope, batch=batch, layerRevision=layer_revision, **timeline.manifest()),
+                fusion=bool(fusion_meta),
+                fusionMeta=fusion_meta,
+                seekToken=seek,
                 index=initial,
                 queryScope=scope,
                 legend=legend,
                 cameraCommand=camera_command(),
                 questionAck=st.session_state.get("replay_reply_ack"),
-                focus="",
+                focus=focus,
                 focusIds=[],
                 sync=False,
             )

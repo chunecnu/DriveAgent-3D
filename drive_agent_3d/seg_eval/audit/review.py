@@ -112,7 +112,7 @@ def replay_interval(db, model, case, pad=2, focus=None, window=9):
     if not 0 <= pad <= 50 or not 1 <= window <= 25 or not a - pad <= center <= b + pad:
         raise ValueError("Invalid replay interval.")
     lo, hi = a - pad, b + pad
-    if case.get("event_id") or case.get("diagnostic") in ("regression", "regression_frame"):
+    if case.get("event_id"):
         lo, hi = max(lo, case["context_first"]), min(hi, case["context_last"])
     available = dict(
         db.execute(
@@ -174,7 +174,7 @@ def session_hint(private, case, en):
         base = f"Browser session · {n}/{SESSION_CASES} cases · {size:.1f}/{SESSION_BYTES // 1024**2} MiB"
         return base + (f" · {count} segments saved as one case" if count > 1 else "")
     base = f"浏览器会话 · 已存 {n}/{SESSION_CASES} 例 · {size:.1f}/{SESSION_BYTES // 1024**2} MiB"
-    return base + (f" · 将自动分 {count} 段，合为一例复测" if count > 1 else "")
+    return base + (f" · 将自动分 {count} 段，合为一例保存" if count > 1 else "")
 
 
 def _save_stream(spec, case, note, stream, filters, cursor, *, budget=None):
@@ -345,63 +345,10 @@ def saved(ds, private=None, *, rejected=None):
             yield info
 
 
-def saved_comparison(z, record, case, xyz, truth, p):
-    size = len(truth)
-    if size != record["points"] or record["hash"] != hash_arrays(
-        xyz.astype("<f4"), truth.astype("i1")
-    ):
-        raise ValueError("Point order or GT changed.")
-    packed = np.frombuffer(z.read(record.get("member", f"{record['n']}.bin")), np.uint8)
-    if len(packed) != 2 * ((size + 7) // 8) or p.shape != truth.shape:
-        raise ValueError("Saved mask or prediction length changed.")
-    area, old = np.unpackbits(packed.reshape(2, -1), axis=1, count=size).astype(bool)
-    if np.any(old & ~area) or np.any(area & (truth < 0)):
-        raise ValueError("Invalid saved region.")
-    now = area & (p != case["cls"]) if case["kind"] == "pair" else bad(case, area, p)
-    return area, (old & ~now, now & ~old, now & old)
-
-
-def changed(z, record, case, xyz, truth, p):
-    return saved_comparison(z, record, case, xyz, truth, p)[1]
-
-
-def saved_frame(change, case, data, private=None):
-    """Read the same immutable region for the viewer and the agent, including pair errors."""
-    if change.get("reference_spec"):
-        from .regression import replay
-
-        return replay(change, case, data)
-    frame, xyz, truth, p = data[:4]
-    with archive(change["key"], private) as z:
-        info = json.loads(z.read("manifest.json"))
-        # Row numbers are local to a report version. Only a detached legacy
-        # selection may lose its old row number; the full region must still match.
-        expected = info["case"]
-        if case["id"] == 0:
-            expected = {**expected, "id": 0}
-        if expected != case or case["scene"] != frame.scene:
-            raise ValueError("Wrong saved case.")
-        record = next((v for v in info["records"] if v["n"] == frame.n), None)
-        if record is None:
-            if case["first"] <= frame.n <= case["last"]:
-                raise ValueError("Missing saved frame.")
-            return None  # Context frame, outside the measured interval.
-        if record["token"] != frame.token:
-            raise ValueError("Frame identity changed.")
-        return saved_comparison(z, record, case, xyz, truth, p)
-
-
-def retest(ds, candidate, keys, private=None):
-    from .batch import measure
-
-    yield from measure(ds, candidate, keys, private)["rows"]
-
-
 def frame_addresses(report, source, model):
     """Ordered, usable frame addresses. Independent of case filters and thresholds."""
     clips = report.spec.get("clips") or ()
     by_scene = {name: [] for name, _, _ in clips}
-    # A retest may be missing frames present in the original report.
     available = None
     if model != report.spec["model"]:
         available = {

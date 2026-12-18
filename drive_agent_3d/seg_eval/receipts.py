@@ -181,16 +181,6 @@ def export_controls(receipt, lang):
             model = t["scope"].get("model")
             if model and model not in pairs:
                 pairs.append(model)
-            if t["name"] == "retest":
-                for row in t["rows"]:
-                    pair = (
-                        ("Retest " if en else "复测 ")
-                        + row["reference"]
-                        + " → "
-                        + row["candidate"]
-                    )
-                    if pair not in pairs:
-                        pairs.append(pair)
         caption = " · ".join([ds, scope])
         st.html(
             f'<style>{style}</style><div class="seg-export-label"><strong>{escape(caption)}</strong>'

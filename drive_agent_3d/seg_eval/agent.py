@@ -13,7 +13,6 @@ from .queries import (
     category_name,
     compare,
     inspect,
-    model_name,
     scene_name,
     search,
     selected,
@@ -47,7 +46,7 @@ GUIDANCE = (
     "默认 A=LitePT-S Baseline，B=LitePT-S RangeProto。差值 B−A，drop 是 A−B，分数已为百分数。"
     "分组保留分母，未定义不得报为零，当前页面的单视图结果与归档分开。Waymo 实例仅为聚类关联估计。"
     "边界是半径内有异类标注点的近似，投影不保证可见，原型相关性不能证明原因。"
-    "只有用户明确要求才执行本地推理或保存案例集，其他请求优先读缓存。"
+    "只有用户明确要求才执行本地推理，其他请求优先读缓存。"
 )
 
 
@@ -273,51 +272,6 @@ def examine(
         return out
 
 
-def evaluate_cases(
-    dataset, candidates, count=5, reference="b", save=False, suite_id=None
-):
-    from .regression import freeze, load_suite, retest, save_suite
-
-    require_access(dataset)
-    if public_site() and (save or suite_id is not None):
-        raise PermissionError("Private suites only.")
-    if not 1 <= len(candidates) <= 5 or not 1 <= count <= 20:
-        raise ValueError("Use 1–5 models and 1–20 cases.")
-    models = [model_name(dataset, m) for m in candidates]
-    if len(set(models)) != len(models):
-        raise ValueError("Choose distinct candidates.")
-    cases = None
-    if suite_id is not None:
-        blob = load_suite(suite_id)
-    else:
-        data = last_search(dataset)
-        cases = data["cases"][:count]
-        if sum(c["count"] for c in cases) > 150:
-            raise ValueError(
-                "Over 150 observations. Reduce the case count or run a local batch."
-            )
-        with study(dataset, data["run"]["models"]) as s:
-            check_search(s, data)
-            blob = freeze(s, cases)
-    results = []
-    detail = []
-    for m in dict.fromkeys(models):
-        r = retest(blob, m, reference, expected_dataset=dataset)
-        detail.append(r)
-        r = r.copy()
-        rows = r.pop("observations")
-        r["largest_new"] = sorted(
-            [x for x in rows if x.get("new")], key=lambda x: -x["new"]
-        )[:3]
-        results.append(r)
-    if save and not suite_id:
-        suite_id = save_suite(blob)
-    if cases is not None:
-        record("cases", dict(data, cases=cases))
-    record("retest", dict(dataset=dataset, suite_id=suite_id, results=detail))
-    return dict(suite_id=suite_id, results=results)
-
-
 def agent_tools(prompt):
     request = prompt.casefold()
     explicit_compute = any(
@@ -332,9 +286,6 @@ def agent_tools(prompt):
             "recompute",
             "新算",
         )
-    )
-    explicit_save = any(
-        x in request for x in ("保存", "冻结", "存为", "freeze", "save")
     )
 
     @guarded
@@ -374,24 +325,5 @@ def agent_tools(prompt):
             run_local_inference,
         )
 
-    @guarded
-    async def retest_segmentation_cases(
-        dataset: Dataset,
-        candidates: list[str],
-        count: int = 5,
-        reference: Literal["a", "b"] = "b",
-        save_suite: bool = False,
-        suite_id: str | None = None,
-    ) -> dict:
-        """Batch retest the last top count mined clips against named prediction archives, or reuse a saved suite ID.
-        Reference is the frozen A or B. Save or reopen suites on the workstation only, on explicit request. Online retests are in memory.
-        """
-        if save_suite and not explicit_save:
-            raise ValueError("Only save a suite on explicit request.")
-        return evaluate_cases(
-            dataset, candidates, count, reference, save_suite, suite_id
-        )
-
     tools = [compare_segmentation, mine_segmentation_cases, inspect_segmentation_case]
-    tools.append(retest_segmentation_cases)
     return tools

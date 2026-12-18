@@ -4,7 +4,7 @@ import re
 import sqlite3
 from subprocess import TimeoutExpired
 
-from .agent import error_reply, evaluate_cases, examine, remember
+from .agent import error_reply, examine, remember
 from .queries import compare, search
 from .receipts import attach, record, repeat_export
 from .report import DISPLAY, fmt
@@ -145,36 +145,8 @@ def local(command, dataset, en):
         command,
         re.I,
     )
-    retest = re.fullmatch(
-        LEAD + DATA + r"复测前\s*(\d+)\s*(?:个|名)(?:案例)?\s*(?:用)?\s*([\w ·\-、,]+)",
-        command,
-        re.I,
-    )
-    if diag or retest:
-        ds = ((diag or retest)[1] or dataset).lower()
-        if retest:
-            data = evaluate_cases(
-                ds, re.split("[、,]", retest[3]), count=int(retest[2])
-            )
-            count = data["results"][0]["case_count"]
-            heading = (
-                f"Cases included　**{count}**" if en else f"实际复测 **{count} 个案例**"
-            )
-            return (
-                heading
-                + "\n\n"
-                + "\n\n".join(
-                    f"{r['reference']} → **{r['candidate']}** · "
-                    + ("Object frames " if en else "复测帧次 ")
-                    + f"{r['evaluated']}/{r['requested']} · "
-                    + (
-                        "Repaired {} · New misses {}"
-                        if en
-                        else "修复 {} 点 · 新增漏分 {} 点"
-                    ).format(r["totals"].get("fixed", "—"), r["totals"].get("new", "—"))
-                    for r in data["results"]
-                )
-            )
+    if diag:
+        ds = (diag[1] or dataset).lower()
         kind = DIAGNOSTICS[diag[3]]
         p = examine(ds, kind, case_rank=int(diag[2]))
         prefix = f"{p['scene']} · {p['category']} · {p['instance']}\n\n"

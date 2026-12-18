@@ -27,7 +27,6 @@ def apply(s, rules, scene, a, b, filters, *, tab="cases", clips=None, reset_even
     old = s["spec"]
     event_tab = s.get("tab") == "events"
     previous = {} if reset_event else dict(s.get("event_query", {}))
-    showing = s.get("show_tail", False)
     if (
         event_tab
         and previous.get("max_points")
@@ -40,7 +39,7 @@ def apply(s, rules, scene, a, b, filters, *, tab="cases", clips=None, reset_even
         with report(spec) as r:
             choose(spec["dataset"], r, filters)
     if event_tab:
-        s.update(event_query=previous, show_tail=showing)
+        s.update(event_query=previous)
         tab = "events"
     reroute(s, tab)
 
@@ -301,8 +300,6 @@ def read_chunk(path, index, chunk):
 
 def export_dialog(s, count, en, default, generate=False):
     t = lambda zh, eng: eng if en else zh
-    tail = s.get("tail_result", {})
-    tail_id = tail.get("summary", {}).get("selection_id")
     entries = s.get("event_result", {}).get("events", [])
     i = s.get("event_rank", 0)
     eid = entries[i]["event_id"] if 0 <= i < len(entries) else None
@@ -335,15 +332,7 @@ def export_dialog(s, count, en, default, generate=False):
                 "Summary first, followed by all selected rows.",
             )
         )
-    if s.get("show_tail") and tail:
-        z = tail["summary"]
-        st.caption(
-            t(
-                f"长尾组合 {z['candidates']:,} 个 · {z['cohort_observations']:,} 个实例帧",
-                f"{z['candidates']:,} candidates · {z['cohort_observations']:,} observations",
-            )
-        )
-    elif s.get("event_result"):
+    if s.get("event_result"):
         z = s["event_result"]["summary"]
         st.caption(
             t(
@@ -417,11 +406,7 @@ def export_dialog(s, count, en, default, generate=False):
             list(SECTIONS),
             default=[
                 *DEFAULT,
-                *(["checks"] if s.get("checks") else []),
-                *(["events"] if s.get("event_result") and not s.get("show_tail") else []),
-                *(["long_tail"] if tail else []),
-                *(["retest"] if s.get("retests") else []),
-                *(["batch"] if s.get("batch") else []),
+                *(["events"] if s.get("event_result") else []),
             ],
             format_func=lambda v: SECTIONS[v][int(en)],
         )
@@ -436,8 +421,6 @@ def export_dialog(s, count, en, default, generate=False):
     )
     signature = (
         "review-event-v6",
-        bool(s.get("show_tail")),
-        tail_id,
         eid,
         dict(s.get("event_query", {})),
         fmt,
@@ -450,8 +433,6 @@ def export_dialog(s, count, en, default, generate=False):
         en,
         s["spec"],
         s["filters"],
-        s.get("checks", []),
-        s.get("retests", []),
     )
     requested = st.button(t("生成文件", "Generate"), type="primary", disabled=not parts)
     if requested or (
@@ -480,15 +461,8 @@ def export_dialog(s, count, en, default, generate=False):
                     fmt,
                     parts,
                     s["filters"],
-                    s.get("checks", []),
-                    s.get("retests", []),
                     event_query=s.get("event_query"),
                     event_id=eid,
-                    tail_query=tail.get("query"),
-                    prefer_tail=bool(s.get("show_tail")),
-                    tail_id=tail_id,
-                    share=s.get("tail_share", 20),
-                    batch=s.get("batch"),
                     size=size,
                     en=en,
                     focus=focus,

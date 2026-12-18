@@ -12,6 +12,10 @@ export default function ({parentElement, data, setTriggerValue}) {
     document.addEventListener("drive-focus-composer",focus);
     const expand = parentElement.querySelector(".prompt-expand");
     const status = parentElement.querySelector("small");
+    if (status.dataset.pending && status.dataset.pending === data.replyAck) {
+        delete status.dataset.pending;
+        status.textContent = "";
+    }
     const placeholders = {
         "例如：切到第一人称，把前方最近的车高亮":"Switch to first person and highlight the nearest vehicle ahead",
         "比较两个模型的行人漏检并高亮差异":"Compare missed pedestrians and highlight the differences between the two models",
@@ -84,16 +88,25 @@ export default function ({parentElement, data, setTriggerValue}) {
     receipt.hidden = !data.showFrame;
     const frameInfo = receipt.querySelector("strong");
     const currentPlayer = () => document.querySelector(".st-key-drive_replay_surface iframe");
+    const motion = data.snapshotKind === "motion";
+    function motionSnapshot(pause) {
+        let snapshot;
+        document.dispatchEvent(new CustomEvent("drive-motion-snapshot", {
+            detail: {scope: data.scope, pause, accept: frame => { snapshot = frame; }}
+        }));
+        return snapshot;
+    }
     let observedFrame, sendFailed=false;
     const showFrame = info => {
         if (!info || info.scope !== data.scope) return;
         observedFrame = info;
-        frameInfo.textContent = tr("第 " + info.frame + " 帧","Frame " + info.frame) + (info.selection ? " · " + info.selection : "");
+        frameInfo.textContent = (info.playlistPosition && info.scene ? info.scene + " · " : "") + tr("第 " + info.frame + " 帧","Frame " + info.frame) + (info.selection ? " · " + info.selection : "");
     };
     const frameChanged = e => {
         if (e.source === currentPlayer()?.contentWindow && e.data?.type === "driveagent:fusion-frame")
             showFrame(e.data);
     };
+    const motionChanged = e => showFrame(e.detail);
     function appearance() {
         const tone = ["dark","graphite"].includes(host.dataset.driveTone) ? "dark" : "light";
         for (const element of [form,expand.parentElement,status]) element.dataset.driveTone = tone;
@@ -114,20 +127,28 @@ export default function ({parentElement, data, setTriggerValue}) {
     appearanceObserver.observe(host,{attributes:true,attributeFilter:["data-drive-lang","data-drive-tone"]});
     appearance();
     if (data.showFrame) {
-        showFrame(currentPlayer()?.contentWindow?.driveAgentFusionStatus?.(data.scope));
-        window.addEventListener("message", frameChanged);
+        if (motion) {
+            showFrame(motionSnapshot(false));
+            document.addEventListener("drive-motion-frame", motionChanged);
+        } else {
+            showFrame(currentPlayer()?.contentWindow?.driveAgentFusionStatus?.(data.scope));
+            window.addEventListener("message", frameChanged);
+        }
     }
     form.onsubmit = event => {
         event.preventDefault();
         if (send.disabled) return;
-        const player = document.querySelector(".st-key-drive_replay_surface iframe");
         const id = crypto.randomUUID?.() ?? String(performance.timeOrigin + performance.now());
-        const snapshot = player?.contentWindow?.driveAgentSnapshot?.(data.scope, id);
+        const snapshot = motion
+            ? motionSnapshot(true)
+            : currentPlayer()?.contentWindow?.driveAgentSnapshot?.(data.scope, id);
         if (!snapshot || snapshot.scope !== data.scope) {
             sendFailed=true;appearance();
             return;
         }
-        sendFailed=false;status.textContent = "";
+        sendFailed=false;
+        status.dataset.pending = id;
+        status.textContent = tr("问题已发送，正在等待分析…", "Question sent. Waiting for analysis…");
         setTriggerValue("question", {...snapshot, text:input.value.trim(), id});
         input.value = "";
         refresh();
@@ -136,6 +157,7 @@ export default function ({parentElement, data, setTriggerValue}) {
         document.removeEventListener("drive-prompt-draft", draft);
         document.removeEventListener("drive-focus-composer",focus);
         window.removeEventListener("message", frameChanged);
+        document.removeEventListener("drive-motion-frame", motionChanged);
         appearanceObserver.disconnect();
         observer.disconnect();
         cancelAnimationFrame(pending);

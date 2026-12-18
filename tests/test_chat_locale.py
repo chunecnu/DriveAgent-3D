@@ -8,6 +8,18 @@ from drive_agent_3d.semantic_commands import normalize_shortcut, parse_command, 
 
 
 class ChatLocaleTests(unittest.TestCase):
+    def test_empty_online_output_gets_visible_reply(self):
+        for output in (None, "", "  "):
+            state = {"messages": []}
+            with (
+                patch.object(frame_chat.st, "session_state", {"ui_language": "zh"}),
+                patch.object(frame_chat, "ChatProgress"),
+                patch.object(frame_chat, "run_turn", return_value=output),
+            ):
+                frame_chat.complete_chat_turn(state, "请解释这个结果", None, None)
+            self.assertEqual([m["role"] for m in state["messages"]], ["user", "assistant"])
+            self.assertIn("没有返回文字", state["messages"][-1]["content"])
+
     def test_offline_english_commands_use_the_existing_class_and_frame_scopes(self):
         self.assertEqual(parse_command("Highlight pedestrians and cars throughout this replay"),
                          (["pedestrian", "car"], True, None, None))

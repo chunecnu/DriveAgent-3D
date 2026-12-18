@@ -456,7 +456,6 @@ def groups(s, r, en):
                 # A correct or absent class is still a valid frame to inspect.
                 from .review import open_frame
 
-                s.pop("changes", None)
                 open_frame(s, scene, row["n"])
                 route(r.spec["dataset"], "cases")
                 st.rerun()

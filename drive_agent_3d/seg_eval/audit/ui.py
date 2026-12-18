@@ -12,7 +12,7 @@ from ...public_site import public_site
 from ..sources import DEFAULTS
 from ..agent import error_reply
 from . import agent, charts, dialogs, player
-from .acceptance import acceptance
+from .saved_cases import library
 from .catalog import DISPLAY, opened, registry
 from .events import EVENT_EN as EN, EVENT_ZH as ZH
 from .export import case_row
@@ -45,19 +45,6 @@ def jump(s, r, i):
 def details(s, r, c, en):
     t = lambda zh, eng: eng if en else zh
     ds = r.spec["dataset"]
-    if s.get("changes"):
-        st.info(t("复测归档", "Retested with") + " · " + model_label(s["changes"]["model"]))
-    if (s.get("changes") or {}).get("reference_spec"):
-        st.caption(
-            model_label(r.spec["model"])
-            + " → "
-            + model_label(s["changes"]["model"])
-            + t(
-                " · 仅标记修复、新增与仍错的点",
-                " · Only fixed, new and persistent errors highlighted",
-            )
-        )
-        return
     target = r.names[c["cls"]]
     dest = r.names[c["major"]] if c["major"] is not None else None
     if c["kind"] == "fp":
@@ -134,10 +121,16 @@ def details(s, r, c, en):
     if agent.private() is not None:
         st.caption(session_hint(agent.private(), c, en))
     a, b = st.columns(2)
-    if a.button(t("保存案例", "Save case"), icon=":material/bookmark_add:", width="stretch"):
-        saved = save(r.spec, c, private=agent.private(), filters=s["filters"], cursor=s["cursor"])
-        st.toast(t("已保存到「验收与复测」", "Saved to Retest") + " · " + saved["key"][:6])
-    if b.button(t("相似案例", "Similar"), icon=":material/filter_center_focus:", width="stretch"):
+    if a.button(
+        t("保存案例", "Save case"), icon=":material/bookmark_add:", width="stretch"
+    ):
+        saved = save(
+            r.spec, c, private=agent.private(), filters=s["filters"], cursor=s["cursor"]
+        )
+        st.toast(t("已保存到「案例库」", "Saved to library") + " · " + saved["key"][:6])
+    if b.button(
+        t("相似案例", "Similar"), icon=":material/filter_center_focus:", width="stretch"
+    ):
         s["similar"] = r.similar(c, 8)
     if "similar" in s:
         if not s["similar"]:
@@ -207,7 +200,9 @@ def case_list(s, r, count, en):
             interval=f"{v['first']:06d}–{v['last']:06d}",
             uid=v["uid"] if v["kind"] == "object" else "—",
             errors=v["errors"],
-            status=t("正在查看", "Current") if i == s["cursor"] else t("定位 ↗", "View ↗"),
+            status=(
+                t("正在查看", "Current") if i == s["cursor"] else t("定位 ↗", "View ↗")
+            ),
         )
         for i, v in enumerate(items, off)
     ]
@@ -260,20 +255,24 @@ def cases(s, r, en):
     whole = "frame_review" in s
     a, b, d, e = st.columns([4, 1, 1, 1.1], vertical_alignment="center")
     if whole:
-        label = (s.get("changes") or {}).get("model", r.spec["model"])
-        a.markdown(t("**点云回放**　整帧 · ", "**Replay**　Full frame · ") + model_label(label))
+        label = r.spec["model"]
+        a.markdown(
+            t("**点云回放**　整帧 · ", "**Replay**　Full frame · ") + model_label(label)
+        )
     elif c:
-        name = t("全帧变化", "Frame changes") if c["kind"] == "paired" else r.names[c["cls"]]
+        name = r.names[c["cls"]]
         label = f"{compact(c['scene'])}　/　{c['focus']:06d}　/　{name}"
         if c["kind"] == "object":
             label += f" #{compact(c['uid'])}"
         a.markdown(t("**点云回放**", "**Replay**") + "　" + label)
-    if c and c.get("diagnostic") and not whole:
-        if st.button(t("返回专项诊断", "Back to diagnostics"), icon=":material/arrow_back:"):
-            agent.route(r.spec["dataset"], "diagnostics")
+    if c and c.get("motion_case") and not whole:
+        if st.button(t("返回动态目标分析", "Back to motion")):
+            agent.route(r.spec["dataset"], "motion")
             st.rerun()
-    elif c and c.get("event_id") and not whole:
-        if st.button(t("返回事件分析", "Back to incidents"), icon=":material/arrow_back:"):
+    if c and c.get("event_id") and not whole:
+        if st.button(
+            t("返回事件分析", "Back to incidents"), icon=":material/arrow_back:"
+        ):
             agent.route(r.spec["dataset"], "events")
             st.rerun()
     i = s["cursor"]
@@ -314,22 +313,30 @@ def render(ds, en, requested=None):
     tabs = {
         "summary": t("总览", "Overview"),
         "groups": t("分组统计", "Breakdown"),
+        "impact": t("错分影响", "Impact"),
+        "motion": t("动态目标分析", "Motion"),
         "events": t("事件分析", "Incidents"),
-        "diagnostics": t("专项诊断", "Diagnostics"),
         "cases": t("错误案例", "Cases"),
-        "acceptance": t("验收与复测", "Acceptance & retest"),
+        "library": t("案例库", "Saved cases"),
     }
     try:
         available = list(registry(ds))
         if not available:
-            st.info(t("当前数据集没有可用评测归档。", "No indexed validation archives."))
+            st.info(
+                t("当前数据集没有可用评测归档。", "No indexed validation archives.")
+            )
             return
         old = s.get("spec", {})
         picked = old.get("model", DEFAULTS[ds][1])
         if picked not in available:
             picked = available[0]
         st.html(Path(__file__).with_name("panel.css"))
-        with st.container(key="audit_toolbar", horizontal=True, vertical_alignment="center"):
+        active = requested or st.session_state.get(
+            f"audit_tab_{ds}_{s.get('tab_generation', 0)}", s.get("tab")
+        )
+        with st.container(
+            key="audit_toolbar", horizontal=True, vertical_alignment="center"
+        ):
             st.html(
                 '<b class="audit-heading">' + t("分割评测", "Evaluation") + "</b>",
                 width="content",
@@ -343,7 +350,13 @@ def render(ds, en, requested=None):
                 width=300,
                 key=f"eval_{ds}_{s.get('rev', 0)}_{picked}",
             )
-            if old.get("version") != VERSION or old["model"] != model:
+            with opened(ds, model) as (_, live):
+                revision = live["revision"]
+            if (
+                old.get("version") != VERSION
+                or old["model"] != model
+                or old.get("revision") != revision
+            ):
                 spec = prepare(
                     ds,
                     model,
@@ -355,10 +368,9 @@ def render(ds, en, requested=None):
                 )
                 with report(spec) as r:
                     previous = s.get("event_query")
-                    showing = s.get("show_tail", False)
                     agent.choose(ds, r, s.get("filters"))
                     if previous is not None:
-                        s.update(event_query=previous, show_tail=showing)
+                        s.update(event_query=previous)
             spec = s["spec"]
             with report(spec) as r:
                 scene = spec["scene"]
@@ -385,7 +397,7 @@ def render(ds, en, requested=None):
                 if st.button(title, icon=":material/expand_more:", key="audit_scope"):
                     st.dialog(t("评测范围", "Scope"))(dialogs.scope_dialog)(s, en)
                 st.space("stretch")
-                if st.button(
+                if active != "impact" and st.button(
                     t("筛选与阈值", "Filters"),
                     icon=":material/tune:",
                     key="audit_filter",
@@ -400,18 +412,27 @@ def render(ds, en, requested=None):
                     key="audit_export",
                 ) or s.get("export"):
                     request = s.pop("export", None)
-                    st.dialog(t("导出报告", "Export"), width="large")(dialogs.export_dialog)(
-                        s,
-                        r.count(s["filters"]),
-                        en,
-                        request or "pdf",
-                        request in ("html", "pdf"),
-                    )
+                    if active == "impact":
+                        s["impact_pending"] = request or s.get("impact_format", "pdf")
+                    else:
+                        st.dialog(t("导出报告", "Export"), width="large")(
+                            dialogs.export_dialog
+                        )(
+                            s,
+                            r.count(s["filters"]),
+                            en,
+                            request or "pdf",
+                            request in ("html", "pdf"),
+                        )
+        if s.get("tab", "cases") not in tabs:
+            requested = requested if requested in tabs else "events"
         if requested in tabs:
             s["tab"] = requested
             s["tab_generation"] = s.get("tab_generation", 0) + 1
         tabkey = f"audit_tab_{ds}_{s.get('tab_generation', 0)}"
-        with st.container(key="audit_tabs", horizontal=True, vertical_alignment="center"):
+        with st.container(
+            key="audit_tabs", horizontal=True, vertical_alignment="center"
+        ):
             tab = st.radio(
                 t("评测内容", "Analysis"),
                 list(tabs),
@@ -427,7 +448,9 @@ def render(ds, en, requested=None):
                 {
                     "semantickitti": t("原生实例 ID", "Native instance IDs"),
                     "waymo": t("实例为聚类与位姿关联估计", "Estimated cluster tracks"),
-                    "nuscenes": t("标注框内唯一匹配的同类点", "Unique box / semantic matches"),
+                    "nuscenes": t(
+                        "标注框内唯一匹配的同类点", "Unique box / semantic matches"
+                    ),
                 }[ds]
             )
         with report(spec) as r:
@@ -439,6 +462,7 @@ def render(ds, en, requested=None):
                     )
                 )
             visual, chat = workspace_panels()
+            motion_replay = None
             with visual:
                 if tab == "cases":
                     cases(s, r, en)
@@ -446,18 +470,22 @@ def render(ds, en, requested=None):
                     charts.overview(s, r, en)
                 elif tab == "groups":
                     charts.groups(s, r, en)
+                elif tab == "impact":
+                    from . import impact_view
+
+                    impact_view.render(s, r, en)
+                elif tab == "motion":
+                    from . import motion_view
+
+                    motion_replay = motion_view.render(s, r, en)
                 elif tab == "events":
                     from . import event_view
 
                     event_view.render(s, r, en)
-                elif tab == "diagnostics":
-                    from . import diagnostic_view
-
-                    diagnostic_view.render(s, r, en)
-                elif tab == "acceptance":
-                    acceptance(s, r, en)
+                elif tab == "library":
+                    library(s, r, en)
             with chat:
-                case = s.get("selected")
+                case = None if tab in ("motion", "impact") else s.get("selected")
                 context = {
                     "数据源": DISPLAY[ds],
                     "页面": "分割评测",
@@ -486,37 +514,45 @@ def render(ds, en, requested=None):
                         场景数=v.get("scene_count"),
                         仅供浏览_评测以应用范围为准=True,
                     )
-                if tab == "diagnostics":
-                    case = None
-                    context["专项诊断"] = s.get("diagnostic_mode", "cluster")
-                    context["聚类类别"] = (s.get("cluster") or {}).get("category")
-                    context["候选版本"] = (s.get("regression") or {}).get("candidate")
+                if tab == "impact":
+                    from .impact_agent import summary
+
+                    context.pop("筛选", None)
+                    context.pop("规则", None)
+                    context["错分影响"] = summary(s["impact_result"])
+                    if s.get("impact_panel") == "proof":
+                        context["当前错分代表帧"] = s.get("impact_selection")
+                if tab == "motion" and s.get("motion_result"):
+                    out = s["motion_result"]
+                    context.update(
+                        动态筛选=out["query"],
+                        动态统计=out["summary"],
+                        来源=out["basis"],
+                    )
+                    if out["events"]:
+                        context.update(
+                            当前动态事件=out["events"][s["motion_rank"]],
+                            动态案例排名=s["motion_rank"] + 1,
+                        )
                 if tab == "events":
                     context["事件条件"] = s.get("event_query", {})
                     case = None
-                    if s.get("show_tail") and s.get("tail_result"):
-                        context["长尾组合"] = s["tail_result"]["summary"]
-                    elif s.get("event_result"):
+                    if s.get("event_result"):
                         result = s["event_result"]
                         context["事件概览"] = result["summary"]
                         if result["events"]:
                             from .incidents import row
 
-                            context["当前事件"] = row(r, result["events"][s["event_rank"]])
+                            context["当前事件"] = row(
+                                r, result["events"][s["event_rank"]]
+                            )
                 frame = s.get("frame_review") if tab == "cases" else None
                 if frame is not None:
                     context.update(
                         视图="整帧对比",
                         场景=frame.get("scene"),
                         当前帧=frame.get("n"),
-                        评测模型=(s.get("changes") or {}).get("model", model),
-                    )
-                elif case and case["kind"] == "paired":
-                    context.update(
-                        视图="整帧回归",
-                        场景=case["scene"],
-                        当前帧=case["focus"],
-                        候选版本=s["changes"]["model"],
+                        评测模型=model,
                     )
                 elif case:
                     context.update(
@@ -524,13 +560,29 @@ def render(ds, en, requested=None):
                         当前帧=s.get("current", case["focus"]),
                     )
 
-                def local(command, lang, **kwargs):
+                def local(command, lang, frame_number=None):
                     try:
-                        return agent.local(command, context, lang == "en")
+                        page = (
+                            context
+                            if frame_number is None
+                            else {**context, "当前帧": frame_number}
+                        )
+                        return agent.local(command, page, lang == "en")
                     except FAILURES as ex:
                         return error_reply(ex)["error"]
 
-                render_general_chat(context, local_reply=local)
+                if motion_replay:
+                    scope, numbers = motion_replay
+                    render_general_chat(
+                        context,
+                        local_reply=local,
+                        replay_scope=scope,
+                        numbers=numbers,
+                        snapshot_kind="motion",
+                        frame_context=lambda n: {"当前帧": n},
+                    )
+                else:
+                    render_general_chat(context, local_reply=local)
                 if frame is not None:
                     st.caption(
                         t(
@@ -545,11 +597,18 @@ def render(ds, en, requested=None):
                             "Try “Find pedestrian sustained miss events” or “Open event 1”.",
                         )
                     )
-                elif tab == "diagnostics":
+                elif tab == "impact":
                     st.caption(
                         t(
-                            "可提问「对行人做无监督聚类」「给第1个片段找成功对照」「Baseline 到 RangeProto 全量跨版本回归」。",
-                            "Try “cluster failures”, or ask for matched controls and regression.",
+                            "可提问「分析错分影响」「打开第 1 个专题」「导出错分影响报告 PDF」。",
+                            "Try “Impact analysis”, “Open topic 1” or “Export impact report PDF”.",
+                        )
+                    )
+                elif tab == "motion":
+                    st.caption(
+                        t(
+                            "可接着问「这一帧的点主要漏在哪里？」「其他速度区间怎么样？」",
+                            "Try “Where are the misses in this frame?” or “How do the other speed bands compare?”",
                         )
                     )
                 elif tab == "cases" and case:

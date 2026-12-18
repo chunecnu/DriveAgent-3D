@@ -41,8 +41,6 @@ LABELS = {
     "features": "分类头特征",
     "anchors": "距离原型",
     "calibration": "置信度分箱",
-    "retest": "批量复测",
-    "observations": "复测明细",
     "model": "模型",
     "category": "类别",
     "scene": "场景",
@@ -83,14 +81,12 @@ LABELS = {
     "delta_iou": "IoU 变化",
     "delta_recall": "召回率变化",
     "candidate": "候选模型",
-    "reference": "复测参照",
     "points_per_instance": "每实例点数",
     "instances": "实例数",
     "previous_missed": "原漏分点",
     "still_missed": "仍漏分点",
     "repair_percent": "修复率",
     "case_count": "案例数",
-    "evaluated": "已复测帧次",
     "requested": "目标帧次",
     "new_destinations": "新增漏分去向",
     "status": "状态",
@@ -161,7 +157,6 @@ LABELS = {
     "unresolved": "结束时仍低于阈值的片段",
     "source_revision": "参照快照",
     "candidate_digest": "候选结果指纹",
-    "suite_id": "案例集 ID",
     "totals": "合计",
     "ece_pp": "校准误差 (百分点)",
 }
@@ -240,7 +235,6 @@ def tables(kind, data):
                 "wrong",
                 "boundary_radius_m",
                 "protocol",
-                "suite_id",
                 "matches",
                 "pairs",
                 "matching",
@@ -337,22 +331,6 @@ def tables(kind, data):
             ]
             if rows:
                 add(label, rows)
-    elif kind == "retest":
-        results = data["results"]
-        detail = [
-            dict(reference=r["reference"], candidate=r["candidate"], **obs)
-            for r in results
-            for obs in r.get("observations", [])
-        ]
-        add(
-            kind,
-            [
-                {k: v for k, v in r.items() if k not in ("observations", "largest_new")}
-                for r in results
-            ],
-        )
-        if detail:
-            add("observations", detail)
     return result
 
 

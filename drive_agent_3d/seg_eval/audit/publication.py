@@ -313,7 +313,7 @@ def _table_rows(tables):
     result = {}
     for key, source in tables:
         result[key] = (
-            list(source) if key in ("checks", "retest") else list(islice(source, 100))
+            list(islice(source, 100))
         )
     return result
 
@@ -372,27 +372,6 @@ def document(r, meta, tables, en, focus=None, *, appendix=False, photos=False):
         else []
     )
     event = meta.get("event_analysis", {}).get("selected")
-    tail = meta.get("tail_analysis", {}).get("leading", [])
-    if tail and not event:
-        v = tail[0]
-        event = dict(
-            kind="object",
-            id=0,
-            uid=v["instance"],
-            cls=r.names.index(v["category"]),
-            scene=v["scene"],
-            focus=v["focus"],
-            first=v["focus"],
-            last=v["focus"],
-            distance=v["distance"],
-            tags="01",
-            errors=v["points"],
-            support=v["points"],
-            major=r.names.index(v["major"]) if v["major"] else None,
-            span_s=0,
-            source_ids=[],
-            priority=None,
-        )
     if event:
         examples = [
             event,
@@ -408,8 +387,6 @@ def document(r, meta, tables, en, focus=None, *, appendix=False, photos=False):
         for i, c in enumerate(examples)
     ]
     previews = _table_rows(tables)
-    checks = previews.get("checks", [])
-    retests = previews.get("retest", [])
     data = meta["spec"]
     ds = data["dataset"]
     ranges = data["scene"] or (
@@ -468,14 +445,12 @@ def document(r, meta, tables, en, focus=None, *, appendix=False, photos=False):
         pages.append("sequence")
     if any(a["photo"] for a in plates):
         pages.append("cameras")
-    if checks or retests:
-        pages.append("checks")
     pages.append("actions")
     order = sorted(
         r.summary["rows"], key=lambda v: (v["iou"] is None, v["iou"] or 0, -v["gt"])
     )
     charts = figures.build(r, facts, d, order, en, pages)
-    extra = [name for name in parts if name in ("events", "batch", "long_tail")]
+    extra = [name for name in parts if name == "events"]
     briefs = (
         topics.build(
             r, meta if appendix else {**meta, "sections": extra}, facts, en, previews
@@ -524,8 +499,6 @@ def document(r, meta, tables, en, focus=None, *, appendix=False, photos=False):
         plates=plates,
         pages=pages,
         parts=parts,
-        checks=checks,
-        retests=retests,
         model_label=model_label,
         filt=_scope(r, filters, facts, en),
         sections=SECTIONS,

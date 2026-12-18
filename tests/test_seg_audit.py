@@ -72,71 +72,113 @@ class AuditTests(unittest.TestCase):
         build.build(DS, models=["old", "new", "missing"], target=self.root / (DS + ".sqlite"))
         self.spec = rp.prepare(DS, "old", dict(errors=1))
 
-    def test_discovery_agent_and_no_valid_controls(self):
-        from drive_agent_3d.seg_eval.audit import diagnostics
+    def test_motion_chat_handles_screen_prompts_locally(self):
+        agent.run(DS, "motion", model="old", category="行人", uid="17")
+        page = {"页面": "分割评测", "视图": "motion", "数据源": "SemanticKITTI", "评测模型": "old"}
+        answer = agent.local("这里的速度是如何计算的？", page)
+        self.assertIn("0.4–1.25 秒", answer)
+        self.assertIn("4 m/s", answer)
+        self.assertIn("person → car · 2", agent.local("当前帧误分去向", page))
+        answer = agent.local("高速区间的漏分情况给我高亮出来给我分析清楚", page)
+        self.assertIn("没有符合", answer)
+        current = agent.state(DS)["motion_result"]
+        self.assertEqual(current["query"]["state"], "rapid")
+        self.assertEqual(current["query"]["uid"], "17")
+        self.assertEqual(current["summary"]["observations"], 0)
 
-        page = {"数据源": "SemanticKITTI", "页面": "分割评测", "评测模型": "old"}
-        reply = agent.local("对行人做无监督聚类", page)
-        self.assertIn("1 个漏分片段", reply)
+    def test_motion_followup_tools_use_question_frame_and_read_only_speed_bands(self):
+        agent.run(DS, "motion", model="old", category="person", motion_state="unknown")
         s = agent.state(DS)
-        self.assertEqual(s["cluster"]["unassigned"], 1)
-        self.assertEqual(s["cluster"]["events"][0]["errors"], 14)
-        self.assertEqual(agent.run(DS, "cluster_open")["frame"], 0)
-        self.assertEqual(agent.run(DS, "inspect")["errors"], 2)
-        self.assertIn("0 个成功对照", agent.local("给第1个失效事件找成功对照", page))
-        self.assertEqual(s["attribute"]["status"], "insufficient")
-        with self.assertRaises(ValueError):
-            diagnostics.open_result(s, "cluster", 0)
-        with self.assertRaises(ValueError):
-            agent.run(DS, "cluster", category="road")
-        self.assertEqual(
-            agent.run(DS, "cluster", model="missing", category="person")["total_events"], 2
-        )
-        self.assertIsNone(s["attribute"])
+        out = s["motion_result"]
+        case = out["events"][0]
+        page = {
+            "页面": "分割评测", "视图": "motion", "数据源": "SemanticKITTI", "评测模型": "old",
+            "当前动态事件": case, "当前帧": 5,
+        }
+        tool = agent.tools(page)[0]
+        from agents.tool_context import ToolContext
 
-    def test_census_replay_and_missing(self):
-        from drive_agent_3d.seg_eval.audit import regression
+        def call(action, **kwargs):
+            payload = json.dumps({"action": action, **kwargs})
+            return asyncio.run(tool.on_invoke_tool(
+                ToolContext(context=None, tool_name=tool.name, tool_call_id="test", tool_arguments=payload),
+                payload,
+            ))
 
-        result = regression.compare(self.spec, "new")
-        self.assertEqual(
-            (
-                result["points"],
-                result["corrected"],
-                result["new"],
-                result["both_wrong"],
-                result["changed_wrong"],
-            ),
-            (28, 14, 7, 7, 0),
-        )
-        self.assertEqual(result["event_counts"], {"resolved": 1})
-        self.assertEqual(result["events"][0]["new_fn"], 7)
-        self.assertIsNone(result["paired_ci95"])
-        rev = regression.compare(rp.prepare(DS, "new"), "old")
-        self.assertEqual(rev["event_counts"], {"new": 1})
-        self.assertEqual(rev["new"], 14)
-        incomplete = regression.compare(self.spec, "missing")
-        self.assertFalse(incomplete["complete"])
-        self.assertEqual((incomplete["matched"], incomplete["missing"][0]["n"]), (6, 3))
-        self.assertEqual(incomplete["event_counts"], {"persistent": 2})
-        partial = regression.compare(rp.prepare(DS, "old", clips=[("08", 1, 2)]), "new")
-        self.assertEqual(partial["points"], 8)
-        with self.assertRaises(ValueError):
-            regression.compare(self.spec, "old")
-        with (
-            patch.object(cat, "prediction", return_value=np.zeros(5, "i1")),
-            self.assertRaises(ValueError),
-        ):
-            regression.compare(self.spec, "new")
-        a = agent.run(DS, "regression", model="old", candidate="new", whole=True)
-        self.assertEqual(a["points"], 28)
-        self.assertEqual(agent.run(DS, "regression_open")["frame"], 0)
-        self.assertEqual(agent.run(DS, "inspect")["fixed"], 1)
-        agent.run(DS, "regression_frame_open", rank=2)
-        current = agent.run(DS, "inspect")
-        self.assertEqual((current["fixed"], current["new"], current["remaining"]), (2, 1, 1))
-        self.assertEqual(agent.run(DS, "regression_page", offset=1)["events"], [])
-        with self.assertRaises(ValueError):
-            agent.run(DS, "save")
+        current = call("motion_frame")
+        self.assertNotEqual(case["focus"], 5)
+        self.assertEqual(current["frame"]["n"], 5)
+        self.assertEqual(current["frame"]["missed"], 2)
+        self.assertEqual(current["frame"]["errors"], [("car", 2)])
+        self.assertIn(4, [r["n"] for r in current["nearby_observations"]])
+        self.assertEqual(call("motion_frame", frame=3)["frame"]["n"], 3)
+        self.assertIn("error", call("motion_frame", frame=99))
+        speeds = call("motion_speeds")
+        self.assertEqual(speeds["query"]["state"], "all")
+        self.assertEqual(sum(x["observations"] for x in speeds["bands"]), 7)
+        self.assertGreater(speeds["bands"][0]["observations"], 0)
+        self.assertIsNone(speeds["bands"][-2]["recall"])
+        self.assertIs(s["motion_result"], out)
+        self.assertEqual(s["motion_at"], case["focus"])
+        self.assertIsNone(agent.local("高速区间和低速相比，漏分率差多少？", page))
+
+    def test_dynamic_agent_grid_background_and_save(self):
+        from drive_agent_3d.seg_eval.audit import motion, motion_evidence, motion_export
+        import base64
+        z=agent.run(DS,"motion",model="old",category="行人",uid="17")
+        self.assertEqual(z['summary']['events'],1)
+        self.assertEqual(z['summary']['observations'],7)
+        self.assertEqual(z['summary']['missed'],14)
+        self.assertEqual(sum(x['gt'] for x in agent.run(DS,'motion_grid')['grid']),14)
+        event=z["events"][0]
+        self.assertEqual(agent.run(DS,"motion_open",rank=1)["worst"]["errors"],[("car",2)])
+        self.assertEqual(agent.st.session_state["audit_request"],(DS,"motion"))
+        with self.assertRaises(ValueError):agent.run(DS,"motion_open",rank=2)
+        out=agent.state(DS)["motion_result"]
+        clip=motion_evidence.evidence(out,event,n=4,radius=1)
+        self.assertEqual([f['n'] for f in clip['frames']],[3,4,5])
+        f=clip["frames"][1]
+        self.assertEqual(f['original'],5)
+        bg=np.frombuffer(base64.b64decode(f["background"]["xyz"]),"<i2").reshape(-1,3)*f["background"]["step"]
+        np.testing.assert_allclose(bg,self.raw(DS,None)[0][2:],atol=.006)
+        self.assertEqual(len(f['trail']),7)
+        self.assertEqual(motion_export.generate(out,event,"HTML").count(b"data:image/png"),2)
+        self.assertEqual(json.loads(motion_export.generate(out,event,'JSON'))['summary']['gt'],14)
+        self.assertEqual(len(motion_export.generate(out,event,'CSV').splitlines()),2)
+        saved=rv.save(out['spec'],motion.as_case(out['events'][0]))
+        self.assertEqual(rv.manifest(saved['key'])['case']['uid'],'17')
+        agent.run(DS,"summary",model="new")
+        with self.assertRaises(ValueError):agent.run(DS,"motion_open",rank=1)
+
+    def test_dynamic_filtered_gaps_and_stability(self):
+        from drive_agent_3d.seg_eval.audit import motion as mo
+        q=mo.Query("person")
+        out=mo.analyze(rp.prepare(DS,"missing"),q)
+        self.assertEqual([(v["first"],v["last"]) for v in out["events"]],[(0,2),(4,6)])
+        self.assertEqual(out["summary"]["valid"],6)
+        self.assertFalse(mo.analyze(out["spec"],mo.Query("person",min_miss_s=.25))["events"])
+        self.assertFalse(mo.analyze(rp.prepare(DS,"new"),q)["events"])
+        empty=mo.analyze(self.spec,mo.Query("person",state="moving"))
+        self.assertEqual(empty["summary"]["observations"],0)
+        self.assertIsNone(empty["summary"]["recall"])
+        segment=mo.analyze(rp.prepare(DS,"old",clips=[["08",2,5]]),q)
+        self.assertEqual(segment['summary']['observations'],4)
+        self.assertEqual(segment['grid'][0]['state'],'unknown')
+
+    def test_event_scope_and_removed_actions(self):
+        self.assertEqual(len(events.EVENT_EN), 17)
+        self.assertEqual(len(events.EVENT_ZH), 17)
+        self.assertTrue({"events", "cases", "density", "slices", "confusion"} <= export.SECTIONS.keys())
+        self.assertFalse({"long_tail", "checks", "batch", "retest"} & export.SECTIONS.keys())
+        agent.run(DS, "events", model="old", category="person")
+        agent.run(DS, "event_open", rank=1)
+        state = agent.state(DS)
+        selected = state["selected"]
+        for op in ("cluster", "attribute", "regression", "acceptance", "discover", "tail_open", "retest", "retest_page", "retest_open"):
+            with self.subTest(action=op), self.assertRaises(ValueError):
+                agent.run(DS, op)
+            self.assertIs(state["selected"], selected)
+        self.assertEqual(agent.run(DS, "saved")["total"], 0)
 
     def test_object_event_union_and_missing_frame_break(self):
         from drive_agent_3d.seg_eval.audit import incidents
@@ -165,12 +207,6 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(a, reliability.support(DS,blocks,28,80))
         self.assertLess(a["ci_low"],35)
         self.assertGreater(a["ci_high"],35)
-        with rp.report(self.spec) as r:
-            check=dict(category="person",metric="recall",threshold=20,min_samples=20,min_units=5)
-            outcome=next(r.assess([check]))
-            self.assertEqual((outcome["value"],outcome["units"],outcome["sample_size"],outcome["status"]),(0,1,14,"insufficient"))
-            check.update(min_samples=1,min_units=1)
-            self.assertEqual(next(r.assess([check]))["status"],"fail")
 
     def test_ordered_clip_scope(self):
         import sqlite3
@@ -210,13 +246,7 @@ class AuditTests(unittest.TestCase):
             v = class_evidence(r, [5])[0]
             self.assertEqual((v["missed_as"], v["fp_from"]), ("car", "road"))
             self.assertIsNone(v["worst_recall"])
-            self.assertEqual(sum(t["points"] for t in export.rows(r, "range_pairs", {}, [], [])), 21)
-            self.assertEqual(
-                list(r.assess([dict(category="person", metric="recall", threshold=1)]))[0]["status"],
-                "fail",
-            )
-            with self.assertRaises(ValueError):
-                list(r.assess([dict(metric="fn", threshold=0)]))
+            self.assertEqual(sum(t["points"] for t in export.rows(r, "range_pairs", {})), 21)
 
     def test_native_frame_series_and_window(self):
         from drive_agent_3d.seg_eval.audit import frame_curve as curve
@@ -276,9 +306,6 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(r.identities(), 1)
             self.assertEqual(r.count(dict(codes=[11], unique=True)), 1)
             self.assertEqual(r.info["coverage"]["missing"], 1)
-            self.assertEqual(
-                list(r.assess([dict(metric="miou", threshold=0)]))[0]["status"], "insufficient"
-            )
         with rp.report(rp.prepare(DS, "old", dict(min_points=3))) as r:
             self.assertFalse(r.count(dict(kind="object")))
             self.assertEqual(r.summary["points"], 28)
@@ -353,19 +380,6 @@ class AuditTests(unittest.TestCase):
         self.assertNotIn("frame_review", agent.state(DS))
         self.assertEqual(agent.run(DS, "inspect")["errors"], 2)
 
-    def test_empty_counts_are_not_an_acceptance_pass(self):
-        with rp.report(self.spec) as r:
-            checks = [
-                dict(metric="fn", category="car", threshold=0),
-                dict(metric="fp", category="car", threshold=0),
-                dict(metric="fp", category="road", band="10-20", threshold=0),
-                dict(metric="fn", category="road", band="10-20", threshold=0),
-                dict(metric="fp", category="person", band="70+", threshold=0),
-            ]
-            got = [(v["status"], v["value"]) for v in r.assess(checks)]
-        self.assertEqual(got, [("insufficient", None), ("fail", 14), ("insufficient", None),
-                               ("pass", 0), ("insufficient", None)])
-
     def test_ties_do_not_pick_the_smallest_label(self):
         from drive_agent_3d.seg_eval.metrics import dominant
         from drive_agent_3d.seg_eval.temporal import stability
@@ -382,32 +396,10 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(stats["recovery_s"], [0.1])
         with rp.report(rp.prepare(DS, "new")) as r:
             self.assertFalse(r.count(dict(kind="object", codes=[3])))
-            track = next(export.rows(r, "tracks", {}, [], []))
+            track = next(export.rows(r, "tracks", {}))
             self.assertEqual(track["transitions"], 0)
             self.assertIsNone(track["flip_percent"])
-            self.assertIsNone(next(export.rows(r, "objects", {}, [], []))["major"])
-
-    def test_retest_agent_reads_saved_region_instead_of_reselecting_pair(self):
-        with rp.report(self.spec) as r:
-            agent.choose(DS, r)
-            case = next(r.cases(dict(kind="pair", cls=8)))
-            item = rv.save(self.spec, case)
-        s = agent.state(DS)
-        agent.select(s, 0, case)
-        s["changes"] = dict(key=item["key"], model="new")
-        result = agent.run(DS, "inspect")
-        self.assertEqual((result["region"], result["errors"], result["fixed"],
-                          result["new"], result["remaining"]), (2, 1, 1, 1, 0))
-        self.assertEqual(result["transitions"], [dict(truth="road", prediction="car", points=1)])
-        with cat.opened(DS, "new") as (db, meta):
-            data = cat.aligned(db, meta, "new", "08", case["focus"])
-            _, masks = rv.saved_frame(s["changes"], case, data)
-            self.assertEqual([int(x.sum()) for x in masks], [1, 1, 0])
-            with self.assertRaises(ValueError):
-                rv.saved_frame(s["changes"], {**case, "scene": "07"}, data)
-        s["current"] = 1 if case["focus"] != 1 else 2
-        with self.assertRaises(ValueError):
-            agent.run(DS, "inspect")
+            self.assertIsNone(next(export.rows(r, "objects", {}))["major"])
 
     def test_invalid_scope_does_not_turn_into_the_whole_archive(self):
         for scene, lo, hi in (("", None, None), ("08", True, 3), ("08", 1.5, 3)):
@@ -496,35 +488,6 @@ class AuditTests(unittest.TestCase):
                 incidents.analyze(r, dict(tags=["front", "stopped"]))["summary"]["sample_size"], 6
             )
 
-    def test_long_tail_validation_and_agent(self):
-        from drive_agent_3d.seg_eval.audit import long_tail as lt, conditions
-
-        self.assertAlmostEqual(lt.sign_p(5, 5), 1 / 32)
-        self.assertEqual(
-            lt._test(
-                {1: (3, 6), 2: (0, 4), 3: (5, 5)}, {1: (3, 3), 2: (0, 2), 3: (5, 5)}, {1, 2, 3}
-            ),
-            (1, 0, 0.5),
-        )
-        page = {"页面": "分割评测", "数据源": "SemanticKITTI", "评测模型": "old"}
-        data = agent.run(DS, "discover", model="old", category="person")
-        self.assertEqual(data["summary"]["cohort_observations"], 7)
-        self.assertEqual(data["summary"]["candidates"], 0)
-        self.assertIn("0 个长尾组合", agent.local("发现行人长尾组合", page))
-        from drive_agent_3d.seg_eval.commands import handle
-
-        reply = handle("查找夜间行人连续全漏事件", page, [], "zh")
-        self.assertIn("缺少「夜间」标注", reply["content"])
-        self.assertNotIn("0 个事件", reply["content"])
-        self.assertEqual(
-            conditions.intrinsic(dict(x=-20, y=0, distance=20, points=10)),
-            ("range_20-30", "points_6-10", "rear"),
-        )
-        with self.assertRaises(ValueError):
-            agent.run(DS, "tail_open", rank=1)
-        with self.assertRaises(ValueError):
-            agent.run(DS, "discover", share=0)
-
     def test_merged_span_does_not_count_recovered_frames_as_sustained_misses(self):
         from drive_agent_3d.seg_eval.audit import incidents
 
@@ -610,14 +573,13 @@ class AuditTests(unittest.TestCase):
             state = agent.state(DS)
             previous = state["event_result"]
             tags = ["intersection", "night", "construction"]
-            for action in ("events", "discover"):
-                with self.assertRaisesRegex(ValueError, "缺少"):
-                    agent.run(
-                        DS, action, model="old", tags=tags, codes=list(incidents.OBJECT_CODES)
-                    )
-                self.assertIs(state["event_result"], previous)
-                self.assertEqual(state["event_query"]["order"], "span")
-                self.assertFalse(state["event_query"]["tags"])
+            with self.assertRaisesRegex(ValueError, "缺少"):
+                agent.run(
+                    DS, "events", model="old", tags=tags, codes=list(incidents.OBJECT_CODES)
+                )
+            self.assertIs(state["event_result"], previous)
+            self.assertEqual(state["event_query"]["order"], "span")
+            self.assertFalse(state["event_query"]["tags"])
             (self.root / "semantickitti.json").write_text(
                 json.dumps(
                     [
@@ -674,14 +636,10 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(manifest["event_counts"]["query_id"], receipt["query_id"])
                 for field in ("matching", "matching_unit", "raw_case_count"):
                     self.assertEqual(manifest[field], receipt[field])
-                reply = handle("发现行人长尾组合", page, [], "zh")
-                self.assertIn(f"{expected} 个实例帧", reply["content"])
-            previous = state["tail_result"]
+            previous = state["event_result"]
             self.assertIn("缺少", handle("查找夜间或路口行人失效事件", page, [], "zh")["content"])
-            self.assertIs(previous, state["tail_result"])
+            self.assertIs(previous, state["event_result"])
             self.assertIn("冲突", handle("查找左侧和右侧行人失效事件", page, [], "zh")["content"])
-            z = agent.run(DS, "discover", whole=True, model="old")["summary"]
-            self.assertEqual(z["cohort_observations"], 7)
 
     def test_any_missed_points_include_high_recall_and_sort_is_not_a_filter(self):
         page = {"页面": "分割评测", "数据源": "SemanticKITTI", "评测模型": "new"}
@@ -695,26 +653,16 @@ class AuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.run(DS, "events", model="old", whole=True, scene="08")
 
-    def test_corrupt_archive_isolated_from_valid_retest(self):
-        from drive_agent_3d.seg_eval.audit import batch
-
+    def test_corrupt_archive_isolated_from_valid_save(self):
         agent.run(DS, "events", model="old", category="person")
         key = agent.run(DS, "event_save", rank=1)["saved"]
         bad = "f" * 20
         (rv.SAVED / (bad + ".zip")).write_bytes(b"broken index")
         data = agent.run(DS, "saved")
         self.assertEqual((data["total"], data["skipped_unreadable"]), (1, 1))
-        for keys in [[key], [bad, key], None]:
-            result = agent.run(DS, "retest", saved_ids=keys, candidate="new")
-            self.assertEqual((result["complete"], result["skipped_unreadable"]), (1, 1))
-        self.assertEqual(batch.measure(DS, "new", [bad, key])["complete"], 1)
-        with self.assertRaises(ValueError):
-            agent.run(DS, "retest", saved_ids=[bad], candidate="new")
-        with self.assertRaises(ValueError):
-            agent.run(DS, "retest_page")
+        self.assertEqual(data["results"][0]["saved_id"], key)
 
-    def test_receipt_and_track_identity_follow_different_inputs(self):
-        from drive_agent_3d.seg_eval.audit import long_tail
+    def test_event_receipt_reflects_thresholds(self):
 
         base = dict(model="old", whole=True, category="person")
         a = agent.run(DS, "events", **base)
@@ -723,50 +671,6 @@ class AuditTests(unittest.TestCase):
         self.assertNotEqual(a["summary"]["query_id"], b["summary"]["query_id"])
         self.assertEqual(a["summary"]["query_id"], c["summary"]["query_id"])
         self.assertEqual(a["results"], b["results"])
-        self.assertEqual(
-            long_tail.options(
-                dict(
-                    min_units=5,
-                    min_tracks=5,
-                    min_samples=20,
-                    split_by="default",
-                    tags=["rear", "busy", "busy"],
-                )
-            ),
-            {"tags": ["busy", "rear"]},
-        )
-        split = agent.run(DS, "discover", **base, split_by="instance")["summary"]
-        self.assertEqual(split["overlap_tracks"], 0)
-        self.assertEqual(split["unit"], "instance")
-        self.assertEqual(split["discovery_tracks"] + split["validation_tracks"], 1)
-        self.assertEqual(split["replicated"], 0)
-        with self.assertRaises(ValueError):
-            agent.run(DS, "discover", **base, split_by="invalid")
-
-    def test_holdout_controls_exclude_selection_and_unmatched_bins(self):
-        from drive_agent_3d.seg_eval.audit.long_tail import Controls
-
-        groups = Controls()
-        key = (5, ("near", "busy"))
-        for density, busy, miss in [
-            ("sparse", 1, 1),
-            ("dense", 1, 0),
-            ("dense", 1, 0),
-            ("dense", 0, 1),
-        ]:
-            groups.add(5, "near", density, [key[1]] if busy else [], miss)
-        groups.add(5, "far", "sparse", [], 0)
-        groups.add(6, "near", "dense", [], 0)
-        v = groups.compare(key, (1, 3), 20)
-        self.assertAlmostEqual(v["range_gap_pp"], -200 / 3)
-        self.assertEqual(v["range_reversal"], 1)
-        self.assertEqual((v["density_matched_n"], v["density_control_n"]), (3, 2))
-        self.assertAlmostEqual(v["density_gap_pp"], -100 / 3)
-        self.assertEqual((v["joint_matched_n"], v["joint_gap_pp"]), (2, -100))
-        empty = groups.compare((7, ("near", "busy")), (0, 0), None)
-        for k in ("range_gap_pp", "range_reversal", "joint_gap_pp", "density_gap_pp"):
-            self.assertIsNone(empty[k])
-
     def test_filter_denominators_and_edges(self):
         from drive_agent_3d.seg_eval.audit import conditions
 
@@ -802,7 +706,7 @@ class AuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.run(DS, "events", whole=True, model="old", scene="08")
 
-    def test_segmented_session_atomic_save_and_batch_lifecycle(self):
+    def test_segmented_session_atomic_save(self):
         store = {}
         opts = dict(model="old", category="person", whole=True)
         with (
@@ -822,17 +726,6 @@ class AuditTests(unittest.TestCase):
             with patch.object(rv, "SESSION_BYTES", 20), self.assertRaises(ValueError):
                 agent.run(DS, "event_save", rank=1)
             self.assertEqual(store, prior)
-            result = agent.run(DS, "retest", candidate="new", saved_ids=[key])
-            self.assertEqual(
-                (result["cases"], result["complete"], result["groups"][0]["fixed"]), (1, 1, 7)
-            )
-            agent.run(DS, "retest_open", saved_ids=[key])
-            agent.run(DS, "events", **opts)
-            self.assertEqual(agent.run(DS, "retest_page")["groups"], result["groups"])
-            self.assertNotIn("changes", agent.state(DS))
-            agent.run(DS, "events", model="new", whole=True)
-            with self.assertRaises(ValueError):
-                agent.run(DS, "retest_page")
 
     def test_local_events(self):
         page = {"页面": "分割评测", "数据源": "SemanticKITTI", "评测模型": "old"}
@@ -845,24 +738,7 @@ class AuditTests(unittest.TestCase):
             self.assertIn("真值点", agent.local("查看当前事件证据", page))
         self.assertIsNone(agent.local("归并我自定义条件事件", page))
 
-    def test_retest_full_miss_intervals(self):
-        from drive_agent_3d.seg_eval.audit import batch
-
-        self.assertEqual(batch._miss_runs([0, 1, 2, 4, 7, 8]), [[0, 2], [4, 4], [7, 8]])
-        with rp.report(self.spec) as r:
-            example = next(r.cases(dict(codes=[11])))
-            rv.save(self.spec, example)
-        keys = [v["key"] for v in rv.saved(DS)]
-        same = batch.measure(DS, "old", keys)["rows"][0]
-        self.assertEqual((same["tested"], same["original_correct"]), (14, 0))
-        self.assertEqual((same["full_miss_ranges"], same["longest_full_miss"]), ("0–6", 7))
-        missing = batch.measure(DS, "missing", keys)["rows"][0]
-        self.assertEqual((missing["tested"], missing["original_correct"]), (12, 0))
-        self.assertIsNone(missing["longest_full_miss"])
-        self.assertIsNone(missing["full_miss_ranges"])
-
-    def test_full_event_retest_and_evidence(self):
-        from drive_agent_3d.seg_eval.audit import batch
+    def test_full_event_save_reopen_and_evidence(self):
 
         res = agent.run(
             DS,
@@ -880,60 +756,30 @@ class AuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.run(DS, "event_open", target="recovery")
         key = agent.run(DS, "event_save")["saved"]
+        from drive_agent_3d.seg_eval.audit.saved_cases import reopen
         s = agent.state(DS)
+        self.assertEqual(reopen(s, rv.manifest(key))["event_id"], e["event_id"])
         with rp.report(self.spec) as r:
             raw = next(r.cases(dict(codes=[11])))
             rv.save(self.spec, raw)
-        with patch.object(rv, "aligned", wraps=rv.aligned) as read:
-            out = agent.run(DS, "retest", candidate="new", limit=1)
-            self.assertEqual(read.call_count, 7)
-        self.assertEqual(out["cases"], 2)
-        self.assertEqual(out["groups"][0]["fixed"], 7)
-        self.assertEqual(out["groups"][0]["tested"], 14)
-        self.assertEqual(out["groups"][0]["original_correct"], 0)
-        self.assertEqual(out["rows"][0]["longest_full_miss"], 0)
-        self.assertEqual(agent.run(DS, "retest_page", offset=1)["rows"][0]["remaining"], 7)
-        self.assertEqual(agent.run(DS, "retest_open", saved_ids=[key])["frame"], 0)
-        with self.assertRaises(ValueError):
-            agent.run(DS, "retest", candidate="new", saved_ids=[])
-        saved_keys = [v["key"] for v in rv.saved(DS)]
-        partial = batch.measure(DS, "missing", saved_keys)
-        self.assertEqual((partial["incomplete"], partial["groups"][0]["aligned_frames"]), (2, 6))
         for fmt in ("csv", "xlsx", "json", "parquet", "html"):
             target = self.root / ("out." + fmt)
             counts = export.export(
                 s["spec"],
                 target,
                 fmt,
-                ["events", "batch", "retest"],
+                ["events"],
                 event_query=s["event_query"],
                 event_id=e["event_id"],
-                batch=s["batch"],
             )
             if fmt == "html":
                 html = target.read_text()
                 self.assertIn(e["event_id"], html)
-                self.assertIn("tab-batch", html)
             else:
                 self.assertEqual(counts["events"], 1)
-                self.assertEqual(counts["batch"], 1)
-                self.assertEqual(counts["retest"], 2)
         self.assertIn("event_id", agent.tools({})[0].params_json_schema["properties"])
 
-    def test_bulk_retest_no_twenty_case_truncation(self):
-        with rp.report(self.spec) as r:
-            agent.choose(DS, r)
-            raw = next(r.cases(dict(codes=[11])))
-            stash = {}
-            for i in range(23):
-                rv.save(self.spec, dict(raw, id=i + 1), private=stash)
-        with patch.object(agent, "private", return_value=stash):
-            out = agent.run(DS, "retest", candidate="new", limit=20)
-            self.assertEqual((out["complete"], out["next_offset"]), (23, 20))
-            self.assertEqual(out["groups"][0]["remaining"], 7)
-            self.assertEqual(len(agent.run(DS, "retest_page", offset=20)["rows"]), 3)
-
-    def test_masks_and_retest(self):
+    def test_masks_and_save(self):
         with rp.report(self.spec) as r, cat.opened(DS, "old") as (db, meta):
             case = next(r.cases(dict(codes=[11])))
             data, area, mask = rv.view_data(db, meta, "old", case, 0)
@@ -944,20 +790,6 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(rv.view_data(db, meta, "old", c, c["focus"])[2].sum(), c["errors"])
             rec = rv.save(self.spec, case)
             self.assertEqual(next(rv.saved(DS))["key"], rec["key"])
-            new = next(rv.retest(DS, "new", [rec["key"]]))
-            self.assertEqual((new["fixed"], new["new"], new["remaining"]), (7, 0, 7))
-            partial = next(rv.retest(DS, "missing", [rec["key"]]))
-            self.assertEqual(partial["status"], "incomplete")
-            with rv.archive(rec["key"]) as z, self.assertRaises(ValueError):
-                rv.changed(z, rec["records"][0], case, data[1][::-1], data[2], data[3])
-            pair = next(r.cases(dict(kind="pair", cls=8)))
-            pair_id = rv.save(self.spec, pair)["key"]
-            pair_result = next(rv.retest(DS, "new", [pair_id]))
-            self.assertEqual((pair_result["fixed"], pair_result["new"]), (1, 1))
-            with rv.archive(pair_id) as z:
-                record = json.loads(z.read("manifest.json"))["records"][0]
-                changed = rv.changed(z, record, pair, data[1], data[2], np.zeros(5))
-                self.assertEqual(tuple(int(m.sum()) for m in changed), (0, 1, 1))
         with self.assertRaises(ValueError):
             rv.archive("../abc")
         with (
@@ -1181,13 +1013,12 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(topics.frame_failures(r, [5], minimum=2), [(5, 3, 0, 0, (2, "08", 2))])
             self.assertEqual(topics.frame_failures(r, [5], minimum=3), [])
         path = self.root / "full.html"
-        export.export(spec, path, "html", filters={"classes": [5]}, checks=[dict(metric="miou",threshold=60)],
-                      parts=[*export.DEFAULT, "checks"])
+        export.export(spec, path, "html", filters={"classes": [5]},
+                      parts=export.DEFAULT)
         text = path.read_text()
         self.assertNotIn("<header", text)
         self.assertNotIn("明细与复现条件", text)
         self.assertIn('href="#tab-cases"', text)
-        self.assertIn('href="#tab-checks"', text)
         doc = HTML(string=text).render()
         index = next(i for i,page in enumerate(doc.pages) if "tables" in page.anchors)
         for i, page in enumerate(doc.pages):
@@ -1263,7 +1094,7 @@ class AuditTests(unittest.TestCase):
         db.execute("UPDATE frame_stats SET errors=0 WHERE status='ok'")
         self.assertIsNone(figures.concentration(r, False))
 
-    def test_illustrated_data_exports_and_checks(self):
+    def test_illustrated_data_exports_and_missing_coverage(self):
         from openpyxl import load_workbook
 
         dest = self.root / "review.xlsx"
@@ -1295,12 +1126,9 @@ class AuditTests(unittest.TestCase):
             rp.prepare(DS, "missing"),
             html,
             "html",
-            parts=["checks", "cases"],
-            checks=[dict(metric="miou", threshold=0)],
+            parts=["cases"],
         )
         self.assertIn("覆盖不完整", html.read_text())
-        self.assertIn("1 项证据不足", html.read_text())
-        self.assertIn('href="#checks"', html.read_text())
 
     def test_report_request(self):
         page = {"数据源": "SemanticKITTI", "页面": "分割评测", "评测模型": "old"}

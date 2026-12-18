@@ -116,7 +116,8 @@ def scan_layer(points, colors, static_mask=None):
     return {"points": points, "colors": colors}
 
 
-def publish_layers(layers, raw_count, key):
+def merge_scan_layers(layers):
+    """Join display layers with a common original-point ordering for XYZ and RGB."""
     points, colors, groups = [], [], []
     first = 0
     for item in layers:
@@ -131,6 +132,11 @@ def publish_layers(layers, raw_count, key):
         first += len(xyz)
     xyz = np.concatenate(points) if points else np.empty((0, 3), dtype=np.float32)
     tint = np.concatenate(colors).astype(np.uint8, copy=False) if colors else np.empty((0, 3), dtype=np.uint8)
+    return xyz, tint, groups
+
+
+def publish_layers(layers, raw_count, key):
+    xyz, tint, groups = merge_scan_layers(layers)
     return streamed_scan(xyz, tint, groups, raw_count, key)
 
 

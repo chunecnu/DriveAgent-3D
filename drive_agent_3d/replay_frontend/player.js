@@ -271,7 +271,7 @@ function prepareReturns(index){
   }
   for(const [url,item] of returnBuffers){
     if(wanted.has(url))continue;
-    item.controller.abort();
+    item.controller?.abort();
     if(item.buffer)gl.deleteBuffer(item.buffer);
     if(item.color)gl.deleteBuffer(item.color);
     returnBuffers.delete(url);
@@ -356,17 +356,20 @@ function boxLayer(b,next,t,alpha,idx,occupied){
   const tint=selected?"#fff387":b.difference?"#ff4fa0":b.color || (b.source==="annotation"?"#5abfb1":palette[(Number(b.id.slice(1))-1)%palette.length]);
   hud.globalAlpha=alpha*((b.tracked || selected) ? .98 : .7);hud.strokeStyle=tint;
   hud.lineWidth=selected||b.difference?3:b.tracked?1.65:1;const label=project(corners[7]);
+  if(b.dashed && !selected)hud.setLineDash([4,3]);
   hud.beginPath();for(const [a,z] of edges){line(corners[a],corners[z]);}hud.stroke();
+  if(b.dashed && !selected)hud.setLineDash([]);
   if(b.trail?.length){
     const trail=b.trail;
     if(next?.trail?.length)path([...trail,mix(trail.at(-1),next.trail.at(-1),t)]);else path(trail);
   }
-  if(label && (b.tracked && showIds || selected) && alpha>.5){
+  if(label && (b.tracked && showIds && !b.dashed || selected) && alpha>.5){
     const x=label[0]+3,y=label[1]-3;
-    const cell=Math.floor(x/40)+","+Math.floor(y/15);
+    const text=Number.isFinite(b.score) ? FusionDesk.boxName(b)+" "+(b.score*100).toFixed(1)+"%" : b.id;
+    const cell=Math.floor(x/(Number.isFinite(b.score)?96:40))+","+Math.floor(y/15);
     if(selected || !occupied.has(cell)){
-      occupied.add(cell);hud.fillStyle="#10202cdf";hud.fillRect(x-1,y-10,Math.max(33,hud.measureText(b.id).width+4),13);
-      hud.fillStyle=tint;hud.fillText(b.id,x,y);
+      occupied.add(cell);hud.fillStyle="#111920eb";hud.fillRect(x-2,y-11,Math.max(33,hud.measureText(text).width+6),15);
+      hud.fillStyle=tint;hud.fillText(text,x,y);
     }
   }
 }
@@ -746,9 +749,15 @@ function request(){if(!pending){pending=true;requestAnimationFrame(draw);}}
 // Read by the local chat control synchronously when the user sends a question.
 window.driveAgentSnapshot = (scope, requestId) => {
   if (!scope || scope!==args?.queryScope || !dataFrames.length || pendingQuestion) return null;
+  const index=visibleIndex();
+  if (args.fusion && args.stream) {
+    if (!returnBuffers.get(dataFrames[index].semanticScan.url)?.buffer) return null;
+    seekFrame(index);
+  }
   pendingQuestion=requestId;
-  const [i,j,t]=clockIndex();
-  return {scope:args.queryScope,index:t<.5?i:j,mode:viewMode,selection:args.fusion ? FusionDesk.selected() : undefined};
+  const selection=FusionDesk.selected();
+  return {scope:args.queryScope,index,mode:viewMode,
+    selection:args.fusion && dataFrames[index].byId.has(selection) ? selection : undefined};
 };
 function update(data){
   if(!program)return;
@@ -763,7 +772,7 @@ function update(data){
   $("segment").value=String(activeSegment);
   $("play").disabled=data.frames.length<2;
   const targetIndex=fresh ? (data.initialIndex ?? data.index) : data.index;
-  if(fresh){activeSegment=-1;activateSegment(targetIndex);reset();if(data.fusion){setView("follow");showIds=false;}}
+  if(fresh){activeSegment=-1;activateSegment(targetIndex);reset();if(data.fusion){setView("follow");showIds=!!data.frames[0]?.showBoxScores;}}
   if(fresh || data.cursorAck?.revision===pendingCursor?.revision)pendingCursor=undefined;
   if(fresh || (!pendingCursor && previous.index!==data.index && lastSent!==data.index) ||
      JSON.stringify(previous?.seekToken)!==JSON.stringify(data.seekToken)){
@@ -808,8 +817,11 @@ function update(data){
   }
   appliedFocus=data.focus;
   $("timeline").max=data.times.at(-1);
+  const boxLabels = !!(data.fusion && data.frames[0]?.showBoxScores);
+  $("ids").dataset.en = boxLabels ? "Box labels" : "IDs";
+  $("ids").textContent = boxLabels ? tr("框标签","Box labels") : tr("编号","IDs");
   $("ids").setAttribute("aria-pressed",String(showIds));
-  $("ids").hidden=!data.frames.some(f=>f.boxes.some(b=>b.tracked));
+  $("ids").hidden=!(data.fusionMeta?.hasBoxes ?? data.frames.some(f=>f.boxes.some(b=>b.tracked)));
   renderLegend(data);
   request();
 }

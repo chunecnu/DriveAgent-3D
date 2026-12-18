@@ -103,16 +103,21 @@ def scan_data(db, root, token, scan_limit):
     return scans, sensor, ego, sample
 
 
-def frame_data(db, root, token):
-    scans, sensor, ego, sample = scan_data(db, root, token, 10)
+def frame_data(db, root, token, scan_limit=10):
+    scans, sensor, ego, sample = scan_data(db, root, token, scan_limit)
+    return scans, sensor, ego_annotations(db, sample, ego)
+
+
+def ego_annotations(db, sample, world_from_ego):
     annotations = []
+    ego_from_world = np.linalg.inv(world_from_ego)
     for row in db.execute("SELECT * FROM boxes WHERE sample=? ORDER BY id", (sample,)):
         _, identifier, instance_token, name, x,y,z,w,l,h,*quat = row
         obj = rigid_transform({"rotation": quat, "translation": [x,y,z]})
-        obj = np.linalg.solve(ego, obj)
+        obj = ego_from_world @ obj
         annotations.append({"id": identifier, "instance_token": instance_token, "name": name, "center": obj[:3,3].tolist(),
                             "rotation": obj[:3,:3].tolist(), "size": [l,w,h]})
-    return scans, sensor, annotations
+    return annotations
 
 
 def read_cloud(path):

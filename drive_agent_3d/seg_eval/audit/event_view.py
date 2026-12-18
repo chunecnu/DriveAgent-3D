@@ -3,7 +3,7 @@
 import streamlit as st
 import plotly.graph_objects as go
 
-from . import agent, incidents, conditions, tail_view
+from . import agent, incidents, conditions, condition_view
 from .events import EVENT_EN as EN, EVENT_ZH as ZH
 from .review import save, session_hint
 from .catalog import THINGS
@@ -41,8 +41,8 @@ def filters(s, r, en):
     labels = EN if en else ZH
     environment = conditions.Environment(r.spec)
     with st.form("event_form"):
-        tags, cap, share = tail_view.tag_fields(
-            q, en, s.get("tail_share", 20), environment
+        tags, cap = condition_view.tag_fields(
+            q, en, environment
         )
         any_tags = st.multiselect(
             t("任选条件 · 填写后至少满足一项", "Optional alternatives · match any"),
@@ -84,10 +84,6 @@ def filters(s, r, en):
             100000,
             q.get("min_units", 5),
         )
-        isolate = st.checkbox(
-            t("长尾验证按实例隔离（探索性）", "Hold out distinct objects (exploratory)"),
-            value=q.get("split_by") == "instance",
-        )
         if st.form_submit_button(t("应用条件", "Apply"), type="primary"):
             try:
                 conditions.validate({"tags": tags, "any_tags": any_tags, "max_points": cap})
@@ -106,7 +102,6 @@ def filters(s, r, en):
             except ValueError as exc:
                 st.error(str(exc))
                 return
-            s.update(tail_share=share)
             apply_filters(
                 s,
                 dict(
@@ -120,15 +115,12 @@ def filters(s, r, en):
                     min_samples=obs,
                     min_tracks=tracks,
                     min_units=units,
-                    split_by="instance" if isolate else "default",
                 ),
             )
             st.rerun()
 
 
 def apply_filters(s, query):
-    for k in ("tail_parent", "tail_stamp", "tail_result", "tail_combination"):
-        s.pop(k, None)
     sync(s, query)
 
 
@@ -295,7 +287,7 @@ def details(s, r, event, en):
                     cursor=-1,
                 )
                 st.toast(
-                    t("已保存到验收与复测", "Saved to Retest")
+                    t("已保存到案例库", "Saved to library")
                     + " · "
                     + saved["key"][:6]
                 )
@@ -387,25 +379,7 @@ def render(s, r, en):
             width=156,
             key=f"evt_order_{ds}_{gen}",
         )
-        st.space("stretch")
-        if s.get("tail_parent") is not None:
-            if st.button(t("返回长尾组合", "Back to combinations")):
-                sync(s, s.pop("tail_parent"))
-                s["show_tail"] = True
-                st.rerun()
-        else:
-            text = (
-                t("返回事件列表", "Back to events")
-                if s.get("show_tail")
-                else t("发现长尾组合", "Discover tail")
-            )
-            if st.button(text, icon=":material/travel_explore:"):
-                s["show_tail"] = not s.get("show_tail")
-                st.rerun()
     if classes != q.get("classes", []) or order != q.get("order", "priority"):
-        if classes != q.get("classes", []):
-            for k in ("tail_parent", "tail_stamp", "tail_result"):
-                s.pop(k, None)
         s.update(event_rank=0)
         q.update(classes=classes, order=order)
     selected_tags = q.get("tags", [])
@@ -418,31 +392,27 @@ def render(s, r, en):
     if (
         selected_tags
         or optional
-        or q.get("split_by") == "instance"
         or q.get("max_points")
         or q.get("codes")
         or q.get("uid")
         or q.get("min_frames", 1) > 1
     ):
         active = [
-            environment.label(k, en) if environment else tail_view.labels(en)[k]
+            environment.label(k, en) if environment else condition_view.labels(en)[k]
             for k in selected_tags
         ]
-        if q.get("split_by") == "instance":
-            active.append(t("长尾按实例隔离", "Hold out objects"))
         if optional:
             active.append(
-                "(" + (" or " if en else "或").join(tail_view.labels(en)[k] for k in optional) + ")"
+                "(" + (" or " if en else "或").join(condition_view.labels(en)[k] for k in optional) + ")"
             )
         if q.get("max_points"):
             active.append(t("真值点 ≤ ", "GT points ≤ ") + str(q["max_points"]))
         if q.get("uid"):
             active.append("#" + q["uid"])
-        if not s.get("show_tail"):
-            if set(q.get("codes", [])) != set(incidents.OBJECT_CODES):
-                active.extend(labels[k - 1] for k in q.get("codes", []))
-            if q.get("min_frames", 1) > 1:
-                active.append(t("片段 ≥ ", "Scans ≥ ") + str(q["min_frames"]))
+        if set(q.get("codes", [])) != set(incidents.OBJECT_CODES):
+            active.extend(labels[k - 1] for k in q.get("codes", []))
+        if q.get("min_frames", 1) > 1:
+            active.append(t("片段 ≥ ", "Scans ≥ ") + str(q["min_frames"]))
         if active:
             with st.container(horizontal=True, vertical_alignment="center"):
                 st.caption("　·　".join(active))
@@ -454,7 +424,7 @@ def render(s, r, en):
     if environment:
         problem = environment.problem(selected_tags, en, optional)
         if problem:
-            for k in ("event_stamp", "event_result", "tail_stamp", "tail_result"):
+            for k in ("event_stamp", "event_result"):
                 s.pop(k, None)
             st.warning(problem)
             available = set(environment.choices())
@@ -472,9 +442,6 @@ def render(s, r, en):
                 )
                 st.rerun()
             return
-    if s.get("show_tail"):
-        tail_view.render(s, r, en)
-        return
     result = incidents.cached(s, r)
     z, items = result["summary"], result["events"]
     flag = {
@@ -519,7 +486,7 @@ def render(s, r, en):
                     missed=t("去重漏分点", "Misses"),
                 ),
             )
-        tail_view.provenance(result.get("provenance"), en)
+        condition_view.provenance(result.get("provenance"), en)
     if not items:
         if not z["sample_size"]:
             st.info(

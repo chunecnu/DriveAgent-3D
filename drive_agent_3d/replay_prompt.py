@@ -69,17 +69,23 @@ _prompt = st.components.v2.component(
 )
 
 
-def replay_question(scope, count, enabled, placeholder=None, *, show_frame=False):
-    result = _prompt(data={"model": st.session_state.get("agent_model_selection", ""), "scope": scope, "enabled": enabled, "placeholder": placeholder, "showFrame": show_frame}, key="detection_prompt_" + scope,
-                     on_question_change=lambda: None)
+def replay_question(scope, count, enabled, placeholder=None, *, show_frame=False, snapshot_kind="fusion"):
+    result = _prompt(
+        data={"model": st.session_state.get("agent_model_selection", ""), "scope": scope,
+              "enabled": enabled, "placeholder": placeholder, "showFrame": show_frame,
+              "snapshotKind": snapshot_kind, "replyAck": st.session_state.get("replay_reply_ack")},
+        key="detection_prompt_" + scope, on_question_change=lambda: None,
+    )
     event = result.question
     if (not enabled or not isinstance(event, dict) or not event.get("id")
             or event["id"] == st.session_state.get("last_replay_question")):
         return None
     st.session_state.last_replay_question = event.get("id")
+    modes = {"motion"} if snapshot_kind == "motion" else {"orbit", "driver", "follow"}
     if (event.get("scope") != scope or type(event.get("index")) is not int
             or not 0 <= event["index"] < count or not isinstance(event.get("text"), str)
-            or not event["text"].strip() or event.get("mode") not in {"orbit", "driver", "follow"}):
+            or not event["text"].strip() or event.get("mode") not in modes):
+        st.session_state["replay_reply_ack"] = event["id"]
         st.warning("回放窗口已变化，请在当前窗口重新提问。")
         return None
     return event

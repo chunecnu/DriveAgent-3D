@@ -4,7 +4,7 @@ from html import escape
 
 import streamlit as st
 
-from .model_labels import model_label
+from .chat_markdown import assistant_markdown
 from .i18n import language, tr
 
 from .workspace_layout import divider
@@ -28,13 +28,19 @@ def prompt_starters(*, compact=False):
     }.get(task, ("当前可以查看哪些感知任务？", "打开语义分割页面"))
     if task == "分割评测":
         session = st.session_state.get("audit_sessions", {}).get(st.session_state.get("dataset_choice"), {})
+        if session.get("tab")=="motion":
+            prompts=(("motion analysis pedestrian moving","motion analysis car approach","open motion case 1")
+                if language()=="en" else ("动态目标分析 行人 运动","动态目标分析 汽车 相对接近","打开动态案例 1"))
+        if session.get("tab") == "impact":
+            topics = (session.get("impact_result") or {}).get("topics")
+            prompts = (
+                ("Impact analysis", "Open topic 1" if topics else "Export impact report HTML", "Export impact report PDF")
+                if language() == "en" else
+                ("分析错分影响", "打开第 1 个专题" if topics else "导出错分影响报告 HTML", "导出错分影响报告 PDF")
+            )
         if session.get("tab") == "events":
-            if session.get("show_tail"):
-                prompts = (("Open combination 1", "Discover pedestrian long tail", "Export PDF")
-                           if language() == "en" else ("打开第 1 个长尾组合", "发现行人长尾组合", "导出图文分析报告"))
-            else:
-                prompts = (("Find pedestrian sustained miss events", "Open event 1", "Discover pedestrian long tail")
-                           if language() == "en" else ("归并全验证集行人连续全漏事件", "查看当前事件证据", "发现行人长尾组合"))
+            prompts = (("Find pedestrian sustained miss events", "Open event 1", "Export PDF")
+                       if language() == "en" else ("归并全验证集行人连续全漏事件", "查看当前事件证据", "导出图文分析报告"))
     if task == "Waymo" and st.session_state.get("waymo_workspace") == "evaluation":
         prompts = ("比较两个模型在当前范围的 mIoU", "哪些类别的 IoU 提升最多？")
     buttons = "".join(f'<button type="button" data-drive-prompt="{escape(q, quote=True)}">{escape(q)}</button>' for q in prompts)
@@ -85,6 +91,10 @@ def show_messages(messages, *, dataset=None):
                         st.caption(f"SemanticKITTI · Seq. {page['序列']} · {scope}"
                                    if language() == "en" else
                                    f"SemanticKITTI · 序列 {page['序列']} · {scope}")
+                    elif message["role"] == "user" and page.get("视图") == "motion" and type(page.get("当前帧")) is int:
+                        scene = (page.get("当前动态事件") or {}).get("scene", "")
+                        frame = f"{page['当前帧']:06d}"
+                        st.caption(f"{scene} · Frame {frame}" if language() == "en" else f"{scene} · 第 {frame} 帧")
                     elif message["role"] == "user" and page.get("数据源") == "Waymo":
                         scene = page.get("提问时场景") or page.get("场景")
                         label = scene.removeprefix("segment-").removesuffix("_with_camera_labels") if isinstance(scene, str) else ""
@@ -93,8 +103,9 @@ def show_messages(messages, *, dataset=None):
                         st.caption(f"Waymo · {label}{frame}")
                     content = message["content"]
                     if message["role"] == "assistant" and isinstance(content, str):
-                        content = model_label(content)
-                    st.write(content)
+                        st.markdown(assistant_markdown(content))
+                    else:
+                        st.write(content)
                     if message.get("seg_eval"):
                         from .seg_eval.receipts import export_controls
                         export_controls(message["seg_eval"], language())

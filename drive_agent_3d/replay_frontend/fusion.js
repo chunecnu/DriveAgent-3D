@@ -119,6 +119,7 @@ const FusionDesk = (() => {
   }
 
   function sampledPoints(frame) {
+    if (frame.bevPoints) return frame.bevPoints;
     if (previewPoints.has(frame)) return previewPoints.get(frame);
     const points = [];
     for (const packet of (frame.miniClouds || frame.clouds)) {
@@ -159,8 +160,10 @@ const FusionDesk = (() => {
       mapTargets.push({id:box.id,x,y});
       ctx.strokeStyle = box.id===focus ? "#fff086" : box.color;
       ctx.lineWidth = box.id===focus ? 2.6 : 1.2;
+      if (box.dashed) ctx.setLineDash([3, 2]);
       ctx.beginPath(); face.forEach(([a,b],i)=>i ? ctx.lineTo(a,b) : ctx.moveTo(a,b));
       ctx.closePath(); ctx.stroke();
+      if (box.dashed) ctx.setLineDash([]);
     }
     ctx.fillStyle="#f7e6a0"; ctx.beginPath(); ctx.moveTo(cx,cy-5);
     ctx.lineTo(cx-3,cy+3);ctx.lineTo(cx+3,cy+3);ctx.closePath();ctx.fill();
@@ -206,6 +209,7 @@ const FusionDesk = (() => {
     el("fusion-heading").hidden = !data.fusion;
     band.hidden = !data.fusion || !data.frames.some(frame => frame.cameras?.length);
     el("fusion-map").hidden = !data.fusion || !mapOn;
+    renderBoxLegend(data.fusion ? (data.fusionMeta?.boxLegend ?? data.frames[0]?.boxLegend) : null);
     if (!data.fusion) return;
     if (previous?.focus !== data.focus || previous?.seekToken !== data.seekToken ||
         previous?.frames[0].detector !== data.frames[0].detector ||
@@ -215,7 +219,8 @@ const FusionDesk = (() => {
 
   window.driveAgentFusionStatus = scope => {
     if (!args?.fusion || args.queryScope !== scope || !activeFrame) return null;
-    return {scope, frame:activeNumber, selection:activeFrame.boxes.some(b=>b.id===focus) ? focus : ""};
+    return {scope,frame:activeFrame.local??activeNumber,scene:activeFrame.scene,
+      playlistPosition:activeFrame.playlistPosition,selection:activeFrame.boxes.some(b=>b.id===focus) ? focus : ""};
   };
 
   function displayFrame(frame, number, force=false) {
@@ -224,23 +229,54 @@ const FusionDesk = (() => {
     activeFrame=frame; activeNumber=number; focus=target;
     el("prev").disabled=frame===dataFrames[0];el("next").disabled=frame===dataFrames.at(-1);
     const count = source => frame.boxes.filter(b=>b.source===source).length;
-    el("fusion-source").textContent = observationLabel(frame.semanticSource) + "  ·  " + frame.pointCount.toLocaleString() + tr(" 点  ·  "," points  ·  ") +
+    const details = observationLabel(frame.semanticSource) + "  ·  " + frame.pointCount.toLocaleString() + tr(" 点  ·  "," points  ·  ") +
       count("annotation") + tr(" 标注框  /  "," GT boxes  /  ") + (frame.detectionMissing ? tr("预测未就绪","Predictions unavailable") : count("prediction")+tr(" 预测框"," predicted boxes"));
+    if (args.stream) {
+      const scan=frame.semanticScan, item=returnBuffers.get(scan.url);
+      const status=item?.unavailable ? tr("该帧数据不可用","Frame unavailable") :
+        !item?.buffer ? tr("正在读取点云…","Loading scan…") : details;
+      el("fusion-source").textContent=frame.scene+" · "+status;
+    } else el("fusion-source").textContent=details;
     const selected = frame.boxes.find(b=>b.id===target);
     const badge = el("fusion-selection");
     badge.hidden = !selected;
     if (selected) {
       const center = mix(selected.corners[0],selected.corners[7],.5);
-      badge.textContent = selected.id+"  "+selected.name+"  ·  "+Math.hypot(center[0]-frame.ego[0],center[1]-frame.ego[1]).toFixed(1)+" m  ×";
+      const score = Number.isFinite(selected.score) ? "  ·  "+(selected.score*100).toFixed(1)+"%" : "";
+      badge.textContent = selected.id+"  "+boxName(selected)+score+"  ·  "+Math.hypot(center[0]-frame.ego[0],center[1]-frame.ego[1]).toFixed(1)+" m  ×";
     }
     renderCameras(); drawMap();
     parent.postMessage({type:"driveagent:fusion-frame", ...window.driveAgentFusionStatus(args.queryScope)}, location.origin);
   }
 
+  function boxName(box) {
+    return box.label ? tr(box.label, box.name.replaceAll("_", " ")) : observationLabel(box.name);
+  }
+
+  function renderBoxLegend(items) {
+    const legend = el("box-legend");
+    legend.hidden = !items?.length;
+    if (legend.hidden) {
+      legend.open = false;
+      return;
+    }
+    el("box-legend-items").replaceChildren(...items.map(item => {
+      const li = document.createElement("li");
+      const swatch = document.createElement("i");
+      swatch.style.setProperty("--box-tint", item.color);
+      swatch.toggleAttribute("data-dashed", !!item.dashed);
+      const name = document.createElement("span");
+      name.textContent = boxName(item);
+      li.append(swatch, name);
+      return li;
+    }));
+  }
+
   function refreshAppearance(){
+    if (activeFrame) renderBoxLegend(args.fusionMeta?.boxLegend ?? args.frames[0]?.boxLegend);
     el("camera-collapse").textContent = grid.hidden ? tr("展开","Expand") : tr("收起","Collapse");
     if(activeFrame)displayFrame(activeFrame, activeNumber, true);
   }
   refreshAppearance();
-  return {configure, displayFrame, refreshAppearance, selected: () => focus};
+  return {configure, displayFrame, refreshAppearance, boxName, selected: () => focus};
 })();

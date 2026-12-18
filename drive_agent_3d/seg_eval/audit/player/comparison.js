@@ -1,6 +1,6 @@
 'use strict';
 // m is the native scan order, three bytes per point: annotated class, prediction, view status.
-// Status is relative to the selected case (or a retest). Equality is always computed from labels.
+// Status is relative to the selected case. Equality is always computed from labels.
 function compareLabels(m, k, whole) {
   const matrix=new Uint32Array(k*k), status=new Uint32Array(5);
   const from=new Uint32Array(k), to=new Uint32Array(k), hits=new Uint32Array(k);
@@ -81,9 +81,9 @@ const evidence=(()=>{
       [3,tr('正确','Correct'),args.colors[3]],
       [1,tr('错误','Wrong'),args.colors[1]],
       [0,tr('忽略','Ignored'),args.colors[0]]
-    ]:args.legend.map(([word,color],i)=>[args.retest?[1,3,4][i]:i+1,word,color]);
+    ]:args.legend.map(([word,color],i)=>[i+1,word,color]);
     // A slice contains only misses. A missing hit mask does not mean zero hits.
-    const visible=whole()||args.retest ? list : list.filter(([a])=>{
+    const visible=whole() ? list : list.filter(([a])=>{
       if(args.caseType==='object')return a===1||a===3;
       if(args.caseType==='pair')return a===4;
       return a===(['fp','cell'].includes(args.caseType)?2:1);

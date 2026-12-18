@@ -1,4 +1,6 @@
 """Shared DriveAgent tools available from every workspace."""
+
+import json
 from contextlib import closing
 from functools import partial
 import os
@@ -219,17 +221,40 @@ def camera_tool(page):
     return set_vehicle_view
 
 
-def platform_agent(model, page, adapter=None, *, prompt="", reply_lang=None):
+def platform_agent(model, page, adapter=None, *, prompt="", reply_lang=None, evidence=None):
     from .occupancy_errors import query_occupancy_confusions
     from .semantickitti_case_controls import CASE_GUIDANCE, case_tools, measured_case_reply
     from .seg_eval.agent import GUIDANCE as EVAL_GUIDANCE, agent_tools
     from .seg_eval.audit import agent as audits
     import re
     if page and (page.get("页面") == "分割评测" or page.get("评测模型")):
+        motion_guidance = ""
+        if page.get("视图") == "motion":
+            motion_guidance = (
+                "用户正在动态目标分析页。以本轮页面快照中的模型、选中实例和提问画面为准。"
+                "问「这帧」「这个案例」「为什么漏分」「和前后帧有什么不同」时，如果没有随本轮附带的帧证据，调用 segmentation_audit action=motion_frame，"
+                "通常让 rank、frame 保持空值，沿用本轮画面。只有明确说最差帧才用 motion_evidence。"
+                "指出真值点数、命中点数、主要错类、漏分的空间分布和邻帧变化。"
+                "将可观察现象与待验证解释分开。只有工具提供遮挡候选等证据才描述，不能断言物理原因或训练缺陷。"
+                "问「其他速度区间」「哪个速度段漏得更多」时，如果没有随本轮附带的速度统计，调用 motion_speeds 读取同模型同范围的各速度段，"
+                "结合样本量对照漏分数量和召回率。无样本组写无观测。仅要求查询或对照时保持页面筛选及案例不变。"
+                "用户明确要求切换筛选或打开案例时才调用 motion 或 motion_open。"
+                "先给结论，用紧凑的表格列齐用户要求的数据。避免在表格、图和总结里重复同一组数字。"
+                "用户要求展开时提供完整细节。"
+            )
+        if evidence:
+            motion_guidance += (
+                "下列是服务器按提问时画面读取的本地实测结果，等价于同名工具的输出。"
+                "如果这些证据已覆盖问题，直接据此回答，无需重复调用工具。"
+                "提问指向别的模型、案例、帧段、未覆盖的字段，或要求操作界面时，调用对应工具。"
+                "六档速度统计以它自己的实例帧、点数和评测范围为准。"
+                "用帧号明确区分提问时的画面与上轮画面。\n"
+                + json.dumps(evidence, ensure_ascii=False, separators=(",", ":"))
+            )
         return Agent(name=APP_NAME, model=model, tools=audits.tools(page),
-                     instructions=f"{audits.GUIDANCE} 当前评测上下文 {page}。依据工具输出回答。")
+                     instructions=f"{audits.GUIDANCE} {motion_guidance} 当前评测上下文 {page}。依据实测证据回答。")
     evaluations = agent_tools(prompt)
-    audit_intent = bool(re.search(r"无监督聚类|失效模式发现|成功样本对照|成功对照|自动归因|跨版本回归|cluster failures|matched controls|version regression|批量评测|分割诊断|分割巡检|seg audit|BC[- ]?\d+|批量导出|案例库|批量复测|复测结果|长尾|归并.*事件|全漏事件|事件分析|事件证据|失效事件|long.tail|(?:open|find|save) (?:[a-z]+ )*events?|bad\s*case.*挖掘|自动挖掘", prompt, re.I))
+    audit_intent = bool(re.search(r"错分影响|动静态错分|错分严重程度|impact analysis|批量评测|分割诊断|分割巡检|seg audit|BC[- ]?\d+|批量导出|案例库|归并.*事件|全漏事件|动态目标|动态案例|motion analysis|motion case|事件分析|事件证据|失效事件|(?:open|find|save) (?:[a-z]+ )*events?|bad\s*case.*挖掘|自动挖掘", prompt, re.I))
     if audit_intent:
         evaluations = [*evaluations, *audits.tools(page or {})]
         EVAL_GUIDANCE += audits.GUIDANCE

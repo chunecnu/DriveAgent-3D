@@ -36,14 +36,8 @@ How can I inspect one prediction archive against ground truth and export all mat
 2. **Overview** shows coverage, class metrics and the class with the most missed points. Select a row for the worst scan by missed points. **Breakdown** provides range, direction, height, density, confusion and temporal views.
 3. In **Cases → Filters**, select categories and error types, sort and optionally keep only the top case for each identity. Observation criteria apply before forming tracks. Missing scans and scene changes break continuity. Point scores use the entire selected scope.
 4. Select a case and choose **Compare** for synchronized GT, predictions and errors. Adjust context in **View**. Rectangle selection includes all depths. Camera overlays require local data and calibrations.
-5. **Save case** stores frozen masks locally or for this remote session. In **Acceptance & retest**, select criteria and candidate results. **View changes** marks repaired, new and remaining errors in green, red and purple. Unavailable scans never count as fixes.
+5. **Save case** stores the selected case on the workstation or in this browser session. Use **Saved cases** to revisit the original.
 6. Use **Export** for all matching cases. CSV, Parquet, Excel and JSON contain full tables. Ask “export PDF” or “export HTML” in Evaluation for an illustrated review. The first page links to the findings, range and density, scan examples and follow-up checks. The current case can be placed first. Hide the cases section to omit scan images. PDF exports include optional deep dives with a linked index of findings, charts, and evidence. Offline HTML adds up to 100 expandable source rows per table. This preview limit does not affect the analysis. Excel offers an illustrated cover and ZIP exports can include report.html. Cases may overlap. Use class FN totals for point counts.
-
-**Diagnostics**
-
-1. **Discovery** groups continuous missed-point episodes on the same track. Select a cluster to replay its representative. Noise and episodes outside existing object rules are candidates for review. Check track counts and refit stability.
-2. **Matched controls** compares the focus scan with up to five other tracks of the same class matched on range, bearing and point count. Controls need at least 95% recall and higher recall than the target. Three valid controls are required for an exploratory lead. Associations cannot establish causality.
-3. **Version regression** compares candidate B against the archive A in the header. Review paired coverage before interpreting B minus A. Inspect fixed, new and persistent errors in a whole frame or an event. An episode above the recall threshold may still contain missed points. Waymo tracks are estimated. SemanticKITTI blocks describe a single sequence. Each panel offers a complete JSON download.
 
 **Incidents**
 
@@ -53,9 +47,9 @@ Environment options require evidence on valid scans. nuScenes keywords cover who
 
 **Event span** includes every scan between the merged endpoints, even after recovery. **Longest complete miss** counts the longest uninterrupted run with zero correct points for that object.
 
-Choose a class and open **Conditions**. Combine required filters with a group of alternatives. A scan must match every required tag and at least one selected alternative. Range intervals include only the lower endpoint. Ahead means x > 0. Front is a 90° sector. Choose Any missed point separately to include even high-recall observations. Check sampling support and select an onset, worst or observed recovery scan. A dash means recovery was unobserved. Time blocks from one sequence are exploratory. Discovery retains the selected observations including successes. Select a candidate to check gaps against controls matched by range, point count or both. A dash means no matched comparison. Holding out distinct objects may still reuse scenes.
+Choose a class and open **Conditions**. Combine required filters with a group of alternatives. A scan must match every required tag and at least one selected alternative. Range intervals include only the lower endpoint. Ahead means x > 0. Front is a 90° sector. Choose Any missed point separately to include even high-recall observations. Check sampling support and select an onset, worst or observed recovery scan. A dash means recovery was unobserved. Time blocks from one sequence are exploratory.
 
-Try `Discover pedestrian long tail`, `Open combination 1` and `Open event 1` in order. Return to the event list to save the event. In **Acceptance & retest**, choose saved regions or select all and specify a candidate. Read the unique counts within each reference revision, class and error direction. Only aligned scans count. Browser sessions can store 50 cases totaling 64 MiB. Clips over 200 scans are split into parts and retested as one case. Export the event evidence, tail findings, retest groups or individual cases as needed.
+Try `Open event 1` and `Save event 1`. Use **Saved cases** to revisit the event. Select **Event evidence** in the export dialog to include merged incidents.
 
 Try `Seg audit pedestrian BC-11`, `Open case 2`, `Inspect`, `Similar`, `Save` and `Export Parquet`. SemanticKITTI uses native instance IDs, nuScenes uses unique same-class matches inside annotation boxes, and Waymo uses estimates from clustering and ego poses. Compare results within one taxonomy.
 
@@ -63,7 +57,7 @@ Try `Seg audit pedestrian BC-11`, `Open case 2`, `Inspect`, `Similar`, `Save` an
 
 How can I compare model archives and export selected results?
 
-Try `seg eval nuscenes bicycle distance`, `seg eval semantickitti car density` or `seg eval waymo pedestrian distance`. These shortcuts run locally. To find regressions, ask the Agent to rank bicycles in scene-0018 with lower recall for three or more consecutive frames within 30 m in front. Ask about the first case's timeline, newly missed labels or a retest against named archives.
+Try `seg eval nuscenes bicycle distance`, `seg eval semantickitti car density` or `seg eval waymo pedestrian distance`. These shortcuts run locally. To find regressions, ask the Agent to rank bicycles in scene-0018 with lower recall for three or more consecutive frames within 30 m in front. Ask about the first case's timeline or newly missed labels.
 
 Click **Export report** under an evaluation reply. Select sections and download an Excel workbook, offline HTML, CSV or JSON. Multiple CSVs download as a ZIP. Reports reuse the measurements of the chosen reply. To request an immediate download button, append “export Excel”.
 

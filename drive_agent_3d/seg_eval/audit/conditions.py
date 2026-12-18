@@ -339,9 +339,9 @@ class Context:
                     labels.add("turning")
                 self.available["ego"] += 1
             prev = (scene, n, stamp, pose) if pose is not None else None
-            self.frames[scene, n] = dict(tags=labels, pose=pose, vehicles=[], count=0)
+            self.frames[scene, n] = dict(stamp=stamp, tags=labels, pose=pose, vehicles=[], count=0)
         for scene, n, cls, uid, x, y in db.execute(
-            "SELECT scene,n,cls,id,x,y FROM objects"
+            "SELECT f.scene,f.n,f.cls,f.id,f.x,f.y FROM objects f WHERE 1=1" + where, args
         ):
             f = self.frames.get((scene, n))
             if not f or names[cls] not in TRAFFIC_LABELS:

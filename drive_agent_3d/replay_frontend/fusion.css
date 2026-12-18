@@ -25,3 +25,24 @@ body.fusion #inspection,body.fusion #hint {display:none}
 body.fusion #viewer {border-radius:0}
 @media(max-width:560px){#camera-grid {grid-template-columns:repeat(6,minmax(84px,1fr));overflow-x:auto;scrollbar-width:thin}#fusion-map{width:118px}#fusion-heading{min-height:26px}}
 @media(max-height:330px){body.fusion #camera-grid{max-height:55px}#fusion-map{width:94px}body.fusion .sensor-heading,body.fusion #fusion-heading{min-height:22px}}
+
+#box-legend { position:relative; flex:none; z-index:8; }
+#box-legend summary {
+  white-space:nowrap; cursor:pointer; color:var(--ink); font-size:11px;
+  border:1px solid var(--rule); border-radius:3px; background:var(--quiet); padding:3px 7px;
+}
+#box-legend-items {
+  position:absolute; inset:calc(100% + 6px) 0 auto auto;
+  width:min(236px,78vw); box-sizing:border-box; list-style:none;
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px;
+  margin:0; padding:10px 12px; background:var(--panel); color:var(--ink);
+  border:1px solid var(--rule); border-radius:5px; box-shadow:0 5px 16px #0002;
+}
+#box-legend-items li { display:flex; align-items:center; gap:7px; min-width:0; font-size:11px; }
+#box-legend-items li span { overflow-wrap:anywhere; }
+#box-legend-items li i {
+  width:15px; flex:none; border-top:2px solid var(--box-tint);
+  filter:brightness(.8);
+}
+[data-drive-tone=dark] #box-legend-items li i { filter:none; }
+#box-legend-items li i[data-dashed] { border-top-style:dashed; }

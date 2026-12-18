@@ -62,6 +62,7 @@ function installWorkbench(config) {
     const sectionOf = el => {
         if (el.querySelector(".model-link")) return "models";
         const keyed = [el.className, ...Array.from(el.querySelectorAll('[class*="st-key-"]'), n => n.className)].join(' ');
+        if (/st-key-fusion_(semantic|annotations|predictions|score|detection_classes|playback_mode|playlist)\b/.test(keyed)) return "layers";
         if (/st-key-(sk_inference_mode|sk_gpu|detection_models|fusion_seg_model|detect_model)/.test(keyed)) return "models";
         if (/st-key-sk_review/.test(keyed)) return "inspect";
         if (/st-key-seg_(cases|diagnostics)/.test(keyed)) return keyed.includes("seg_cases") ? "cases" : "inspect";

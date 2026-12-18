@@ -25,6 +25,7 @@ class SceneStreamTests(unittest.TestCase):
             for i in range(len(line)):
                 self.assertEqual(line.position(*line.address(i)), i)
             self.assertEqual(line.offsets, (0, 2, 4))
+            self.assertAlmostEqual(line.duration_s, .75)
             timing = np.frombuffer(b64decode(line.delays), dtype="<u4")
             np.testing.assert_array_equal(timing, [0, 100000, 500000, 150000])
             for invalid in ([], ["a", "a"]):
