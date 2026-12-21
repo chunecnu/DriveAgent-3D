@@ -90,7 +90,8 @@ def show_lidar(root, context, lidar, camera_mode):
     scans = None
     prediction_sources = {f"{name} 预测框": name for name in DETECTORS}
     source = st.sidebar.radio("空间问答依据", [*prediction_sources, "原始标注框"],
-                              index=DETECTORS.index(st.session_state.get("active_detector", "CenterPoint")),
+                              index=(len(prediction_sources) if st.query_params.get("box_source") == "annotation"
+                                     else DETECTORS.index(st.session_state.get("active_detector", "CenterPoint"))),
                               key="qa_evidence")
     detector = prediction_sources.get(source)
     layer = "prediction" if detector else "annotation"

@@ -132,6 +132,14 @@ st.session_state["_studio_dataset"] = dataset
 st.session_state["active_workspace"] = task or source
 if not public_site() or chat_enabled():
     model_shortcut(select_agent_model(settings, discover=settings.open, public=public_site()))
+    if chat_enabled() and dataset in {"semantickitti", "waymo"} and not audit_selected:
+        english = st.session_state.get("ui_language") == "en"
+        settings.toggle(
+            "Use selected GPT for replay commands" if english else "回放指令也由所选 GPT 解析",
+            key="replay_use_model",
+            help=("Off by default. Enable to use model tool calls for quick commands as well. Uses GPT budget."
+                  if english else "默认优先执行快捷指令。开启后，逐帧最近车辆、跨场景跳转和点数查询也使用模型工具调用，消耗 GPT 额度。"),
+        )
 if public_site():
     public_settings(settings, dataset, st.session_state.get("ui_language") == "en")
 if audit_selected:

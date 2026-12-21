@@ -142,6 +142,55 @@ def frame_details(s, out, k, frame):
     }
 
 
+def grid_table(data, en=False):
+    """Render observed cells from the exact motion query without asking GPT to transcribe them."""
+    from .conditions import RANGES, DENSITIES
+
+    edges = (0, *data["speed_edges"])
+    bands = {
+        band: f"[{lo:g}, {hi:g})" for band, lo, hi in zip(mo.BANDS, edges, edges[1:])
+    }
+    bands["rapid"] = f"≥{edges[-1]:g}"
+    bands["unknown"] = "Unknown" if en else "未知"
+    result = [
+        "Observed groups · fewer than 30 observations marked * for review only."
+        if en else "有观测的分组 · * 表示少于 30 次实例帧观测，仅作样本量提示。",
+        "",
+        "| Range (m) | Speed (m/s) | GT per target | Observations | GT | Hits | Full misses | Full miss rate | Point recall |"
+        if en else "| 水平距离 (m) | 速度 (m/s) | 实例点数 | 观测数 | 真值点 | 命中点 | 全漏次数 | 全漏率 | 点级召回率 |",
+        "|:--|:--|:--|--:|--:|--:|--:|--:|--:|",
+    ]
+    for x in data["grid"]:
+        n = x["observations"]
+        result.append(
+            f'| {RANGES[x["range_bin"]]} | {bands[x["state"]]} | {DENSITIES[x["density_bin"]]} '
+            f'| {n}{" ∗" if n < 30 else ""} | {x["gt"]} | {x["hits"]} | {x["full_misses"]} '
+            f'| {x["full_miss_pct"]:.2f}% | {x["recall"]:.2f}% |'
+        )
+    return "\n".join(result)
+
+
+def grid_brief(data):
+    """Use compact rows to preserve every measured cell in the tool response."""
+    fields = ("range_bin", "state", "density_bin", "observations", "gt", "hits", "full_misses",
+              "full_miss_pct", "recall", "mean_recall")
+    cells = data["grid"]
+    return {
+        "note": "Complete table rendered automatically. Explain key findings only. "
+                "Low support marker <30 observations, not a significance test. "
+                "Indices zero-based, bins left inclusive, recall values in percent.",
+        "distance_edges": data["distance_edges"],
+        "speed_edges": data["speed_edges"],
+        "point_edges": data["point_edges"],
+        "columns": fields,
+        "rows": [[x[k] if k not in fields[-3:] else round(x[k], 4) for k in fields] for x in cells],
+        "totals": {k: sum(x[k] for x in cells) for k in ("gt", "hits", "full_misses", "missed")},
+        "observations": sum(x["observations"] for x in cells),
+        "small_groups": sum(x["observations"] < 30 for x in cells),
+        "groups": len(cells),
+    }
+
+
 def follow(s, action, rank, offset, limit, *, frame=None, page=None):
     out = s.get("motion_result")
     if not out or out["spec"] != s.get("spec"):

@@ -221,7 +221,7 @@ def camera_tool(page):
     return set_vehicle_view
 
 
-def platform_agent(model, page, adapter=None, *, prompt="", reply_lang=None, evidence=None):
+def platform_agent(model, page, adapter=None, *, prompt="", reply_lang=None, evidence=None, tables=None):
     from .occupancy_errors import query_occupancy_confusions
     from .semantickitti_case_controls import CASE_GUIDANCE, case_tools, measured_case_reply
     from .seg_eval.agent import GUIDANCE as EVAL_GUIDANCE, agent_tools
@@ -232,6 +232,8 @@ def platform_agent(model, page, adapter=None, *, prompt="", reply_lang=None, evi
         if page.get("视图") == "motion":
             motion_guidance = (
                 "用户正在动态目标分析页。以本轮页面快照中的模型、选中实例和提问画面为准。"
+                "查询当前条件下距离、速度和实例点数的交叉分组时用 motion_grid。"
+                "若工具提示完整表格将自动展示，只概括重点和支持度，不要重复输出表格，避免截断。"
                 "问「这帧」「这个案例」「为什么漏分」「和前后帧有什么不同」时，如果没有随本轮附带的帧证据，调用 segmentation_audit action=motion_frame，"
                 "通常让 rank、frame 保持空值，沿用本轮画面。只有明确说最差帧才用 motion_evidence。"
                 "指出真值点数、命中点数、主要错类、漏分的空间分布和邻帧变化。"
@@ -251,7 +253,7 @@ def platform_agent(model, page, adapter=None, *, prompt="", reply_lang=None, evi
                 "用帧号明确区分提问时的画面与上轮画面。\n"
                 + json.dumps(evidence, ensure_ascii=False, separators=(",", ":"))
             )
-        return Agent(name=APP_NAME, model=model, tools=audits.tools(page),
+        return Agent(name=APP_NAME, model=model, tools=audits.tools(page, tables=tables, en=reply_lang == "en"),
                      instructions=f"{audits.GUIDANCE} {motion_guidance} 当前评测上下文 {page}。依据实测证据回答。")
     evaluations = agent_tools(prompt)
     audit_intent = bool(re.search(r"错分影响|动静态错分|错分严重程度|impact analysis|批量评测|分割诊断|分割巡检|seg audit|BC[- ]?\d+|批量导出|案例库|归并.*事件|全漏事件|动态目标|动态案例|motion analysis|motion case|事件分析|事件证据|失效事件|(?:open|find|save) (?:[a-z]+ )*events?|bad\s*case.*挖掘|自动挖掘", prompt, re.I))

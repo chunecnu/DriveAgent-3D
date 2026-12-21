@@ -126,7 +126,9 @@ async def run_turn(view, messages, agent_factory=build_agent, *, model_name=None
         adapter = agent_factory(view, model) if agent_factory else None
         prompt = messages[-1]["content"]
         reply_lang = reply_lang or reply_preferences(prompt)[0]
-        agent = platform_agent(model, page, adapter, prompt=prompt, reply_lang=reply_lang, evidence=proof)
+        tables = {}
+        agent = platform_agent(model, page, adapter, prompt=prompt, reply_lang=reply_lang,
+                               evidence=proof, tables=tables)
         agent.instructions += f" 本轮使用 OpenAI Responses API，模型 ID 为 {model_name}。"
         preferred = "English" if reply_lang == "en" else "Simplified Chinese"
         agent.instructions += (
@@ -145,5 +147,8 @@ async def run_turn(view, messages, agent_factory=build_agent, *, model_name=None
                     previous_page.update({key: case[key] for key in ("scene", "uid", "category") if key in case})
                 content = f"〔提问时的页面上下文 {previous_page}〕\n{content}"
             history.append({"role": message["role"], "content": content})
-        return await run_with_progress(agent, history, progress=progress,
-                                       has_evidence=bool(proof), hosted=hosted)
+        answer = await run_with_progress(agent, history, progress=progress,
+                                         has_evidence=bool(proof), hosted=hosted)
+        if tables:
+            return "\n\n".join([answer or "", *tables.values()])
+        return answer

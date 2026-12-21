@@ -656,7 +656,7 @@ def run(
     raise ValueError("Unknown operation")
 
 
-def tools(page):
+def tools(page, *, tables=None, en=False):
     # Keep Streamlit's session context when the SDK invokes the tool.
     @function_tool
     async def segmentation_audit(
@@ -718,12 +718,18 @@ def tools(page):
         allowed = run.__kwdefaults__
         try:
             ds = (dataset or current_dataset(page)).lower()
-            return run(
+            result = run(
                 ds,
                 action,
                 page=page,
                 **{k: v for k, v in kwargs.items() if k in allowed and k != "page"},
             )
+            if action == "motion_grid" and tables is not None and len(result["grid"]) > 10:
+                from .motion_agent import grid_brief, grid_table
+
+                tables["motion_grid"] = grid_table(result, en)
+                return grid_brief(result)
+            return result
         except (
             OSError,
             ValueError,

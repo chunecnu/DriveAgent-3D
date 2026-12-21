@@ -36,7 +36,12 @@ def render_general_chat(context=None, *, analysis=None, agent_factory=None, repl
         lang, command = reply_preferences(prompt)
         progress = ChatProgress(lang)
         answer = None
-        if local_reply is not None:
+        # Opt-in only. Keep deterministic, zero-cost replay actions as the default.
+        use_model = (online and agent_factory is not None
+                     and (context or {}).get("数据源") in {"SemanticKITTI", "Waymo"}
+                     and not (context or {}).get("评测模型")
+                     and st.session_state.get("replay_use_model", False))
+        if local_reply is not None and not use_model:
             progress("collecting")
             answer = local_reply(command, lang, frame_number=numbers[event["index"]] if event else None)
             if answer is None and not online and not command.lower().startswith(('分割评测','seg eval','单模型','seg solo','导出','export')):

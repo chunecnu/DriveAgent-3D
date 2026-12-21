@@ -86,6 +86,19 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(current["query"]["uid"], "17")
         self.assertEqual(current["summary"]["observations"], 0)
 
+    def test_motion_grid_rendering_preserves_counts_and_bin_boundaries(self):
+        from drive_agent_3d.seg_eval.audit import motion as mo, motion_agent as ma
+        cells = [dict(range_bin=2, state=state, density_bin=3, **mo.stats([n, n*30, n*15, 1, n*50]))
+                 for state, n in (("slow", 29), ("rapid", 30), ("unknown", 2))]
+        data = dict(grid=cells, speed_edges=mo.edges("person"), point_edges=mo.DENSITY, distance_edges=mo.RANGE)
+        table = ma.grid_table(data)
+        self.assertIn("20-30 | [0.3, 1) | 21-50 | 29 ∗ | 870 | 435 | 1 | 3.45% | 50.00%", table)
+        self.assertIn("≥4 | 21-50 | 30 |", table)
+        self.assertIn("Unknown", ma.grid_table(data, en=True))
+        brief = ma.grid_brief(data)
+        self.assertEqual((brief["observations"], brief["small_groups"], brief["groups"]), (61, 2, 3))
+        self.assertEqual(len(brief["rows"]), 3)
+
     def test_motion_followup_tools_use_question_frame_and_read_only_speed_bands(self):
         agent.run(DS, "motion", model="old", category="person", motion_state="unknown")
         s = agent.state(DS)
