@@ -38,7 +38,10 @@ def observations(model):
         return out
 
 
-def summarize(by_model, distance, minimum):
+def summarize(by_model, distance, minimum, *, min_points=1):
+    """Apply the point floor before grouping, so sparse frames never bridge two runs."""
+    if type(min_points) is not int or min_points < 1:
+        raise ValueError("Expected a positive minimum number of points.")
     common = set.intersection(*(set(rows) for rows in by_model.values()))
     reference = next(iter(by_model.values()))
     eligible = set()
@@ -53,7 +56,7 @@ def summarize(by_model, distance, minimum):
                 or abs(base["time"] - row["time"]) > 1e-6
             ):
                 raise ValueError(f"Observation mismatch: {key}")
-        if not 0 <= base["distance"] < distance or base["points"] < 1:
+        if not 0 <= base["distance"] < distance or base["points"] < min_points:
             continue
         eligible.add(key[:2])
         if all(
@@ -130,11 +133,18 @@ def main():
     parser.add_argument("--distance", type=float, default=30)
     parser.add_argument("--minimum", type=int, default=3)
     parser.add_argument(
+        "--min-points", type=int,
+        help="Minimum associated GT points per observation (default 1). "
+             "Applies to the search, not the fixed --verify-example window.",
+    )
+    parser.add_argument(
         "--verify-example",
         action="store_true",
         help="Check original points for scene-0931, frames 9–26",
     )
     args = parser.parse_args()
+    if args.min_points is not None and args.min_points < 1:
+        parser.error("--min-points must be a positive integer")
     models = list(dict.fromkeys(args.model or catalog.registry(DATASET)))
     if (
         len(models) < 2
@@ -146,7 +156,9 @@ def main():
             "Select at least two models, a positive finite distance and at least one frame"
         )
     by_model = {name: observations(name) for name in models}
-    result = summarize(by_model, args.distance, args.minimum)
+    result = summarize(by_model, args.distance, args.minimum, min_points=args.min_points or 1)
+    if args.min_points is not None:
+        result["minimum_points"] = args.min_points
     if args.verify_example:
         result["example"] = verify_example(by_model)
     print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))

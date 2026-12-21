@@ -1,0 +1,113 @@
+{
+  "models": [
+    "LitePT-S · RangeProto · epoch 140",
+    "LitePT-S · Baseline · epoch 43",
+    "SPVCNN · Baseline · epoch 57",
+    "SPVCNN · RangeProto · epoch 61",
+    "PTv3 · RangeProto · epoch 41"
+  ],
+  "distance_lt_m": 30,
+  "common_observations": 29530,
+  "results": [
+    {
+      "min_points": 1,
+      "min_contiguous": 3,
+      "eligible_instances": 1475,
+      "shared_episodes": 109,
+      "affected_instances": 96,
+      "affected_scenes": 42,
+      "episode_observations": 488,
+      "episode_gt_points": 2232
+    },
+    {
+      "min_points": 1,
+      "min_contiguous": 5,
+      "eligible_instances": 1475,
+      "shared_episodes": 32,
+      "affected_instances": 31,
+      "affected_scenes": 19,
+      "episode_observations": 237,
+      "episode_gt_points": 1032
+    },
+    {
+      "min_points": 3,
+      "min_contiguous": 3,
+      "eligible_instances": 1439,
+      "shared_episodes": 51,
+      "affected_instances": 43,
+      "affected_scenes": 25,
+      "episode_observations": 213,
+      "episode_gt_points": 1549
+    },
+    {
+      "min_points": 3,
+      "min_contiguous": 5,
+      "eligible_instances": 1439,
+      "shared_episodes": 12,
+      "affected_instances": 12,
+      "affected_scenes": 9,
+      "episode_observations": 86,
+      "episode_gt_points": 468
+    },
+    {
+      "min_points": 5,
+      "min_contiguous": 3,
+      "eligible_instances": 1331,
+      "shared_episodes": 21,
+      "affected_instances": 20,
+      "affected_scenes": 13,
+      "episode_observations": 76,
+      "episode_gt_points": 904
+    },
+    {
+      "min_points": 5,
+      "min_contiguous": 5,
+      "eligible_instances": 1331,
+      "shared_episodes": 1,
+      "affected_instances": 1,
+      "affected_scenes": 1,
+      "episode_observations": 10,
+      "episode_gt_points": 107
+    },
+    {
+      "min_points": 10,
+      "min_contiguous": 3,
+      "eligible_instances": 990,
+      "shared_episodes": 6,
+      "affected_instances": 6,
+      "affected_scenes": 4,
+      "episode_observations": 20,
+      "episode_gt_points": 400
+    },
+    {
+      "min_points": 10,
+      "min_contiguous": 5,
+      "eligible_instances": 990,
+      "shared_episodes": 0,
+      "affected_instances": 0,
+      "affected_scenes": 0,
+      "episode_observations": 0,
+      "episode_gt_points": 0
+    },
+    {
+      "min_points": 20,
+      "min_contiguous": 3,
+      "eligible_instances": 656,
+      "shared_episodes": 2,
+      "affected_instances": 2,
+      "affected_scenes": 2,
+      "episode_observations": 6,
+      "episode_gt_points": 212
+    },
+    {
+      "min_points": 20,
+      "min_contiguous": 5,
+      "eligible_instances": 656,
+      "shared_episodes": 0,
+      "affected_instances": 0,
+      "affected_scenes": 0,
+      "episode_observations": 0,
+      "episode_gt_points": 0
+    }
+  ]
+}
