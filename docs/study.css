@@ -40,3 +40,4 @@
 @media(max-width:800px){.s-board{grid-template-columns:minmax(0,1fr);gap:12px}#s-review{width:94%}#s-review img{height:min(58vw,390px)}#s-review .s-row,#s-review .s-nav{gap:6px 10px}#s-review .s-pad,#s-review .s-qa{padding:11px}#s-review .s-nav b{width:100%}#s-review button{padding:6px 8px}#s-pos{font-size:13px}#s-review #s-feed{max-height:55vh}}
 
 #s-scope,.s-answer,.s-self{overflow-wrap:anywhere}
+.s-loading{display:grid;align-items:center;height:clamp(300px,43vh,550px);padding:16px;text-align:center;color:#e3efee;background:#18262d}

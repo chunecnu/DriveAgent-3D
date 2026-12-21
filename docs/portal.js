@@ -6,21 +6,25 @@
   // identifier out of the directory request, even when a tab stays open.
   const until = Date.parse('2026-12-23T00:00:00+08:00');
   const directoryUrl='https://raw.githubusercontent.com/chunecnu/DriveAgent-3D/demo-connection/session.json';
-  let origin=primary, checked=0, resolving;
+  let origin=primary, checked=0, lastIssue=0, resolving;
   const alternate='https://api.github.com/repos/chunecnu/DriveAgent-3D/contents/session.json?ref=demo-connection';
   async function readSession(fallback=false) {
     const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),4400);
     try {
-      const url=fallback?alternate:directoryUrl+'?v='+Math.floor(Date.now()/30000);
+      // GitHub's raw CDN may retain the previous lease after rotation.
+      const slot=Math.floor(Date.now()/30000);
+      const url=fallback?directoryUrl+'?v='+slot:alternate+'&t='+slot;
       const res=await fetch(url,{
-        headers:fallback?{Accept:'application/vnd.github.raw+json'}:{},
+        headers:fallback?{}:{Accept:'application/vnd.github.raw+json'},
         credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',signal:controller.signal});
       if (!res.ok) throw Error();
       const data=await res.json();
       const age=Date.now()-Number(data.issued)*1000;
+      if(Number(data.issued)<lastIssue) return;
       if (Number(data.until)*1000!==until || Date.now()>=until || !(age>=-60000 && age<3600000) ||
           typeof data.origin!=='string' || !/^https:\/\/[a-z0-9-]{4,63}\.app\.lhr\.life$/.test(data.origin)) return;
       origin=data.origin+'/';
+      lastIssue=Number(data.issued);
       checked=Date.now();
       for (const a of byId('pairedExamples').querySelectorAll('a[data-example]')) {
         a.href=urlFor('waymoEval',a.dataset.example);
@@ -30,11 +34,11 @@
   }
   async function resolveEndpoint(force=false) {
     if (Date.now()>=until || location.hostname!=='chunecnu.github.io') return origin=primary;
-    if (force || Date.now()-checked>30000) {
+    if (force || Date.now()-checked>60000) {
       if (!resolving) resolving=readSession().finally(()=>{resolving=null;});
       await resolving;
     }
-    if (Date.now()-checked>60000) origin=primary;
+    if (Date.now()-checked>120000) origin=primary;
     return origin;
   }
   window.studyEndpoint=resolveEndpoint;

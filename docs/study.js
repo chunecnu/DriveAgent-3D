@@ -27,7 +27,15 @@
     by('target').disabled=row.n===data.focus;
     by('range').max=frames.length-1;
     by('range').value=i;
-    by('image').src=base+(key==='compare'?'pedestrian':key)+'-'+row.n+'.png?v='+active.version.slice(0,12);
+    const image=by('image'), board=image.parentElement;
+    const placeholder=board.querySelector('.s-loading') || text('div','','s-loading');
+    if(!placeholder.parentNode)image.after(placeholder);
+    placeholder.hidden=false;
+    placeholder.textContent='正在加载第 '+num+' 帧的点云…';
+    image.hidden=true;
+    image.onload=()=>{ image.hidden=false; placeholder.hidden=true; };
+    image.onerror=()=>{placeholder.textContent=paired?'图像未加载。请从快捷实例重新打开，检查设备配对。':'图像未加载，切换帧或刷新页面重试。';};
+    image.src=base+(key==='compare'?'pedestrian':key)+'-'+row.n+'.png?v='+active.version.slice(0,12);
     by('image').alt=data.scene+' 第 '+num+' 帧原始点云投影';
     by('jump').textContent='提问帧 '+num;
     by('numbers').replaceChildren();
@@ -118,7 +126,8 @@
       pending.classList.add('s-failed');
       pending.firstChild.textContent='本轮未收到完整回复 · '+stamp;
       info.textContent=(result?result+'。\n':'')+(err.message==='version'?'归档已更新，请刷新页面。':
-        err.message==='busy'?'正在处理其他请求，请稍后重试。':'实时连接暂不可用。下方保留了问题，仍可切帧核对数据。');
+        err.message==='busy'?'正在处理其他请求，请稍后重试。':
+        paired?'连接已中断。请从快捷实例重新打开，检查设备配对。':'实时连接暂不可用。下方保留了问题，仍可切帧核对数据。');
       if(!by('question').value) by('question').value=q;
     }finally{
       clearTimeout(wait);clearTimeout(timeout);

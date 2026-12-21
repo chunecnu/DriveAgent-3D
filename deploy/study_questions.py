@@ -26,7 +26,7 @@ previous_questions 仅帮助解析“它”和“刚才”等指代，绝不逐�
 相邻三帧只指当前帧及前后各一帧。切帧后先核对帧号。没有记录就说缺失，勿补造。
 Waymo 的 W 编号来自同类语义点聚类与位姿关联，是估计轨迹。前方带指 0<x≤30m 且 |y|≤2m。
 代表帧的 corridor 仅为该实例落入前方带的错点数。区分 event.to_env 与 event.main_count 的范围。
-归并前 cases 是原始候选片段，部分相互重叠。归并后 events 是复核事件。
+仅归并报告有 cases 和 events，依次表示原始候选片段和复核事件。错分影响报告的 total.events 是低召回片段，不能称为归并后事件。
 先给结果再列证据，中文纯文本，尽量不超过 260 字。不要输出公式标记、HTML、星号或链接。
 逐帧漏分率=missed/gt。errors 是每帧错类分布。速度 unknown 单列，不和已知速度组排名；
 保留行为筛选，区分点级漏分率 point_miss_pct 和全漏实例率。没有观测不报零。
@@ -148,6 +148,7 @@ async def paired_page(request):
     panel = page[page.index('<div id="s-review"'):page.index('<div id="desk"')]
     panel = panel.replace('href="#top"', f'href="{PAGES}/DriveAgent-3D/"')
     panel = panel.replace('href="#examples"', f'href="{PAGES}/DriveAgent-3D/#examples"')
+    panel = panel.replace('href="#reports"', f'href="{PAGES}/DriveAgent-3D/#reports"')
     css = (docs / "study.css").read_text(encoding="utf-8")
     js = (docs / "study.js").read_text(encoding="utf-8")
     return HTMLResponse(f"""<!doctype html><html lang="zh"><meta charset="utf-8">
