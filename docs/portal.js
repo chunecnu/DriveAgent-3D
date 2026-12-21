@@ -3,7 +3,7 @@
   const byId = id => document.getElementById(id);
   const primary = 'https://emcee-keep-kennel.ngrok-free.dev/';
   // Use only the verified temporary HTTPS relay during the interview window.
-  const temporary = 'https://1383368d6dbe9e.app.lhr.life/';
+  const temporary = 'https://bb2e577ed28f07.app.lhr.life/';
   const until = Date.parse('2026-12-23T00:00:00+08:00');
   const origin = Date.now()<until ? temporary : primary;
   window.studyEndpoint = () => Date.now()<until ? temporary : primary;
