@@ -1,0 +1,88 @@
+{
+  "models": [
+    "LitePT-S · RangeProto · epoch 140",
+    "LitePT-S · Baseline · epoch 43",
+    "SPVCNN · Baseline · epoch 57",
+    "SPVCNN · RangeProto · epoch 61",
+    "PTv3 · RangeProto · epoch 41"
+  ],
+  "observations_by_model": {
+    "LitePT-S · RangeProto · epoch 140": 29530,
+    "LitePT-S · Baseline · epoch 43": 29530,
+    "SPVCNN · Baseline · epoch 57": 29530,
+    "SPVCNN · RangeProto · epoch 61": 29530,
+    "PTv3 · RangeProto · epoch 41": 29530
+  },
+  "common_observations": 29530,
+  "distance_lt_m": 30,
+  "minimum_frames": 3,
+  "eligible_instances": 1475,
+  "shared_episodes": 109,
+  "affected_instances": 96,
+  "affected_scenes": 42,
+  "episode_observations": 488,
+  "episode_gt_points": 2232,
+  "example": [
+    {
+      "model": "LitePT-S · RangeProto · epoch 140",
+      "frames": 18,
+      "seconds": 8.34972596168518,
+      "first_distance": 43.5638882623186,
+      "last_distance": 14.333471937400343,
+      "gt_points": 126,
+      "recall": 0.0,
+      "prediction": {
+        "manmade": 124,
+        "vegetation": 2
+      }
+    },
+    {
+      "model": "LitePT-S · Baseline · epoch 43",
+      "frames": 18,
+      "seconds": 8.34972596168518,
+      "first_distance": 43.5638882623186,
+      "last_distance": 14.333471937400343,
+      "gt_points": 126,
+      "recall": 0.0,
+      "prediction": {
+        "manmade": 126
+      }
+    },
+    {
+      "model": "SPVCNN · Baseline · epoch 57",
+      "frames": 18,
+      "seconds": 8.34972596168518,
+      "first_distance": 43.5638882623186,
+      "last_distance": 14.333471937400343,
+      "gt_points": 126,
+      "recall": 0.0,
+      "prediction": {
+        "manmade": 126
+      }
+    },
+    {
+      "model": "SPVCNN · RangeProto · epoch 61",
+      "frames": 18,
+      "seconds": 8.34972596168518,
+      "first_distance": 43.5638882623186,
+      "last_distance": 14.333471937400343,
+      "gt_points": 126,
+      "recall": 0.0,
+      "prediction": {
+        "manmade": 126
+      }
+    },
+    {
+      "model": "PTv3 · RangeProto · epoch 41",
+      "frames": 18,
+      "seconds": 8.34972596168518,
+      "first_distance": 43.5638882623186,
+      "last_distance": 14.333471937400343,
+      "gt_points": 126,
+      "recall": 0.0,
+      "prediction": {
+        "manmade": 126
+      }
+    }
+  ]
+}

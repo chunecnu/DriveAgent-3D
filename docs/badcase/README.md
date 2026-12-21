@@ -1,5 +1,7 @@
 # DriveAgent-3D · 分割失效分析图册
 
+[逐帧交互演示](https://chunecnu.github.io/DriveAgent-3D/) · [诊断讲解 · 02:52](diagnosis.mp4) · [连续操作 · 01:01](live.mp4) · [评测口径和报告](technical-notes.md)
+
 用分割预测和真值定位自动驾驶中的漏分、误报与类别跳变。支持 nuScenes、SemanticKITTI 和 Waymo，覆盖 **16,066 帧、15.54 亿个有效点**。
 
 [三帧复核](#case)　·　[Agent 挖掘](#agent)　·　[总览与规模](#scope)　·　[规则与归并](#rules)　·　[分组与混淆](#slices)　·　[动态目标](#motion)　·　[案例与交付](#review)
