@@ -119,6 +119,17 @@ class PublicSiteTest(unittest.TestCase):
         instant = datetime(2026,12,31,16,tzinfo=timezone.utc)
         self.assertEqual(public_gpt.month_key(instant), "2027-01")
 
+    def test_reasoning_budget_includes_full_answer_allowance(self):
+        model = "gpt-6.3-astra"
+        rates = public_gpt.MODEL_RATES[model].at(1256)
+        required = 1256 * (rates.input * 5 // 2) + 4096 * rates.output
+        with TemporaryDirectory() as folder, patch.object(public_gpt, "LEDGER", Path(folder) / "ledger"):
+            with patch.object(public_gpt, "MONTHLY_LIMIT", required - 1), self.assertRaises(public_gpt.PublicGPTError):
+                public_gpt.reserve(1000, model)
+            with patch.object(public_gpt, "MONTHLY_LIMIT", required):
+                public_gpt.reserve(1000, model)
+                self.assertEqual(public_gpt.month_usage(), (0, required))
+
     def test_each_response_is_metered_with_cache_discount_and_uncertain_requests_held(self):
         async def exercise():
             async with public_gpt.MeteredClient(api_key="test", max_retries=0) as client:
@@ -142,6 +153,7 @@ class PublicSiteTest(unittest.TestCase):
                     self.assertEqual(count.call_args.kwargs["model"], "gpt-6.3-astra")
                     self.assertEqual(paid.call_args.kwargs["model"], "gpt-6.3-astra")
                     self.assertEqual(paid.call_args.kwargs["reasoning"], {"effort": "low"})
+                    self.assertEqual(paid.call_args.kwargs["max_output_tokens"], 4096)
                     self.assertEqual(public_gpt.usage_cost(usage, "gpt-6.3-astra"), 3_000_000)
                     paid.side_effect = TimeoutError
                     with self.assertRaises(TimeoutError):

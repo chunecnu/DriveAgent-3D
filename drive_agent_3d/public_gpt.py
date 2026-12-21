@@ -24,6 +24,11 @@ INPUT, CACHED_INPUT, OUTPUT = MODEL_RATES[MODEL][:3]
 MAX_OUTPUT = 2048
 
 
+def output_limit(model):
+    # The Responses limit includes reasoning tokens as well as visible text.
+    return 4096 if model == "gpt-6.3-astra" else MAX_OUTPUT
+
+
 class PublicGPTError(Exception):
     """A visitor-safe message, also used when accounting is unavailable."""
 
@@ -66,7 +71,7 @@ def reserve(input_count, model=MODEL):
     # Leave a small margin for input accounting and reserve the full output allowance.
     rates = MODEL_RATES[model].at(input_count + 256)
     max_input_rate = rates.input * 5 // 2 if rates.cache_writes else rates.input
-    required = (input_count + 256) * max_input_rate + MAX_OUTPUT * rates.output
+    required = (input_count + 256) * max_input_rate + output_limit(model) * rates.output
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         month = month_key()
@@ -125,7 +130,7 @@ class MeteredResponses(AsyncResponses):
             # Preserve room for the answer within the public output budget.
             payload["reasoning"] = {"effort": "low"}
         try:
-            result = await super().create(**payload, max_output_tokens=MAX_OUTPUT,
+            result = await super().create(**payload, max_output_tokens=output_limit(model),
                                           service_tier="default", store=False)
         except APIStatusError as exc:
             if exc.status_code in (400, 401, 403, 404, 413, 422, 429):
