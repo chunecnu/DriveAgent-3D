@@ -88,6 +88,8 @@ body:has(#exampleDialog[open]){overflow:hidden}
 .example-head,.example-foot,#pairedExamples{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .example-head{padding:20px 24px 17px;border-bottom:1px solid #dce5e2}
 #exampleTitle{font-size:24px;letter-spacing:0;margin:0 0 4px}
+/* Initial focus announces the title. Keep visible focus on all interactive controls. */
+#exampleTitle:focus{outline:none}
 .example-head p,.example-foot,#pairedExamples{font-size:14px;color:#546971}
 #closeExamples{padding:0;width:36px;height:36px;flex:none;font-size:23px;line-height:1;font-weight:400}
 .example-scroll{overflow:auto;overscroll-behavior:contain;padding:20px 24px}
