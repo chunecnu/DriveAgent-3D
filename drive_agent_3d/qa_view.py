@@ -105,7 +105,7 @@ def show_lidar(root, context, lidar, camera_mode):
             layers[layer] = truth
         else:
             path = prediction_path(scans, detector)
-            if not path.is_file() and st.sidebar.button(f"生成本帧 {detector} 预测框"):
+            if not path.is_file() and not public_site() and st.sidebar.button(f"生成本帧 {detector} 预测框"):
                 with st.spinner(f"正在本机运行 {detector}…"):
                     run_detector(scans, path, detector)
             if path.is_file():

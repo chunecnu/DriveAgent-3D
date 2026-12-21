@@ -18,7 +18,7 @@ LEDGER = PROJECT / ".runtime/public/gpt_usage.sqlite3"
 MONTH_ZONE = ZoneInfo("Asia/Shanghai")
 MODEL = "gpt-4.1-mini-2025-04-14"
 BILLION = 1_000_000_000
-MONTHLY_LIMIT = 10 * BILLION
+MONTHLY_LIMIT = 50 * BILLION
 # Integer nanodollars per token, standard global API rate for this snapshot.
 INPUT, CACHED_INPUT, OUTPUT = MODEL_RATES[MODEL][:3]
 MAX_OUTPUT = 2048
@@ -121,6 +121,9 @@ class MeteredResponses(AsyncResponses):
         payload.update(model=model, truncation="disabled")
         counted = await self.input_tokens.count(**payload)
         request_id = reserve(counted.input_tokens, model)
+        if model == "gpt-6.3-astra":
+            # Preserve room for the answer within the public output budget.
+            payload["reasoning"] = {"effort": "low"}
         try:
             result = await super().create(**payload, max_output_tokens=MAX_OUTPUT,
                                           service_tier="default", store=False)

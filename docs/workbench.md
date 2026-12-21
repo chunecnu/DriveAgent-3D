@@ -10,7 +10,7 @@
 
 公开服务使用独立的 Streamlit 进程，访客可免登录浏览 nuScenes、SemanticKITTI 的点云、标注与已有预测。Waymo 顶部可切换「点云回放」和「模型评估」。其他设备可在同一网址的 Waymo 回放页点「连接此浏览器」。在工作站的 Waymo 设置中确认设备码后，原网页会自动加载点云。若要同时带上当前帧段，可在工作站的 Waymo「设置 → 在我的其他设备打开」复制一次性链接。链接 10 分钟内有效，连接后的浏览器可使用 30 天。普通访客可直接查看两段验证数据的评估结果。访客案例按浏览器会话存储。电脑或手机可直接打开公网 HTTPS 网址。在可互访的同一局域网内，也可用工作站的局域网 IP 加端口 18502 访问。工作站的个人版使用本机 8501 端口。
 
-公开网页与工作站均可在「设置 → 对话模型（OpenAI API）」切换账号可用的对话模型。公开网页按所选模型的标准文本费率记账，额度为所有访客每个自然月合计 10 美元，按北京时间每月 1 日零时切换。打开「设置」可以查看已用和预留金额。每次调用模型（含工具返回后的后续调用）都会先核算输入并预留费用，回执到达后按实际用量结算。中断后无法确认用量的调用会保留预留金额。账本位于 `.runtime/public/gpt_usage.sqlite3`，服务重启会继续使用同一账本。本地分析指令无需 GPT 额度。
+公开网页与工作站均可在「设置 → 对话模型（OpenAI API）」切换账号可用的对话模型。公开网页按所选模型的标准文本费率记账，额度为所有访客每个自然月合计 50 美元，按北京时间每月 1 日零时切换。打开「设置」可以查看已用和预留金额。每次调用模型（含工具返回后的后续调用）都会先核算输入并预留费用，回执到达后按实际用量结算。中断后无法确认用量的调用会保留预留金额。账本位于 `.runtime/public/gpt_usage.sqlite3`，服务重启会继续使用同一账本。本地分析指令无需 GPT 额度。
 
 管理员可用 `systemctl --user status driveagent-public-web driveagent-public` 检查公开网页与 HTTPS 隧道。在工作站执行 `systemctl --user disable --now driveagent-public.service` 可撤下公网入口。若要恢复邮箱登录入口，再运行 `systemctl --user enable --now "$HOME/DriveAgent-3D/deploy/systemd/driveagent-members.service"`。当聚合结果需要更新时，从项目目录运行 `.venv/bin/python -m deploy.export_waymo_evaluation`。
 

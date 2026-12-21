@@ -138,6 +138,11 @@ class PublicSiteTest(unittest.TestCase):
                     await client.responses.create(**(args | {"model":"gpt-6.2-sol"}))
                     self.assertEqual(count.call_args.kwargs["model"], "gpt-6.2-sol")
                     self.assertEqual(paid.call_args.kwargs["model"], "gpt-6.2-sol")
+                    await client.responses.create(**(args | {"model": "gpt-6.3-astra"}))
+                    self.assertEqual(count.call_args.kwargs["model"], "gpt-6.3-astra")
+                    self.assertEqual(paid.call_args.kwargs["model"], "gpt-6.3-astra")
+                    self.assertEqual(paid.call_args.kwargs["reasoning"], {"effort": "low"})
+                    self.assertEqual(public_gpt.usage_cost(usage, "gpt-6.3-astra"), 3_000_000)
                     paid.side_effect = TimeoutError
                     with self.assertRaises(TimeoutError):
                         await client.responses.create(**args)
@@ -146,6 +151,6 @@ class PublicSiteTest(unittest.TestCase):
                         await client.responses.create(**args)
                     with self.assertRaises(public_gpt.PublicGPTError):
                         await client.responses.create(model=public_gpt.MODEL,input="hi",tools=[{"type":"web_search"}])
-                    self.assertEqual(paid.await_count, 3)
+                    self.assertEqual(paid.await_count, 4)
         with TemporaryDirectory() as folder, patch.object(public_gpt, "LEDGER", Path(folder) / "ledger"):
             asyncio.run(exercise())

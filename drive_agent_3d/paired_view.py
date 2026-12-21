@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from .model_labels import model_label
-from .public_site import chat_enabled
+from .public_site import chat_enabled, public_site
 from .i18n import ui_choice, dataframe
 
 from .workspace_layout import scene_plot, workspace_panels
@@ -67,7 +67,7 @@ def comparison_figure(points, frame, group, pair=None, selection=None):
 
 def render_paired_view(root, scenes, raw_names, token_index):
     models_panel = st.sidebar.container(key="seg_models")
-    live = models_panel.radio("对比数据来源", ["已保存的验证预测（10 视图）", "本机 GPU 推理（单视图）"]) == "本机 GPU 推理（单视图）"
+    live = not public_site() and models_panel.radio("对比数据来源", ["已保存的验证预测（10 视图）", "本机 GPU 推理（单视图）"]) == "本机 GPU 推理（单视图）"
     options = list(CHECKPOINTS if live else RUNS)
     reference = ui_choice(models_panel.selectbox, "参考模型 A", options, index=options.index(BASELINE))
     others = [name for name in options if name != reference]

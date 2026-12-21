@@ -7,6 +7,8 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
+from .public_site import public_site
+
 from .model_labels import model_label
 from .i18n import ui_choice, dataframe
 
@@ -59,7 +61,7 @@ def render_lidarseg():
     from .instance_case_view import PAGE, render_cases
     if st.session_state.get("instance_case_route") or (st.query_params.get("view")=="instance-cases" and "seg_scope" not in st.session_state):
         st.session_state["seg_scope"] = PAGE
-    scope = st.sidebar.container(key="seg_scope_menu").radio("浏览范围", ["全部标注帧", "验证集预测对比", "本机 GPU 推理", "双模型对比", PAGE], key="seg_scope")
+    scope = st.sidebar.container(key="seg_scope_menu").radio("浏览范围", ["全部标注帧", "验证集预测对比", *([] if public_site() else ["本机 GPU 推理"]), "双模型对比", PAGE], key="seg_scope")
     compare = scope == "验证集预测对比"
     live = scope == "本机 GPU 推理"
     pred = None

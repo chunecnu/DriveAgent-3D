@@ -294,7 +294,7 @@ def prepare_predictions(frames, numbers, root, records, source, model, detect, d
         st.sidebar.caption(f"逐点预测　{len(segmentation)} / {len(frames)} 帧")
         missing = [(n, f) for n, f in zip(numbers, frames) if n not in segmentation]
         if source == ARCHIVE and missing:
-            st.sidebar.caption("缺少归档的帧显示反射强度。可切换到本机 GPU 推理。")
+            st.sidebar.caption("缺少归档的帧显示反射强度。" if public_site() else "缺少归档的帧显示反射强度。可切换到本机 GPU 推理。")
         if (
             source == GPU
             and missing
@@ -333,7 +333,7 @@ def prepare_predictions(frames, numbers, root, records, source, model, detect, d
                 + "、".join(str(n) for n, _ in unavailable)
                 + f" 帧。{unavailable[0][1]}"
             )
-        if missing and st.sidebar.button(
+        if missing and not public_site() and st.sidebar.button(
             f"检测剩余 {len(missing)} 帧", key="fusion_run_detect"
         ):
             bar = st.sidebar.progress(0.0)
@@ -401,7 +401,7 @@ def render_fusion():
     try:
         scenes, names = index_for(root)
         det_index = detection_index(root)
-        folder = None if public_site() else joint_archive.archive_path()
+        folder = joint_archive.archive_path()
         wants_joint = st.query_params.get("fusion_model") == JOINT_ROUTE
         joint = folder is not None and ui_choice(
             st.sidebar.selectbox, "感知模型配置", [SEPARATE_MODELS, joint_archive.MODEL],
@@ -459,7 +459,7 @@ def render_fusion():
             detector = joint_archive.MODEL
         else:
             source = ui_choice(st.sidebar.selectbox,
-                "语义来源", [TRUTH, ARCHIVE, GPU], index=1, key="fusion_source"
+                "语义来源", [TRUTH, ARCHIVE] if public_site() else [TRUTH, ARCHIVE, GPU], index=1, key="fusion_source"
             )
             model = None
             if source != TRUTH:

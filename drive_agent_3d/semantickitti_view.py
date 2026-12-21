@@ -7,6 +7,8 @@ from uuid import uuid4
 import numpy as np
 import streamlit as st
 
+from .public_site import public_site
+
 from .model_labels import model_label
 from .i18n import ui_choice, dataframe
 from agents import Agent, function_tool
@@ -331,7 +333,7 @@ def render_semantickitti():
             else []
         )
         models_panel = st.sidebar.container(key="seg_models")
-        inference_mode = models_panel.radio(
+        inference_mode = "标注与已有预测" if public_site() else models_panel.radio(
             "预测来源", ["标注与已有预测", "本机 GPU 推理"], key="sk_inference_mode"
         )
         gpu_outputs = {}

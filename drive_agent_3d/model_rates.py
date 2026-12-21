@@ -20,6 +20,8 @@ class Rates(NamedTuple):
 # https://developers.openai.com/api/docs/pricing
 # https://developers.openai.com/api/docs/guides/prompt-caching
 MODEL_RATES = {
+    # https://developers.openai.com/api/docs/models/gpt-6.3-astra
+    "gpt-6.3-astra": Rates(8000, 400, 40000, True, True),
     "gpt-6.2-astra": Rates(8000, 400, 40000, True, True),
     "gpt-6.2-sol": Rates(2000, 100, 10000, True, True),
     "gpt-6.1-terra": Rates(1000, 50, 5000, True, True),

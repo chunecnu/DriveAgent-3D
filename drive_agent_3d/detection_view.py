@@ -11,7 +11,7 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
-from .public_site import chat_enabled
+from .public_site import chat_enabled, public_site
 from .i18n import ui_choice, dataframe
 
 from .workspace_layout import scene_plot, scene_toolbar, workspace_panels
@@ -256,7 +256,7 @@ def render_detection():
         try:
             targets = render_batch_detection(frames, model) if batch else {}
             target = targets.get(number) if batch else prediction_path(scans, model)
-            if not batch and not target.exists() and st.button(f"运行 {model} 检测", type="primary"):
+            if not batch and not public_site() and not target.exists() and st.button(f"运行 {model} 检测", type="primary"):
                 with st.spinner(f"正在用 {model} 生成 3D 预测框…"):
                     run_detector(scans, target, model)
                 st.rerun()
@@ -270,7 +270,7 @@ def render_detection():
             st.error(f"无法生成检测结果：{error}")
     readiness_note = st.empty()
     if predicted is None:
-        readiness_note.caption("当前可浏览人工标注。运行检测后可叠加预测框并查询置信度。")
+        readiness_note.caption("当前帧没有检测归档，显示人工标注。" if public_site() else "当前可浏览人工标注。运行检测后可叠加预测框并查询置信度。")
     ready = predicted is not None or (batch and any(files))
     modes = ["叠加对比","仅预测框","仅标注框"] if ready else ["仅标注框"]
     display = st.sidebar.radio("检测图层",modes,key=f"detect_layers_{ready}")

@@ -142,6 +142,8 @@ def render_trackany():
         predictions = None
         if target.exists():
             predictions = read_result(target,len(frames))
+        elif public_site():
+            st.caption("该目标暂无已保存的轨迹预测。 / No archived prediction for this target.")
         elif st.button(f"运行 TrackAny3D · {len(frames)} 帧",type="primary"):
             with st.spinner("正在跟踪所选车辆…"):
                 predictions = run_tracker(frames,instance)

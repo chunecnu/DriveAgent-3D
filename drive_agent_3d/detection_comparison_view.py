@@ -3,6 +3,8 @@ import subprocess
 
 import streamlit as st
 
+from .public_site import public_site
+
 from .i18n import ui_choice, dataframe
 
 from .detection_comparison import ERROR_TYPES, RULE
@@ -45,7 +47,7 @@ def load_comparison_predictions(models, frames, poses, times, namespaces):
                           for model, files in paths.items()))
     if problems:
         st.warning(problems[0])
-    if missing and st.button(f"运行缺少的 {len(missing)} 项检测", type="primary"):
+    if missing and not public_site() and st.button(f"运行缺少的 {len(missing)} 项检测", type="primary"):
         bar = st.progress(0.)
         for i, (model, n, scans, path) in enumerate(missing):
             bar.progress(i/len(missing), text=f"{model} · 第 {n} 帧")

@@ -6,6 +6,8 @@ import subprocess
 import numpy as np
 import streamlit as st
 
+from .public_site import public_site
+
 from .i18n import ui_choice
 
 from .detection_data import frame_data
@@ -113,7 +115,7 @@ def render_batch_detection(frames, model="CenterPoint"):
     missing = [number for number, path in targets.items() if not path.exists()]
     ready_count = len(targets) - len(missing)
     st.write(f"{model} · 第 {min(frames)}–{max(frames)} 帧 · 已完成检测 {ready_count} / {len(frames)} 帧")
-    if missing and st.button(f"检测剩余 {len(missing)} 帧", type="primary", key=f"batch_detect_{model}"):
+    if missing and not public_site() and st.button(f"检测剩余 {len(missing)} 帧", type="primary", key=f"batch_detect_{model}"):
         progress = st.progress(ready_count / len(frames))
         for number in missing:
             progress.progress(ready_count / len(frames), text=f"{model} 正在检测第 {number} 帧…")

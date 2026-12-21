@@ -1,0 +1,65 @@
+#goStudio{background:#0a655c;color:white;padding:8px 15px;border-radius:6px;white-space:nowrap}
+#quick{display:flex;align-items:center;gap:16px;margin:14px 0 0;font-size:14px}
+#quick>a{display:inline-block;text-decoration:none;font-weight:650}
+#quick .meta{margin-left:auto}
+#desk{position:fixed;inset:0;background:#f1f4f3;z-index:30;flex-direction:column;height:100dvh}
+#desk:not([hidden]){display:flex}
+body.inApp{overflow:hidden}
+#desk .strip{display:flex;align-items:center;gap:15px;padding:8px 14px;background:#142f36;color:#ebf2f1;font-size:14px;flex-wrap:wrap}
+#desk a{color:inherit;text-decoration:none;white-space:nowrap}
+#desk a:hover{text-decoration:underline}
+#desk select{font:inherit;border:1px solid #597176;background:#213f45;color:white;padding:5px 7px;border-radius:5px;max-width:48vw}
+#desk button{background:transparent;color:white;font-weight:400;border:0;padding:4px}
+#desk .help{flex:1;font-size:13px;color:#c5d7d9}
+#desk iframe{width:100%;flex:1;border:none;background:white}
+#desk #openAlone{border:1px solid #799097;border-radius:5px;padding:4px 10px}
+#analysis .work{background:#fff;border:1px solid #d4dfdd;border-radius:10px;overflow:hidden;margin-top:18px}
+#analysis .config{display:grid;grid-template-columns:1fr 1.4fr 1fr 1fr;gap:15px;background:#f8faf9;padding:18px 23px;border-bottom:1px solid #dce5e2}
+#analysis label{font-size:13px;font-weight:600;color:#475c63;min-width:0}
+#analysis select{display:block;margin-top:5px;padding:9px;font:500 15px system-ui,sans-serif;border-radius:6px;color:#18373e;border:1px solid #bccdc8;width:100%;background:white;min-height:42px}
+#analysis .split{grid-template-columns:1.2fr 1fr}
+#analysis .panel+div{border-left:1px solid #dce5e2}
+#analysis h3{font-size:17px}
+#analysis .meters{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:18px 24px;border-bottom:1px solid #dce5e2}
+.meters b{display:block;font-size:clamp(18px,2.1vw,28px);letter-spacing:-.5px;font-weight:650}
+#bucketRows{margin:16px 0}
+#bucketRows button,#errors .line{display:grid;grid-template-columns:minmax(72px,auto) 1fr 65px;align-items:center;gap:12px;border:1px solid transparent;width:100%;font-weight:500;min-height:39px;padding:6px 8px;text-align:left}
+#bucketRows button:first-child{border-bottom:1px solid #e1e8e6}
+#bucketRows button[aria-pressed=true]{background:#ecf6f3;color:#07685e;border:1px solid #9ecdc0}
+#bucketRows button:hover{background:#f0f4f3}
+#bucketRows span,#errors span{background:#eef3f1;border-radius:3px;overflow:hidden}
+#bucketRows i,#errors i{display:block;height:11px;background:#218377}
+#bucketRows strong,#errors strong{text-align:right}
+#errors .line{grid-template-columns:minmax(110px,auto) 1fr 86px;font-size:14px;overflow-wrap:anywhere}
+#errors i{background:#667f9d}
+#analysis .words{padding:15px 16px;border-left:3px solid #28877d;background:#f3f8f7;margin:10px 0 16px;font-size:15px;line-height:1.8}
+#analysis .buttons{padding:14px 22px;display:flex;align-items:center;gap:10px;border-top:1px solid #dce5e2;flex-wrap:wrap}
+#analysis .buttons .meta{flex:1;min-width:130px}
+#analysis table{margin:0}
+#analysis td,#analysis th{padding:9px 14px}
+#analysis td:first-child button{font-size:inherit;border:0;padding:0;background:transparent;text-decoration:underline;color:#07685e}
+#analysis tr.active{background:#eef7f4}
+#analysis summary{padding:14px 24px;border-top:1px solid #dce5e2;cursor:pointer;font-weight:600}
+#analysis .scroll{overflow:auto;max-height:435px}
+#analysis thead{position:sticky;top:0;background:#f5f7f6}
+@media(max-width:900px){
+ nav{gap:10px;justify-content:space-between}
+ nav a{display:none}
+ nav #goStudio,nav #goStats{display:block;font-size:13px}
+ nav b{font-size:16px}
+ #analysis .config,#analysis .meters{grid-template-columns:1fr 1fr;gap:9px;padding:14px}
+ #analysis .split{grid-template-columns:1fr}
+ #analysis .panel+div{border-left:none;border-top:1px solid #dce5e2}
+ #desk .help{display:none}
+ #desk .strip{gap:7px;font-size:12px;padding:5px;justify-content:space-between}
+ #desk #openAlone{padding:3px 6px}
+ #desk #pickTask{max-width:36vw}
+ #quick .meta{display:none}
+ #analysis .buttons{padding:12px}
+}
+@media(max-width:480px){#quick{gap:11px;flex-wrap:wrap} nav b svg{display:none} #goStudio{padding:7px 9px} #analysis .config label:nth-child(2){grid-column:1/-1;grid-row:2}#analysis .config label:last-child{grid-column:1/-1} #analysis .buttons .meta{min-width:100%}}
+@media print{
+ body.printLab>*:not(main), body.printLab main>section:not(#analysis),body.printLab #analysis .buttons, body.printLab #analysis details{display:none}
+ body.printLab #analysis{margin:0}#analysis .work{break-inside:avoid}
+ #analysis *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}

@@ -10,6 +10,8 @@ import subprocess
 import numpy as np
 import streamlit as st
 
+from .public_site import public_site
+
 from .i18n import ui_choice, dataframe
 
 from .workspace_layout import scene_toolbar, workspace_panels
@@ -164,7 +166,7 @@ def render_occupancy():
             missing = [(r[2], p) for r, p in zip(window, paths) if not p.is_file()]
             if missing:
                 st.write(f"本窗口已有 {count-len(missing)} / {count} 帧预测。")
-                if not st.button(f"运行 {source} · {len(missing)} 帧", type="primary"):
+                if public_site() or not st.button(f"运行 {source} · {len(missing)} 帧", type="primary"):
                     render_general_chat({**context, "窗口预测": "尚未齐备"})
                     return
                 with st.spinner(f"正在用本机 GPU 运行 {source}…"):
