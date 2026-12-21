@@ -86,7 +86,7 @@ class ChatProgress:
             self.label("正在理解问题", "Reading the question")
 
 
-def complete_chat_turn(state, prompt, analysis, agent_factory, *, context=None, progress=None):
+def complete_chat_turn(state, prompt, analysis, agent_factory, *, context=None, progress=None, model_audit=False):
     from agents.exceptions import AgentsException
     from openai import APIConnectionError, APITimeoutError, OpenAIError
 
@@ -97,7 +97,7 @@ def complete_chat_turn(state, prompt, analysis, agent_factory, *, context=None, 
     from .seg_eval.commands import handle
     from .seg_eval.receipts import begin, attach
     begin()
-    local_evaluation = handle(command, page, state["messages"], reply_lang)
+    local_evaluation = None if model_audit else handle(command, page, state["messages"], reply_lang)
     if local_evaluation is not None:
         state["messages"].append(local_evaluation)
         return

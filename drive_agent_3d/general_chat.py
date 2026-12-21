@@ -41,7 +41,9 @@ def render_general_chat(context=None, *, analysis=None, agent_factory=None, repl
                      and (context or {}).get("数据源") in {"SemanticKITTI", "Waymo"}
                      and not (context or {}).get("评测模型")
                      and st.session_state.get("replay_use_model", False))
-        if local_reply is not None and not use_model:
+        model_audit = bool(online and (context or {}).get("页面") == "分割评测"
+                           and st.session_state.get("audit_use_model", False))
+        if local_reply is not None and not use_model and not model_audit:
             progress("collecting")
             answer = local_reply(command, lang, frame_number=numbers[event["index"]] if event else None)
             if answer is None and not online and not command.lower().startswith(('分割评测','seg eval','单模型','seg solo','导出','export')):
@@ -54,7 +56,8 @@ def render_general_chat(context=None, *, analysis=None, agent_factory=None, repl
                     answer = api_notice("Configure the API key for this question. Per-frame nearest highlighting works locally."
                                         if lang == "en" else "这条问题需要配置 API 密钥。逐帧最近目标高亮可直接在本地运行。", lang)
         if answer is None:
-            complete_chat_turn(state, prompt, analysis, agent_factory, context=context, progress=progress)
+            complete_chat_turn(state, prompt, analysis, agent_factory, context=context, progress=progress,
+                               model_audit=model_audit)
         else:
             page = {"页面": st.session_state.get("active_workspace"), **(context or {})}
             state["messages"].extend([{"role": "user", "content": prompt, "page": page},

@@ -140,6 +140,14 @@ st.session_state["_studio_dataset"] = dataset
 st.session_state["active_workspace"] = task or source
 if not public_site() or chat_enabled():
     model_shortcut(select_agent_model(settings, discover=settings.open, public=public_site()))
+    if chat_enabled() and audit_selected:
+        en = st.session_state.get("ui_language") == "en"
+        settings.toggle(
+            "Use selected GPT for audit commands" if en else "评测快捷指令也由所选 GPT 解析",
+            key="audit_use_model",
+            help=("Off by default. Includes navigation and exports. Uses GPT budget."
+                  if en else "默认关闭。开启后，打开事件、专题和导出等指令也使用模型工具调用，消耗 GPT 额度。"),
+        )
     if chat_enabled() and dataset in {"semantickitti", "waymo"} and not audit_selected:
         english = st.session_state.get("ui_language") == "en"
         settings.toggle(

@@ -88,6 +88,7 @@ def speed_summary(out):
                 "min_speed_m_s": (0, *limits)[i] if i < len(limits) + 1 else None,
                 "max_speed_exclusive_m_s": limits[i] if i < len(limits) else None,
                 **mo.stats(totals[band]),
+                "point_miss_pct": mo.percent(totals[band][1] - totals[band][2], totals[band][1]),
             }
             for i, band in enumerate(mo.BANDS)
         ],
@@ -101,14 +102,22 @@ def frame_details(s, out, k, frame):
     clip = s.get("motion_clip") if k == s.get("motion_rank") else None
     packet = next((p for p in (clip or {}).get("frames", ()) if p["n"] == frame), None)
     if packet is None:
-        clip = evidence(out, case, n=frame, radius=0)
-        packet = clip["frames"][0]
+        clip = evidence(out, case, n=frame, radius=1)
+        packet = next(p for p in clip["frames"] if p["n"] == frame)
     rows = clip["rows"]
     i = frame - rows[0]["n"]
+
+    errors = {p["n"]: p["errors"] for p in clip["frames"]}
 
     def stats(row):
         fields = (
             "n",
+            "x",
+            "y",
+            "lateral",
+            "longitudinal",
+            "ego",
+            "state",
             "time",
             "distance",
             "speed",
@@ -122,7 +131,31 @@ def frame_details(s, out, k, frame):
         return {
             **{key: row[key] for key in fields},
             "missed": row["points"] - row["hits"],
+            **({"errors": errors[row["n"]]} if row["n"] in errors else {}),
         }
+
+    # Include the original side anchor even if the crossing took several scans.
+    neighbors = set(range(max(0, i - 2), min(len(rows), i + 3))) - {i}
+    if "cross" in rows[i]["tags"]:
+        for j in range(i - 1, -1, -1):
+            if rows[j]["x"] <= 0 or rows[j]["ego"] == "turning":
+                break
+            if abs(rows[j]["y"]) >= mo.CROSS_SIDE_M:
+                neighbors.add(j)
+                break
+
+    stable = out["query"]["stable"]
+    recovery = []
+    for interval in clip["recovery"]:
+        start, onset = interval["restored"], interval["stable"]
+        detail = dict(interval, confirmed=None if onset is None else onset + stable - 1)
+        if start is not None and interval["drop"] <= case["last"] and start >= case["first"]:
+            offset = start - rows[0]["n"]
+            detail["from_restore"] = [
+                {k: r[k] for k in ("n", "points", "hits", "recall")}
+                for r in rows[offset : offset + 6]
+            ]
+        recovery.append(detail)
 
     return {
         "dataset": out["spec"]["dataset"],
@@ -131,13 +164,15 @@ def frame_details(s, out, k, frame):
         "rank": k + 1,
         "frame": {
             **stats(rows[i]),
-            **{key: packet[key] for key in ("errors", "parts", "centroid_shift_m")},
+            **{key: packet[key] for key in ("parts", "centroid_shift_m")},
         },
-        "nearby_observations": [
-            stats(row) for row in rows[max(0, i - 2) : i + 3] if row["n"] != frame
-        ],
+        "nearby_observations": [stats(rows[j]) for j in sorted(neighbors)],
+        "trajectory": dict(x="forward m", y="left m", lateral="positive left m/s",
+                           side_margin_m=mo.CROSS_SIDE_M,
+                           lateral_min_m_s=mo.lateral_min(case["category"])),
         "life": clip["life"],
-        "recovery": clip["recovery"],
+        "recovery": recovery,
+        "stability": dict(required_frames=stable, min_recall_pct=out["spec"]["rules"]["low"]),
         "basis": out["basis"],
     }
 

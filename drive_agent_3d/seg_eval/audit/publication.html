@@ -10,9 +10,13 @@
 {% set tabs={'overview':t('评测摘要','Summary'),'classes':t('类别表现','Classes'),'matrix':t('混淆矩阵','Confusion'),
 'range':t('距离分布','Range'),'space':t('方位与边界','Geometry'),'density':t('实例密度','Density'),
 'flow':t('双向误分','Class pair'),'sequence':t('跨帧对照','Sequence'),'cameras':t('相机投影','Cameras'),
-'concentration':t('帧段集中度','Concentration'),'frames':t('逐帧波动','Scans'),'case0':t('案例一','Case 1'),'case1':t('案例二','Case 2'),
-'study0':t('案例一诊断','Diagnosis 1'),'study1':t('案例二诊断','Diagnosis 2'),
+'concentration':t('帧段集中度','Concentration'),'frames':t('逐帧波动','Scans'),
 'actions':t('复核清单','Follow-up')} %}
+{% for plate in plates %}
+{% set ordinal = '一二三'[loop.index0] if loop.index <= 3 else loop.index|string %}
+{% set _ = tabs.update({('case'~loop.index0): t('案例'~ordinal,'Case '~loop.index),
+                        ('study'~loop.index0): t('案例'~ordinal~'诊断','Diagnosis '~loop.index)}) %}
+{% endfor %}
 {% macro num(n) %}{{ '%02d'|format(n) }}{% endmacro %}
 {% macro scan(n) %}{{ '%06d'|format(n) if data.dataset=='semantickitti' else n }}{% endmacro %}
 {% macro brand() %}<div class="wordmark"><svg xmlns="http://www.w3.org/2000/svg" width="23" height="23" viewBox="0 0 27 27" aria-hidden="true"><rect width="27" height="27" rx="2" fill="#182f40"/><path d="M6 10.1 9 8.9v8l-3 1.2z M12 6.6 15 5.4v15l-3 1.2z M18 8.6 21 7.4v11l-3 1.2z" fill="#fff"/></svg>DriveAgent-3D</div>{% endmacro %}

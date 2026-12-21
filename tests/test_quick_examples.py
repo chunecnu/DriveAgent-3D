@@ -93,3 +93,17 @@ class QuickExamplesTest(unittest.TestCase):
                 self.assertTrue(row["caption"])
                 if ex.tab == "motion":
                     self.assertTrue((folder / (row["key"] + ".webp")).is_file())
+
+    def test_export_prompt_survives_only_the_intended_drilldown(self):
+        state = dict(quick_key="dedup", quick_spec="a", spec="a", tab="cases",
+                     event_query={"classes": [5]}, quick_query={"classes": [5]},
+                     selected={"event_id": "x"}, event_result={"events": [{"event_id":"x"}]})
+        self.assertEqual(quick.active_example(state), quick.EXAMPLES["dedup"])
+        state["selected"] = {"event_id":"other"}
+        self.assertIsNone(quick.active_example(state))
+        state.update(quick_key="impact", tab="impact", impact_panel="proof",
+                     impact_result={"topics":[dict(sample_scene="s", sample_frame=29, sample_id="i", category="truck")]},
+                     impact_selection=dict(scene="s", focus=29, uid="i", category="truck"))
+        self.assertEqual(quick.active_example(state), quick.EXAMPLES["impact"])
+        state["impact_selection"]["uid"] = "other"
+        self.assertIsNone(quick.active_example(state))

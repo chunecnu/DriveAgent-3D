@@ -1,0 +1,40 @@
+.study-open>header,.study-open>main,.study-open>footer{display:none}
+#s-review{width:min(1370px,95%);margin:0 auto;padding:14px 0 32px;color:#19353d;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+#s-review [hidden]{display:none}
+#s-review .s-nav,#s-review .s-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#s-review .s-nav{border-bottom:1px solid #cad8d6;padding:4px 0 14px}
+.s-nav b{font-size:19px;margin-right:auto}
+#s-review a{font-size:14px;text-decoration:none;font-weight:600}
+#s-review h1{font-size:clamp(21px,2.1vw,30px);line-height:1.35;margin:21px 0 4px;letter-spacing:-.5px}
+#s-review small,#s-scope,#s-detail{color:#536b70;font-size:13px}
+.s-board{display:grid;grid-template-columns:minmax(0,1.24fr) minmax(355px,1fr);align-items:start;gap:18px;margin-top:17px}
+.s-visual,.s-qa{background:#fff;border:1px solid #d6e0df;border-radius:10px;overflow:hidden}
+#s-review img{width:100%;height:clamp(300px,43vh,550px);display:block;object-fit:contain;background:#18262d}
+#s-review .s-pad{padding:13px 18px}
+#s-caption{font-weight:600;font-size:14px}
+#s-legend{display:block;text-align:center;background:#18262d;color:#d8e7e9;padding:5px 0 10px;font-size:12px}
+#s-range{flex:1;min-width:40px;accent-color:#13786d}
+#s-review button,#s-review textarea{font:inherit;color:inherit;background:#fff;padding:6px 11px;border:1px solid #cad9d8;border-radius:6px}
+#s-review button{font-size:14px;cursor:pointer}
+#s-review button:hover{border-color:#19796c;color:#075e53;background:#f3faf8}
+#s-review button:disabled{opacity:.55;cursor:default}
+#s-numbers{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid #dfe6e6;margin:13px 0;padding-top:10px}
+#s-numbers strong{display:block;font-size:clamp(18px,2vw,24px)}
+#s-numbers div:nth-child(3) strong{color:#aa4728}
+#s-to{font-size:14px;margin:4px 0}
+#s-detail{overflow:auto}
+#s-review .s-qa{padding:18px}
+.s-qa .s-row b{margin-right:auto}
+#s-review #s-prompts{display:grid;gap:6px;padding:15px 0}
+#s-review #s-prompts button{text-align:left;padding:8px 12px;line-height:1.55}
+#s-review #s-feed{max-height:43vh;min-height:85px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;border-top:1px solid #dbe6e4;white-space:pre-wrap;overflow-wrap:anywhere}
+#s-feed:empty::before{content:"选择上方问题，或在下方输入。发送时锁定当前帧。";display:block;font-size:14px;padding:18px 0;color:#526c71}
+#s-feed>div{margin:12px 0;padding:8px 10px}
+#s-feed small{display:block;margin-bottom:3px}
+#s-feed .s-self{background:#eff5f4;border-radius:6px}
+#s-review #s-feed .s-answer small{color:#02695f;font-weight:600}
+#s-feed .s-failed{color:#a54121}
+#s-review textarea{resize:vertical;width:100%;min-height:74px;box-sizing:border-box;padding:10px 12px;font-size:16px}
+#s-review #s-send,#s-review .s-ready{background:#07695e;color:white;padding:7px 18px;border-radius:6px}
+#s-form .s-row{justify-content:space-between;margin-top:6px}
+@media(max-width:800px){.s-board{grid-template-columns:minmax(0,1fr);gap:12px}#s-review{width:94%}#s-review img{height:min(58vw,390px)}#s-review .s-row,#s-review .s-nav{gap:6px 10px}#s-review .s-pad,#s-review .s-qa{padding:11px}#s-review .s-nav b{width:100%}#s-review button{padding:6px 8px}#s-pos{font-size:13px}#s-review #s-feed{max-height:55vh}}

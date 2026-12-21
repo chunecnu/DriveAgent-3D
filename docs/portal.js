@@ -1,7 +1,12 @@
 (() => {
   'use strict';
   const byId = id => document.getElementById(id);
-  const origin = 'https://emcee-keep-kennel.ngrok-free.dev/';
+  const primary = 'https://emcee-keep-kennel.ngrok-free.dev/';
+  // Use only the verified temporary HTTPS relay during the interview window.
+  const temporary = 'https://1383368d6dbe9e.app.lhr.life/';
+  const until = Date.parse('2026-12-23T00:00:00+08:00');
+  const origin = Date.now()<until ? temporary : primary;
+  window.studyEndpoint = () => Date.now()<until ? temporary : primary;
   const tasks = {
     audit: ['SemanticKITTI · 分割评测','semantickitti','audit'],
     sk: ['SemanticKITTI · 语义分割','semantickitti','segmentation'],
@@ -35,7 +40,7 @@
   };
   function caseCard(row) {
     const a = document.createElement('a');
-    a.href = row.href || '#workbench/'+row.route+'/'+row.key;
+    a.href = row.href || '#review/'+row.key;
     if (row.tab==='motion'||row.tab==='compare') {
       const img = new Image();
       img.alt = '';
@@ -115,7 +120,7 @@
     pick.value=Object.hasOwn(tasks,key)?key:'audit';
     byId('helpText').textContent=tasks[pick.value][1]==='waymo'
       ? '已配对请点「独立打开」。免登录统计见结果分析。'
-      : '首次访问请点 Visit Site · 连接异常可独立打开';
+      : '网络慢时请用「快捷实例」直接查看点云与实时问答';
     return byId('openAlone').href=urlFor(pick.value,example);
   }
   const go=()=> {
@@ -124,13 +129,16 @@
     const active=/^#workbench(?:\/|$)/.test(location.hash);
     document.body.classList.toggle('inApp',active);
     desk.hidden=!active;
-    if (!active) return;
+    if (!active) {
+      if(location.hash.startsWith('#review/')) frame.removeAttribute('src');
+      return;
+    }
     stop();
     byId('v').pause();
     const [,key,example]=location.hash.slice(1).split('/');
     const previous=byId('openAlone').href;
     const target=selectTask(key,example);
-    if (previous!==target || example) frame.src=target;
+    if (!frame.hasAttribute('src') || previous!==target || example) frame.src=target;
   };
   // Keep shared links and retry in sync with shortcuts opened inside the Agent.
   window.addEventListener('message',async e=>{

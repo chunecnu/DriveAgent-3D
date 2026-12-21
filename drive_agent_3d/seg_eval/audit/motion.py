@@ -192,6 +192,13 @@ BEHAVIORS = {
 }
 
 
+CROSS_SIDE_M = 0.35
+
+
+def lateral_min(category):
+    return 0.4 if category in PEOPLE else 1.0
+
+
 def behaviors(run, ctx, category):
     """Mark changes only at the crossing, not every observation of a long track."""
     prev = None
@@ -233,7 +240,7 @@ def behaviors(run, ctx, category):
                 tags.add("approach")
             if v["closing"] <= -0.5:
                 tags.add("away")
-            lateral = abs(v["lateral"]) >= (0.4 if category in PEOPLE else 1.0)
+            lateral = abs(v["lateral"]) >= lateral_min(category)
             if lateral:
                 tags.add("lateral")
             if (
@@ -258,7 +265,7 @@ def behaviors(run, ctx, category):
                 if (
                     side_anchor
                     and side_anchor["y"] * y < 0
-                    and abs(y) >= 0.35
+                    and abs(y) >= CROSS_SIDE_M
                     and y * v["lateral"] > 0
                 ):
                     tags.add("cross")
@@ -274,7 +281,7 @@ def behaviors(run, ctx, category):
                 rear = None
         if x <= 0 or v["ego"] == "turning":
             side_anchor = None
-        elif abs(y) >= 0.35:
+        elif abs(y) >= CROSS_SIDE_M:
             side_anchor = v
         if x < -1 and 2 < abs(y) < 8:
             rear = v

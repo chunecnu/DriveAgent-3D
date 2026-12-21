@@ -145,7 +145,16 @@ def menu(en):
 def active_example(s):
     """Never offer case-specific questions after the user changes the evidence."""
     ex = EXAMPLES.get(s.get("quick_key"))
-    if not ex or s.get("tab") != ex.tab or s.get("spec") != s.get("quick_spec"):
+    if not ex or s.get("spec") != s.get("quick_spec"):
+        return None
+    if ex.tab == "events" and s.get("tab") == "cases":
+        # Event 1 opens the case player. Keep its export prompt, never a different event's.
+        rows = (s.get("event_result") or {}).get("events", [])
+        selected = (s.get("selected") or {}).get("event_id")
+        if (not selected or not rows or selected != rows[0].get("event_id")
+                or s.get("event_query") != s.get("quick_query") or s.get("frame_review")):
+            return None
+    elif s.get("tab") != ex.tab:
         return None
     if ex.tab == "motion":
         out = s.get("motion_result") or {}
@@ -157,6 +166,14 @@ def active_example(s):
         panel = s.get("impact_panel")
         if ex.uid:
             if panel != "proof" or not ex.matches(s.get("impact_selection") or {}):
+                return None
+        elif panel == "proof":
+            topic = (s.get("impact_result") or {}).get("topics") or []
+            row = s.get("impact_selection") or {}
+            if not topic or any(row.get(k) != topic[0][field] for k, field in (
+                ("scene", "sample_scene"), ("uid", "sample_id"), ("focus", "sample_frame"),
+                ("category", "category"),
+            )):
                 return None
         elif panel != "batch":
             return None
