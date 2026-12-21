@@ -75,3 +75,18 @@ class WaymoDeviceTest(unittest.TestCase):
         self.assertEqual(client.get(url).status_code, 403)
         window.clear()
         self.assertIsNone(devices.read_packet(url.rsplit("/", 1)[-1]))
+
+
+class TemporaryOriginTest(unittest.TestCase):
+    def test_device_url_expires_and_rejects_unknown_hosts(self):
+        import json
+        with (TemporaryDirectory() as folder, patch.object(devices, "DB", Path(folder) / "db"),
+              patch.object(devices.time, "time", return_value=120)):
+            file = Path(folder) / "demo-connection.json"
+            self.assertIsNone(devices._temporary_origin())
+            for name, until, valid in (("example.app.lhr.life", 130, True),
+                                       ("example.app.lhr.life", 120, False),
+                                       ("example.app.lhr.life.invalid", 130, False)):
+                link = "https://" + name
+                file.write_text(json.dumps(dict(origin=link, issued=100, until=until)))
+                self.assertEqual(devices._temporary_origin(), link if valid else None)

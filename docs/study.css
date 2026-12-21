@@ -38,3 +38,5 @@
 #s-review #s-send,#s-review .s-ready{background:#07695e;color:white;padding:7px 18px;border-radius:6px}
 #s-form .s-row{justify-content:space-between;margin-top:6px}
 @media(max-width:800px){.s-board{grid-template-columns:minmax(0,1fr);gap:12px}#s-review{width:94%}#s-review img{height:min(58vw,390px)}#s-review .s-row,#s-review .s-nav{gap:6px 10px}#s-review .s-pad,#s-review .s-qa{padding:11px}#s-review .s-nav b{width:100%}#s-review button{padding:6px 8px}#s-pos{font-size:13px}#s-review #s-feed{max-height:55vh}}
+
+#s-scope,.s-answer,.s-self{overflow-wrap:anywhere}

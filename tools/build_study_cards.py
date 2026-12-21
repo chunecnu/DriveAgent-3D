@@ -44,6 +44,10 @@ def snapshot(key, folder):
     ex = quick.EXAMPLES[key]
     if ex.dataset not in (quick.SK, quick.NU) or key not in PUBLIC:
         raise ValueError("Restricted dataset")
+    return _snapshot(key, folder, ex)
+
+
+def _snapshot(key, folder, ex):
     quick.launch(key)
     s = agent.state(ex.dataset)
     spec = s["spec"]
@@ -58,9 +62,17 @@ def snapshot(key, folder):
         data.update(summary=result["summary"], event=lead, report="pedestrian-events.pdf")
     elif ex.tab == "impact":
         d = s["impact_result"]
-        event = impact_agent.representative(d, 1)
-        data.update(summary=impact_agent.summary(d), topic=d["topics"][0], event=event,
-                    report="../nuscenes-impact.pdf")
+        if ex.dataset == quick.WM:
+            from drive_agent_3d.seg_eval.audit.impact_report import export
+            event = s["impact_selection"]
+            if not ex.matches(event):
+                raise ValueError("Wrong representative")
+            data.update(event=event, report="waymo-impact.pdf")
+            (folder / data["report"]).write_bytes(export(d, "pdf"))
+        else:
+            event = impact_agent.representative(d, 1)
+            data.update(summary=impact_agent.summary(d), topic=d["topics"][0], event=event,
+                        report="../nuscenes-impact.pdf")
     else:
         out = s["motion_result"]
         event = out["events"][s["motion_rank"]]
@@ -131,7 +143,34 @@ def comparison(folder):
     return data
 
 
+def paired_waymo():
+    """Never put device-only assets in the Pages source tree."""
+    from deploy.study_questions import PRIVATE_ROOT, PAIRED
+
+    PRIVATE_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if (TARGET.parents[2].resolve() in PRIVATE_ROOT.resolve().parents or
+            PRIVATE_ROOT.resolve() != Path(__file__).resolve().parents[1] / ".runtime/paired-studies"):
+        raise ValueError("Non-private output directory")
+    with TemporaryDirectory(dir=PRIVATE_ROOT) as tmp:
+        folder = Path(tmp)
+        for key in PAIRED:
+            ex = quick.EXAMPLES[key]
+            if ex.dataset != quick.WM:
+                raise ValueError("Unexpected dataset")
+            with patch.object(agent.st, "session_state", {}):
+                d = _snapshot(key, folder, ex)
+            (folder / (key+".json")).write_text(json.dumps(
+                d, ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=lambda v: v.item()))
+        for path in folder.iterdir():
+            path.replace(PRIVATE_ROOT / path.name)
+
+
 def main():
+    import argparse
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("--paired-waymo", action="store_true", help="Only prepare the private device cache.")
+    if args.parse_args().paired_waymo:
+        return paired_waymo()
     with TemporaryDirectory(dir=TARGET) as tmp:
         temp = Path(tmp)
         for key in (*PUBLIC, "compare"):

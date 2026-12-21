@@ -2,11 +2,42 @@
   'use strict';
   const byId = id => document.getElementById(id);
   const primary = 'https://emcee-keep-kennel.ngrok-free.dev/';
-  // Use only the verified temporary HTTPS relay during the interview window.
-  const temporary = 'https://bb2e577ed28f07.app.lhr.life/';
+  // Only the public relay name is published here. Keep every prompt and device
+  // identifier out of the directory request, even when a tab stays open.
   const until = Date.parse('2026-12-23T00:00:00+08:00');
-  const origin = Date.now()<until ? temporary : primary;
-  window.studyEndpoint = () => Date.now()<until ? temporary : primary;
+  const directoryUrl='https://raw.githubusercontent.com/chunecnu/DriveAgent-3D/demo-connection/session.json';
+  let origin=primary, checked=0, resolving;
+  const alternate='https://api.github.com/repos/chunecnu/DriveAgent-3D/contents/session.json?ref=demo-connection';
+  async function readSession(fallback=false) {
+    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),4400);
+    try {
+      const url=fallback?alternate:directoryUrl+'?v='+Math.floor(Date.now()/30000);
+      const res=await fetch(url,{
+        headers:fallback?{Accept:'application/vnd.github.raw+json'}:{},
+        credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',signal:controller.signal});
+      if (!res.ok) throw Error();
+      const data=await res.json();
+      const age=Date.now()-Number(data.issued)*1000;
+      if (Number(data.until)*1000!==until || Date.now()>=until || !(age>=-60000 && age<3600000) ||
+          typeof data.origin!=='string' || !/^https:\/\/[a-z0-9-]{4,63}\.app\.lhr\.life$/.test(data.origin)) return;
+      origin=data.origin+'/';
+      checked=Date.now();
+      for (const a of byId('pairedExamples').querySelectorAll('a[data-example]')) {
+        a.href=urlFor('waymoEval',a.dataset.example);
+      }
+    } catch { if(!fallback) return readSession(true); }
+    finally { clearTimeout(timer); }
+  }
+  async function resolveEndpoint(force=false) {
+    if (Date.now()>=until || location.hostname!=='chunecnu.github.io') return origin=primary;
+    if (force || Date.now()-checked>30000) {
+      if (!resolving) resolving=readSession().finally(()=>{resolving=null;});
+      await resolving;
+    }
+    if (Date.now()-checked>60000) origin=primary;
+    return origin;
+  }
+  window.studyEndpoint=resolveEndpoint;
   const tasks = {
     audit: ['SemanticKITTI · 分割评测','semantickitti','audit'],
     sk: ['SemanticKITTI · 语义分割','semantickitti','segmentation'],
@@ -29,6 +60,9 @@
   const directory = 'badcase/examples/quick/';
   const urlFor = (key, example) => {
     const [,ds,task,extra=''] = tasks[key];
+    if (key==='waymoEval' && ['waymo-person','waymo-truck'].includes(example)) {
+      return origin+'device/waymo/study/'+example;
+    }
     const suffix = example && /^[a-z-]+$/.test(example) ? '&example='+example : '';
     return origin+'?dataset='+ds+'&task='+task+extra+suffix;
   };
@@ -67,6 +101,7 @@
       const res = await fetch(directory+'catalog.json?v=1');
       if (!res.ok) throw Error('catalog unavailable');
       const entries = await res.json();
+      const ready=resolveEndpoint();
       const cards = [], paired = [];
       for (const row of entries) {
         if (!Object.hasOwn(tasks,row.route) || !/^[a-z-]+$/.test(row.key)) continue;
@@ -75,6 +110,7 @@
           const a = element('a',row.title+' ↗');
           a.target='_blank';
           a.rel='noopener noreferrer';
+          a.dataset.example=row.key;
           a.href=urlFor(row.route,row.key);
           paired.push(a);
         } else {
@@ -85,6 +121,8 @@
         image:'badcase/scene/f20.webp',title:'五组预测都漏掉了这名行人吗？',
         caption:'逐帧对照 · 8.35 秒全漏与第 27 帧恢复'}));
       byId('exampleCards').replaceChildren(...cards);
+      await ready;
+      for (const a of paired) a.href=urlFor('waymoEval',a.dataset.example);
       byId('pairedExamples').append(...paired);
     } catch {
       loaded=false; // Keep the direct links usable if a static asset cannot be fetched.
@@ -93,6 +131,7 @@
   function showExamples() {
     if (!dialog.open) dialog.showModal();
     dialog.querySelector('.example-scroll').scrollTop=0;
+    resolveEndpoint();
     loadExamples();
   }
   for (const button of document.querySelectorAll('.examples-link')) {
@@ -123,7 +162,7 @@
       : '网络慢时请用「快捷实例」直接查看点云与实时问答';
     return byId('openAlone').href=urlFor(pick.value,example);
   }
-  const go=()=> {
+  const go=async ()=> {
     if (location.hash==='#examples') return showExamples();
     if (dialog.open) dialog.close();
     const active=/^#workbench(?:\/|$)/.test(location.hash);
@@ -136,6 +175,9 @@
     stop();
     byId('v').pause();
     const [,key,example]=location.hash.slice(1).split('/');
+    const anchor=location.hash;
+    await resolveEndpoint();
+    if(location.hash!==anchor) return;
     const previous=byId('openAlone').href;
     const target=selectTask(key,example);
     if (!frame.hasAttribute('src') || previous!==target || example) frame.src=target;
@@ -152,7 +194,12 @@
     history.replaceState(null,'','#workbench/'+key+'/'+e.data.key);
   });
   pick.onchange=()=>location.hash='workbench/'+pick.value;
-  byId('again').onclick=()=>{frame.src=byId('openAlone').href};
+  byId('again').onclick=async ()=>{
+    await resolveEndpoint(true);
+    if(!desk.hidden) frame.src=selectTask(pick.value,location.hash.split('/')[2]);
+  };
+  dialog.addEventListener('focusin',()=>{ if(dialog.open) resolveEndpoint(); });
+  window.addEventListener('focus',()=>{ if(dialog.open) resolveEndpoint(); });
   window.addEventListener('hashchange',go);
   go();
 })();

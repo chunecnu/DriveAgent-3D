@@ -1,7 +1,8 @@
 (() => {
   'use strict';
   const by = id => document.getElementById('s-'+id);
-  const base = 'badcase/examples/quick/';
+  const paired = document.body.dataset.paired;
+  const base = paired ? '/device/waymo/study/assets/' : 'badcase/examples/quick/';
   const root = by('review');
   const format = n => n.toLocaleString('zh-CN');
   const text = (tag, label, cls) => {
@@ -11,7 +12,7 @@
     return e;
   };
   const totals = (t, n) => t+' '+format(n);
-  const currentCase = () => /^#review\/(rider|pedestrian|recovery|approach|crossing|compare|dedup|impact)(?:\/(\d+))?$/.exec(location.hash);
+  const currentCase = () => paired ? [null,paired] : /^#review\/(rider|pedestrian|recovery|approach|crossing|compare|dedup|impact)(?:\/(\d+))?$/.exec(location.hash);
   let serial=0, active, request;
   const mark = (n) => active.data.dataset==='SemanticKITTI'?String(n).padStart(6,'0'):String(n);
   function show(i) {
@@ -65,7 +66,7 @@
 
   function action(key,q){
     const a=active, d=a.data;
-    if ((key==='impact'||key==='dedup') && q===d.questions[1]) {
+    if ((key==='impact'||key==='dedup'||key==='waymo-truck') && q===d.questions[1]) {
       show(d.frames.findIndex(r=>r.n===d.focus));
       return '已定位 '+d.scene+' · '+mark(d.focus);
     }
@@ -95,8 +96,10 @@
     const timeout=setTimeout(()=>abort.abort(),85000);
     const wait=setTimeout(()=>{info.textContent='正在分析 '+stamp+' 帧和相邻观测，请稍候…';},5000);
     try{
-      const res=await fetch(new URL('study/question',window.studyEndpoint()),{
-        method:'POST',mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
+      const url=paired ? '/device/waymo/study/question' : new URL('study/question',await window.studyEndpoint());
+      const res=await fetch(url,{
+        method:'POST',mode:'cors',credentials:paired?'same-origin':'omit',redirect:'error',
+        referrerPolicy:paired?'strict-origin':'no-referrer',
         headers:{'Content-Type':'application/json'},signal:abort.signal,
         body:JSON.stringify({key:a.key,version:a.version,turns})
       });
@@ -111,6 +114,7 @@
       pending.dataset.verified=data.model;
     } catch(err){
       if(active!==a)return;
+      if(!paired && err.name==='TypeError') window.studyEndpoint(true);
       pending.classList.add('s-failed');
       pending.firstChild.textContent='本轮未收到完整回复 · '+stamp;
       info.textContent=(result?result+'。\n':'')+(err.message==='version'?'归档已更新，请刷新页面。':
@@ -133,11 +137,12 @@
     root.hidden=!match;
     document.body.classList.toggle('study-open',!!match);
     if(!match)return;
-    stop(); document.getElementById('v').pause();
+    if(!paired){stop(); document.getElementById('v').pause();}
     const key=match[1];
+    if(!paired) window.studyEndpoint();
     by('body').hidden=true;
     by('title').textContent='正在载入归档…';
-    by('full').href='#workbench/'+(['rider','dedup','recovery'].includes(key)?'audit':'nu')+'/'+(key==='compare'?'pedestrian':key);
+    by('full').href=paired?'/?dataset=waymo&task=audit&example='+key:'#workbench/'+(['rider','dedup','recovery'].includes(key)?'audit':'nu')+'/'+(key==='compare'?'pedestrian':key);
     window.scrollTo({top:0,behavior:'instant'});
     try{
       const res=await fetch(base+key+'.json?v=2');
@@ -163,6 +168,7 @@
         by('prompts').append(b);
       });
       by('caption').textContent=key==='dedup'?format(data.summary.cases)+' 条诊断 → '+data.summary.events+' 个事件 · 已定位第一例':
+        key==='waymo-truck'?'疑似持续失效 · 代表帧与整段分别核对':
         key==='impact'?format(data.summary.total.events)+' 段低召回 → '+data.summary.sustained.events+' 段持续失效 · 专题 1':
         key==='compare'?'图与指标为 LitePT-S RangeProto · 下表对照五组预测':'原始点云投影 · 仅高亮当前实例';
       by('legend').textContent=data.report?'绿色 命中　黄色 参与者间错分　红色 错入环境':'绿色 命中　红色 漏分　橙圈 目标位置';

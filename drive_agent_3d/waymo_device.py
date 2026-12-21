@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import sqlite3
@@ -114,8 +115,21 @@ def device_view(cookie):
     return json.loads(row[0]) if row else None
 
 
+def _temporary_origin():
+    """Use only the local publisher's verified, time-limited HTTPS relay."""
+    try:
+        data = json.loads((DB.parent / "demo-connection.json").read_bytes())
+        now = time.time()
+        if (data["issued"] <= now < min(data["until"], data["issued"] + 3600)
+                and re.fullmatch(r"https://[a-z0-9-]{4,63}\.app\.lhr\.life", data["origin"])):
+            return data["origin"]
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+    return None
+
+
 def public_origin():
-    origin = os.getenv("DRIVEAGENT_PUBLIC_ORIGIN")
+    origin = os.getenv("DRIVEAGENT_PUBLIC_ORIGIN") or _temporary_origin()
     if not origin:
         opener = build_opener(ProxyHandler({}))
         with opener.open("http://127.0.0.1:4851/api/tunnels", timeout=2) as response:

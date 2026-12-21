@@ -57,4 +57,47 @@ class PublicStudyTest(unittest.TestCase):
             r = c.post("/study/question", headers=headers, json=body)
             self.assertEqual(r.status_code, 200)
             self.assertEqual((r.json()["frame"], r.json()["model"]), (3121, "gpt-6.3-astra"))
-            self.assertEqual(json.loads(create.call_args.kwargs["input"])["archive"]["current"]["hits"], 748)
+            sent = json.loads(create.call_args.kwargs["input"])
+            self.assertEqual(sent["archive"]["current"]["hits"], 748)
+            self.assertEqual(sent["question"], body["turns"][-1])
+            self.assertEqual(sent["previous_questions"], body["turns"][:-1])
+
+    def test_device_approval_required_even_with_a_known_url(self):
+        base = "/device/waymo/study/"
+        with (patch.object(study, "public_site", return_value=True),
+              patch.object(study, "chat_enabled", return_value=True),
+              patch.object(study, "device_view", return_value=None),
+              patch.object(study, "public_client") as factory,
+              TestClient(Starlette(routes=study.routes), base_url="https://studio.test") as c):
+            self.assertEqual(c.get(base + "waymo-person", follow_redirects=False).status_code, 307)
+            for name in ("waymo-truck-3.png", "waymo-impact.pdf", "waymo-person.json"):
+                r = c.get(base + "assets/" + name)
+                self.assertEqual(r.status_code, 403)
+                self.assertIn("no-store", r.headers["cache-control"])
+            self.assertEqual(c.post(base + "question", headers={"Origin": "https://studio.test"}, json={}).status_code, 403)
+            factory.assert_not_called()
+
+    def test_device_files_and_questions_stay_same_origin(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        base = "/device/waymo/study/"
+        with (TemporaryDirectory() as folder,
+              patch.object(study, "PRIVATE_ROOT", Path(folder)),
+              patch.object(study, "public_site", return_value=True),
+              patch.object(study, "device_view", return_value={}),
+              patch.object(study, "chat_enabled", return_value=True),
+              TestClient(Starlette(routes=study.routes), base_url="https://studio.test") as c):
+            sample = json.dumps(dict(dataset="Waymo", frames=[{"n": 3}], questions=["test"])).encode()
+            (Path(folder) / "waymo-truck.json").write_bytes(sample)
+            body = dict(key="waymo-truck", version=hashlib.sha256(sample).hexdigest(), turns=[dict(q="now", n=3)])
+            self.assertEqual(study.evidence(body, paired=True)[0]["current"], {"n": 3})
+            with self.assertRaises(ValueError):
+                study.evidence(body)
+            with self.assertRaises(ValueError):
+                study.evidence(self.body("rider"), paired=True)
+            page = c.get(base + "waymo-truck")
+            self.assertIn('data-paired="waymo-truck"', page.text)
+            self.assertEqual(c.get(base + "assets/waymo-truck.json").content, sample)
+            self.assertEqual(c.get(base + "assets/other.json").status_code, 404)
+            self.assertEqual(c.post(base + "question", headers={"Origin": study.PAGES}, json=body).status_code, 403)
