@@ -10,7 +10,7 @@ from .motion import BEHAVIORS, require_access
 from .publication import save_publication
 
 
-def image(clip, local):
+def image(clip, local, *, mark_target=False):
     im = Image.new("RGB", (840, 610), "#18262d")
     draw = ImageDraw.Draw(im)
     f = clip["frames"][0]
@@ -72,6 +72,11 @@ def image(clip, local):
             (a - 2, b - 2, a + 2, b + 2),
             fill="#62dfbd" if label == clip["cls"] else "#ff826b",
         )
+    if mark_target and len(obj):
+        # Keep sparse targets legible even in the small BEV thumbnails.
+        a, b = project(obj).mean(axis=0)
+        radius = max(37, np.linalg.norm(project(obj) - (a, b), axis=1).max() + 10)
+        draw.ellipse((a - radius, b - radius, a + radius, b + radius), outline="#ff9a73", width=8)
     buf = io.BytesIO()
     im.save(buf, "PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()

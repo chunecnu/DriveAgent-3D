@@ -18,6 +18,7 @@ if guide is not None:
     render_guide(guide)
     st.stop()
 
+from drive_agent_3d import quick_examples
 from drive_agent_3d.workspace_layout import install_layout
 from drive_agent_3d.platform_agent import PAGES
 from dotenv import load_dotenv
@@ -35,6 +36,8 @@ settings = preferences.popover("设置", icon=":material/tune:", key="studio_set
 appearance(preferences, settings)
 install_layout()
 install_workbench()
+
+example_key = quick_examples.selection()
 requested = st.session_state.pop("requested_workspace", None)
 if isinstance(requested, dict):
     from drive_agent_3d.workspace_navigation import apply_navigation
@@ -44,12 +47,17 @@ if requested in PAGES:
     st.session_state["dataset_choice"] = "nuscenes"
     st.query_params["dataset"] = "nuscenes"
     st.session_state["workspace_task"] = PAGES[requested]
-elif st.session_state.get("sk_case_route") or st.query_params.get("case"):
+elif not example_key and (st.session_state.get("sk_case_route") or st.query_params.get("case")):
     from drive_agent_3d.semantickitti_case_controls import route_saved_case
     route_saved_case()
 datasets = {"nuscenes": "nuScenes", "semantickitti": "SemanticKITTI", "waymo": "Waymo"}
 audit_request = st.session_state.pop("audit_request", None)
 audit_label = "分割评测"
+if example_key:
+    example = quick_examples.EXAMPLES[example_key]
+    audit_request = (example.dataset, example.tab)
+    st.query_params.pop("case", None)
+    st.session_state.pop("sk_case_route", None)
 if audit_request:
     target, _ = audit_request
     st.session_state["dataset_choice"] = target
@@ -145,7 +153,8 @@ if public_site():
 if audit_selected:
     from drive_agent_3d.seg_eval.audit.ui import render as render_audit
     st.session_state["active_workspace"] = audit_label
-    render_audit(dataset, st.session_state.get("ui_language") == "en", audit_request[1] if audit_request else None)
+    render_audit(dataset, st.session_state.get("ui_language") == "en",
+                 audit_request[1] if audit_request else None, example_key=example_key)
     st.stop()
 if dataset == "waymo":
     if waymo_page == "evaluation":
@@ -153,6 +162,8 @@ if dataset == "waymo":
         waymo_results(en)
         st.stop()
     if not has_replay:
+        if example_key:
+            st.info("请在已配对浏览器中独立打开 Waymo 实例。 / Open this Waymo example in a paired browser.")
         with st.container(key="waymo_connect_panel"):
             replay_entry(en, evaluating=False)
         st.stop()

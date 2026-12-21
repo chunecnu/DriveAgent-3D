@@ -1,0 +1,72 @@
+[
+  {
+    "key": "rider",
+    "route": "audit",
+    "title": "骑行者为何被错分为摩托车骑手？",
+    "dataset": "SemanticKITTI",
+    "tab": "motion",
+    "caption": "003120 帧 · 683 点错分 · 召回率 1.73%"
+  },
+  {
+    "key": "pedestrian",
+    "route": "nu",
+    "title": "同一行人连续 18 帧漏分",
+    "dataset": "nuScenes",
+    "tab": "motion",
+    "caption": "scene-0931 · 9–26 帧 · 126 点全漏"
+  },
+  {
+    "key": "recovery",
+    "route": "audit",
+    "title": "疑似遮挡后，识别何时恢复？",
+    "dataset": "SemanticKITTI",
+    "tab": "motion",
+    "caption": "点数 26 → 11 · 稳定命中滞后 0.31 秒"
+  },
+  {
+    "key": "dedup",
+    "route": "audit",
+    "title": "把重复片段归并为行人事件",
+    "dataset": "SemanticKITTI",
+    "tab": "events",
+    "caption": "1,418 → 138 个事件 · 覆盖 98.2% 漏分点"
+  },
+  {
+    "key": "impact",
+    "route": "nu",
+    "title": "哪些动静态错分应优先复核？",
+    "dataset": "nuScenes",
+    "tab": "impact",
+    "caption": "12,596 段低召回 → 179 段持续失效"
+  },
+  {
+    "key": "approach",
+    "route": "nu",
+    "title": "接近自车时，轿车被分成了什么？",
+    "dataset": "nuScenes",
+    "tab": "motion",
+    "caption": "接近速度 10.50 m/s · 5,074 点错成 truck"
+  },
+  {
+    "key": "crossing",
+    "route": "nu",
+    "title": "只看到两个点，能确认行人横穿吗？",
+    "dataset": "nuScenes",
+    "tab": "motion",
+    "caption": "距离 35.60 m · 2 点错成 car"
+  },
+  {
+    "key": "waymo-person",
+    "route": "waymoEval",
+    "title": "行人被误判为骑行者",
+    "dataset": "Waymo",
+    "tab": "motion"
+  },
+  {
+    "key": "waymo-truck",
+    "route": "waymoEval",
+    "title": "卡车错入建筑，整段都一样吗？",
+    "dataset": "Waymo",
+    "tab": "impact"
+  }
+]

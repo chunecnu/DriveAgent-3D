@@ -75,12 +75,16 @@
       }
     }
   }
+  function closeMenu(nav) {
+    one('.chat-index',nav).hidden=true;
+    one('[data-chat-examples]',nav)?.setAttribute('aria-expanded','false');
+  }
   function tab(nav,mode) {
     const box = nav.closest(panel);
     box.dataset.chatTab=mode;
     for(const b of all('[data-chat-tab]',nav)) b.setAttribute('aria-pressed',String(b.dataset.chatTab===mode));
     one('.chat-details',nav).hidden=mode!=='details';
-    one('.chat-index',nav).hidden=true;
+    closeMenu(nav);
     details();
   }
   function focusComposer(box) {
@@ -106,15 +110,26 @@
     set(model,nav.dataset.model.replace(/^gpt-/,'GPT-'));
     model.hidden=!nav.dataset.model;model.title=tr('选择对话模型','Choose chat model');
   }
-  function showExamples(box) {
+  function showExamples(box, casesOnly=false) {
     if(!box)return;
     const nav=one('.studio-chat',box);
     if(!nav)return;
     const list=one('.chat-index',nav);
-    if(!list.hidden && list.dataset.kind==='examples'){list.hidden=true;return;}
-    tab(nav,'chat');list.dataset.kind='examples';
-    list.replaceChildren(...all('[data-drive-prompt]',box).filter(b=>!list.contains(b)).map(b=>b.cloneNode(true)));
+    const kind=casesOnly?'cases':'examples';
+    if(!list.hidden && list.dataset.kind===kind){closeMenu(nav);return;}
+    tab(nav,'chat');list.dataset.kind=kind;
+    list.replaceChildren();
+    if(!casesOnly){
+      const label=document.createElement('small');
+      label.textContent=tr('示例提问 · 点击填入','Prompts · Click to insert');
+      list.append(label,...all('[data-drive-prompt]',box).map(b=>b.cloneNode(true)));
+    }
+    const source=one('.example-source',nav);
+    if(source)list.append(...Array.from(source.children,b=>b.cloneNode(true)));
     list.hidden=!list.childElementCount;
+    list.scrollTop=0;
+    one('[data-chat-examples]',nav)?.setAttribute('aria-expanded',String(!list.hidden));
+    list.querySelector('button')?.focus({preventScroll:true});
   }
   function pickModel() {
     if(root.dataset.driveDrawer) one('[data-drive-close]')?.click();
@@ -194,15 +209,18 @@
     if(btn?.hasAttribute('data-scene-layers')) one('[data-drive-section=layers]')?.click();
     if(nav && btn.dataset.chatTab)tab(nav,btn.dataset.chatTab);
     if(nav && btn.hasAttribute('data-chat-compose')) focusComposer(box);
+    if(nav && btn.hasAttribute('data-chat-examples')){
+      showExamples(box,true);
+    }
     if(nav && btn.hasAttribute('data-chat-history')){
       const list=one('.chat-index',nav);
-      if (!list.hidden){list.hidden=true;return;}
+      if (!list.hidden && list.dataset.kind==='history'){closeMenu(nav);return;}
       tab(nav,'chat');list.replaceChildren();list.dataset.kind='history';
       for(const item of all('[data-testid=stChatMessage]:has([data-chat-user])',box).reverse()){
         const row=document.createElement('button');row.type='button';
         const prompt=all('[data-testid=stMarkdownContainer]',item).find(node=>!node.closest('[data-testid=stCaptionContainer]'));
         row.textContent=prompt?.textContent || item.innerText;
-        row.onclick=()=>{list.hidden=true;item.scrollIntoView({block:'nearest'});};
+        row.onclick=()=>{closeMenu(nav);item.scrollIntoView({block:'nearest'});};
         list.append(row);
       }
       list.hidden=false;
@@ -214,16 +232,19 @@
     }
     if(btn?.dataset.compose==='model')pickModel();
     if(btn?.dataset.compose==='examples')showExamples(box);
-    if(nav && btn.hasAttribute('data-drive-prompt')) one('.chat-index',nav).hidden=true;
+    if(nav && btn.matches('[data-drive-prompt],[data-drive-example]')) closeMenu(nav);
     if(!nav && !btn?.dataset.compose && !e.composedPath().some(x=>x.dataset?.compose)) {
-      for(const list of all('.chat-index'))list.hidden=true;
+      for(const menu of all('.studio-chat'))closeMenu(menu);
     }
     schedule();
   });
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape')one('[data-maximized]')?.removeAttribute('data-maximized');
     if(e.key!=='Escape' ||one('[role=listbox],[role=dialog]'))return;
-    for(const node of all('.chat-index'))node.hidden=true;
+    for(const menu of all('.studio-chat')){
+      if (one('.chat-index',menu)?.contains(document.activeElement)) one('[data-chat-examples]',menu)?.focus();
+      closeMenu(menu);
+    }
     if(openScene){openScene=false;schedule();}
   });
   window.addEventListener('message',e=>{

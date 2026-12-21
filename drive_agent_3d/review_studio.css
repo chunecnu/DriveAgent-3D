@@ -310,3 +310,22 @@ html[data-drive-tone] .st-key-waymo_connect_panel {
 }
 .st-key-waymo_connect_panel [data-testid=stButton] button[kind=primary] p {color:inherit}
 .st-key-waymo_connect_panel [data-testid=stButton] button[kind=secondary]{border:0;color:var(--wb-sub);background:transparent}
+
+/* Example launchers stay separate from questions that only fill the composer. */
+.st-key-drive_example_picker,.studio-chat .example-source {display:none!important}
+.studio-chat .chat-nav {gap:clamp(10px,1.2vw,19px)}
+.studio-chat [data-chat-examples] {white-space:nowrap}
+.studio-chat [data-chat-examples][aria-expanded=true] {color:var(--wb-hot)}
+.studio-chat .chat-index:not([data-kind=history]) {max-height:min(59dvh,490px);overscroll-behavior:contain;box-shadow:0 8px 24px #18233122}
+.studio-chat .chat-index small,.studio-prompts.quick-hints small {display:block;color:var(--wb-sub);line-height:1.45;font-size:12px}
+.studio-chat .chat-index>small {padding:9px 9px 7px}
+.studio-chat .chat-index [data-drive-example] {
+  position:relative;display:block;padding:10px 22px 10px 9px;line-height:1.55;border-top:1px solid var(--wb-rule);
+}
+.studio-chat .chat-index [data-drive-example] b {font-size:14px;font-weight:600;color:var(--wb-ink)}
+.studio-chat .chat-index [data-drive-example]::after {content:"›";position:absolute;right:9px;top:50%;transform:translateY(-50%);font-size:18px;color:var(--wb-sub)}
+.studio-chat .chat-index button:focus-visible {outline:2px solid var(--wb-sub);outline-offset:-2px}
+html[data-drive-tone] .studio-prompts.quick-hints {padding:4px 0}
+.studio-prompts.quick-hints summary {width:100%;font-size:14px;font-weight:600;color:var(--wb-ink);margin:0;overflow-wrap:anywhere}
+.studio-prompts.quick-hints small {margin:5px 0 10px}
+html[data-drive-tone] .studio-prompts.quick-hints button {line-height:1.6;padding:10px 12px}

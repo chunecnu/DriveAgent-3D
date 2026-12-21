@@ -5,15 +5,28 @@ table{border-collapse:collapse;width:100%;text-align:right;margin:14px 0 18px;wh
 @media(max-width:850px){.split,.film{display:block}nav{gap:14px}nav a:first-of-type,nav a:nth-of-type(3){display:none}.grid{grid-template-columns:1fr}.grid>div{padding:13px 16px}.chapters{display:grid;grid-template-columns:1fr 1fr;padding:8px;gap:2px}.chapters button{font-size:13px;gap:8px;padding:6px}.ticks{gap:2px}.ticks button{font-size:11px}.track{padding:11px}.ctrl{gap:7px}.ctrl button{padding:7px 11px}.ctrl b{width:64px;font-size:14px}section{margin:25px 0 42px}nav b{font-size:17px}th,td{padding:9px 4px;font-size:13px}.panel{padding:15px}.chips button{padding:8px 11px}#table td:first-child{max-width:150px;white-space:normal;line-height:1.4}.meta{font-size:13px}.row{gap:7px}.hide{display:none}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 .sweep{display:grid;grid-template-columns:1fr 1fr;gap:25px}.sweep label{font-size:14px;color:#516773;font-weight:600}.sweep .chips{margin-top:6px}.sweep button{flex:1}.sweep button.sel{background:#15383d}.sweep+.grid{margin-bottom:14px}.sweep+.grid>div{background:#f5f9f8}.row.wrap+.meta{margin-top:6px}#case>.row{margin-bottom:8px}@media(max-width:720px){.sweep{grid-template-columns:1fr;gap:13px}.sweep button{padding:8px}.sweep+.grid{grid-template-columns:repeat(3,1fr)}.sweep+.grid>div{padding:10px 7px}.sweep+.grid small{font-size:12px}.sweep+.grid strong{font-size:22px}.facts>div{padding:19px 15px}}
 </style>
-<link rel="stylesheet" href="portal.css?v=2"><div id="top"></div><header><nav><b><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="5" fill="#12323a"/><path d="M6 11l4-2v11l-4 2zM13 7l4-2v18l-4 2zM20 10l4-2v11l-4 2z" fill="white"/></svg>DriveAgent-3D</b><a id="goStats" href="#analysis">结果分析</a><a href="#case">逐帧复核</a><a href="#demo">实录</a><a href="#metrics">评测数据</a><a href="#reports">报告</a><a href="https://github.com/chunecnu/DriveAgent-3D">GitHub ↗</a><a id="goStudio" href="#workbench">完整工作台 ↗</a></nav></header>
+<link rel="stylesheet" href="portal.css?v=3"><div id="top"></div><header><nav><b><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="5" fill="#12323a"/><path d="M6 11l4-2v11l-4 2zM13 7l4-2v18l-4 2zM20 10l4-2v11l-4 2z" fill="white"/></svg>DriveAgent-3D</b><a id="goStats" href="#analysis">结果分析</a><a href="#case">逐帧复核</a><a href="#demo">实录</a><a href="#metrics">评测数据</a><a href="#reports">报告</a><a href="https://github.com/chunecnu/DriveAgent-3D">GitHub ↗</a><a id="goStudio" href="#workbench">完整工作台 ↗</a></nav></header>
+<dialog id="exampleDialog" aria-labelledby="exampleTitle">
+  <div class="example-head"><div><h2 id="exampleTitle" tabindex="-1" autofocus>快捷实例</h2>
+    <p>打开真实评测结果，选择问题后再发送给 Agent。</p></div>
+    <button id="closeExamples" type="button" aria-label="关闭快捷实例">×</button>
+  </div>
+  <div class="example-scroll">
+    <div id="exampleCards" aria-live="polite">
+      <a href="#workbench/audit/rider">骑行者错分</a><a href="#workbench/nu/pedestrian">行人持续漏分</a>
+    </div>
+    <div id="pairedExamples"><span>Waymo · 仅已配对浏览器</span></div>
+    <div class="example-foot"><span>工作台入口会新建会话，保留对话请用 Agent 旁的「快捷实例」。</span><a href="#reports">查看报告样本 →</a></div>
+  </div>
+</dialog>
 <div id="desk" hidden>
-  <div class="desk-toolbar"><a href="#top" aria-label="返回项目首页">‹ 首页</a><select aria-label="打开任务（切换将重置会话）" title="切换快捷入口会新建会话，连续追问请用工作台内部的菜单" id="pickTask"></select><a href="#analysis">结果分析</a>
+  <div class="desk-toolbar"><a href="#top" aria-label="返回项目首页">‹ 首页</a><select aria-label="打开任务（切换将重置会话）" title="切换快捷入口会新建会话，连续追问请用工作台内部的菜单" id="pickTask"></select><a class="examples-link" href="#examples" aria-haspopup="dialog">快捷实例</a><a href="#analysis">结果分析</a>
   <span id="helpText" class="help"></span><button id="again">重试</button><a href="#" target="_blank" rel="noopener noreferrer" id="openAlone">独立打开 ↗</a></div>
   <iframe title="DriveAgent-3D 实时工作台" id="workPage" allowfullscreen referrerpolicy="no-referrer"></iframe>
 </div>
-<main><section id="case"><div class="row wrap"><div><div class="ey">点云语义分割　 /　 nuScenes　 ·　 scene-0931</div><h1>五组预测，连续 18 帧漏掉同一名行人</h1></div><a class="btn" href="#workbench">进入工作台与 Agent →</a></div>
+<main><section id="case"><div class="row wrap"><div><div class="ey">点云语义分割　 /　 nuScenes　 ·　 scene-0931</div><h1>五组预测，连续 18 帧漏掉同一名行人</h1></div><a class="btn" href="#workbench/nu/pedestrian">在工作台复核这名行人 →</a></div>
 <p>目标从 43.56 米接近到 14.33 米。8.35 秒里，五份预测把同一批 126 个行人点全部判成了人造物或植被。</p>
-<div id="quick"><a href="#analysis">分析 11 份预测归档 ↓</a><a href="#demo">▶ 工作台实录</a><span class="meta">实时工作台依赖在线服务 · 统计与案例可直接查看</span></div><div class="shell"><div class="split"><div class="dark"><img id="map" alt="自车坐标系下的原始激光雷达俯视投影和高亮行人轨迹" width="1016" height="696" style="height:auto" src="badcase/scene/f20.webp"><div id="mapcap">LitePT-S RangeProto　·　<span style="color:#ff916b">漏分</span>　<span style="color:#65ddbf">命中</span>　<span style="color:#ffce76">相对轨迹</span></div></div>
+<div id="quick"><a class="examples-link" href="#examples" aria-haspopup="dialog">快捷实例</a><a href="#analysis">分析 11 份预测归档 ↓</a><a href="#demo">▶ 工作台实录</a><span class="meta">实时工作台依赖在线服务 · 统计与案例可直接查看</span></div><div class="shell"><div class="split"><div class="dark"><img id="map" alt="自车坐标系下的原始激光雷达俯视投影和高亮行人轨迹" width="1016" height="696" style="height:auto" src="badcase/scene/f20.webp"><div id="mapcap">LitePT-S RangeProto　·　<span style="color:#ff916b">漏分</span>　<span style="color:#65ddbf">命中</span>　<span style="color:#ffce76">相对轨迹</span></div></div>
 <div class="panel"><div class="row"><h3 id="frame">第 20 帧</h3><span id="finfo"></span></div>
 <p id="inf" class="meta tiny"></p><div class="scroll"><table id="table"><thead><tr><th>模型归档</th><th>行人命中</th><th>人造物</th><th>植被</th></tr></thead><tbody id="tb"></tbody></table></div><p id="insight" class="note" aria-live="polite"></p>
 <div class="chips"><button data-f="9">全漏起点</button><button data-f="15">进入 30 m</button><button data-f="26">全漏末帧</button><button data-f="27">查看恢复</button></div></div></div>
@@ -77,4 +90,4 @@ function sweep(){
 }
 for(const [k,opts] of [['pts',[1,3,5,10,20]],['minf',[3,5]]])for(const val of opts){const b=document.createElement('button');b.value=val;b.textContent=val+(k==='pts'?' 点':' 帧');b.onclick=()=>{if(k==='pts')floor=val;else lengthMin=val;sweep()};$(k).append(b)}
 sweep();
-</script><script src="portal.js?v=2"></script><script src="analysis.js"></script></html>
+</script><script src="portal.js?v=3"></script><script src="analysis.js"></script></html>

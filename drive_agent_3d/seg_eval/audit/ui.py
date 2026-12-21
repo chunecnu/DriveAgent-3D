@@ -307,7 +307,7 @@ def cases(s, r, en):
     return c
 
 
-def render(ds, en, requested=None):
+def render(ds, en, requested=None, *, example_key=None):
     t = lambda zh, eng: eng if en else zh
     s = agent.state(ds)
     tabs = {
@@ -326,6 +326,16 @@ def render(ds, en, requested=None):
                 t("当前数据集没有可用评测归档。", "No indexed validation archives.")
             )
             return
+        if example_key:
+            from ...quick_examples import launch
+
+            try:
+                with st.spinner(t("正在定位实例，核对归档与原始帧…", "Verifying the example against the archive…")):
+                    requested = launch(example_key)
+            except FAILURES:
+                st.warning(t("该实例未通过当前归档核验，未替换为其他案例。请在快捷实例中重新选择。",
+                             "Example unavailable in this archive. No other case was substituted."))
+                requested = None
         old = s.get("spec", {})
         picked = old.get("model", DEFAULTS[ds][1])
         if picked not in available:

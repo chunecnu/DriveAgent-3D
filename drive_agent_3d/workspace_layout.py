@@ -81,15 +81,18 @@ def scene_plot(panel, figure, *, detail=False, ego_pose=None, key=None, config=N
 
 def agent_header(panel):
     """The detail tab displays the current selection and live replay telemetry."""
+    from .quick_examples import menu
+    en = st.session_state.get("ui_language") == "en"
     model = escape(str(st.session_state.get("agent_model_selection") or ""), quote=True)
     panel.html(
         f'<section class="studio-chat" data-model="{model}">'
         '<div class="chat-nav"><button type="button" data-chat-tab="chat" aria-pressed="true">对话</button>'
         '<button type="button" data-chat-tab="details" aria-pressed="false">帧详情</button>'
+        f'<button type="button" data-chat-examples aria-expanded="false">{"Examples" if en else "快捷实例"}</button>'
         '<button type="button" data-chat-history aria-label="对话记录" title="对话记录"><i></i></button>'
         '<button type="button" data-chat-compose aria-label="撰写问题" title="撰写问题"><i></i></button></div>'
         '<div class="chat-context"></div><dl class="chat-details" hidden></dl>'
-        '<div class="chat-index" hidden></div></section>'
+        f'<div class="chat-index" hidden></div>{menu(en)}</section>'
     )
 
 

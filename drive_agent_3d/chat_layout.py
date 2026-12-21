@@ -12,6 +12,8 @@ from .workspace_layout import divider
 
 def prompt_starters(*, compact=False):
     task = st.session_state.get("active_workspace")
+    en = language() == "en"
+    example = None
     prompts = {
         "分割评测": (("Seg audit pedestrian BC-11", "Open case 2", "Export Parquet") if language() == "en" else
                     ("批量评测 行人 连续全漏", "打开第 2 个案例", "导出 Parquet")),
@@ -27,7 +29,10 @@ def prompt_starters(*, compact=False):
         "场景问答": ("把最近的车和行人高亮", "前方有几辆车？"),
     }.get(task, ("当前可以查看哪些感知任务？", "打开语义分割页面"))
     if task == "分割评测":
+        from .quick_examples import active_example
+
         session = st.session_state.get("audit_sessions", {}).get(st.session_state.get("dataset_choice"), {})
+        example = active_example(session)
         if session.get("tab")=="motion":
             prompts=(("motion analysis pedestrian moving","motion analysis car approach","open motion case 1")
                 if language()=="en" else ("动态目标分析 行人 运动","动态目标分析 汽车 相对接近","打开动态案例 1"))
@@ -43,12 +48,26 @@ def prompt_starters(*, compact=False):
                        if language() == "en" else ("归并全验证集行人连续全漏事件", "查看当前事件证据", "导出图文分析报告"))
     if task == "Waymo" and st.session_state.get("waymo_workspace") == "evaluation":
         prompts = ("比较两个模型在当前范围的 mIoU", "哪些类别的 IoU 提升最多？")
-    buttons = "".join(f'<button type="button" data-drive-prompt="{escape(q, quote=True)}">{escape(q)}</button>' for q in prompts)
-    if compact:
-        st.html(f'<div class="studio-suggestions" hidden>{buttons}</div>')
+    if example:
+        from .quick_examples import suggested
+        prompts = tuple(dict.fromkeys((*suggested(example, en), *prompts)))
+
+    def buttons(items):
+        return "".join(f'<button type="button" data-drive-prompt="{escape(q, quote=True)}">{escape(q)}</button>'
+                       for q in items)
+
+    if example:
+        title = escape(example.title[en])
+        guide = "Click to draft a question" if en else "点击填入，发送后分析"
+        st.html(f'<details class="studio-prompts quick-hints" {"" if compact else "open"}>'
+                f'<summary>{title}</summary><small>{guide}</small>{buttons(prompts[:3])}</details>')
+        if len(prompts) > 3:
+            st.html(f'<div class="studio-suggestions" hidden>{buttons(prompts[3:])}</div>')
+    elif compact:
+        st.html(f'<div class="studio-suggestions" hidden>{buttons(prompts)}</div>')
     else:
-        title="Example prompts" if language()=="en" else "插入示例指令"
-        st.html(f'<details class="studio-prompts" open><summary>{title}</summary>{buttons}</details>')
+        title = "Example prompts" if en else "插入示例指令"
+        st.html(f'<details class="studio-prompts" open><summary>{title}</summary>{buttons(prompts)}</details>')
 
 
 def dataset_messages(messages, dataset):
