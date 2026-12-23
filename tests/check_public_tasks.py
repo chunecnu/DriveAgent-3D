@@ -60,8 +60,16 @@ with sync_playwright() as w:
    p.click('#tnext');ready()
    ask('现在这一帧呢？最近的还是同一个吗？对比两帧。')
   if live and '--shards' in sys.argv:
+   assert p.locator('#tscene option').count()==850
+   if '--gpt' in sys.argv:
+    other=p.locator('#tscene option').nth(800).get_attribute('value')
+    ask(f'换到 {other} 的第 2 帧，列出离我最近的三个真值目标和水平距离。')
+    assert p.inner_text('#tcontext')==other+' / 2'
    for index in (200,400,600,800,849):
+    scene=p.locator('#tscene option').nth(index).get_attribute('value')
     p.select_option('#tscene',index=index);ready()
+    assert p.inner_text('#tcontext')==scene+' / 1'
+    print('verified shard',index,scene,p.inner_text('#tcount'))
   print('hosts',sorted(x for x in hosts if x))
   if live:assert all(not h or h=='chunecnu.github.io' or h.endswith('.driveagent-3d.workers.dev') for h in hosts)
   assert not errors

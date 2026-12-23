@@ -1,9 +1,9 @@
-import {tasks,catalog,fileFor,readView} from './scenes.js?v=122302';
-import {draw,camera,controls,cls,colors} from './cloud.js?v=122302';
-import {cached,fmt,pc} from './archive.js?v=122302';
-import {icon} from './landing.js?v=122302';
-import {table,bar,esc} from './report.js?v=122302';
-import {post} from './talk.js?v=122302';
+import {tasks,catalog,fileFor,readView} from './scenes.js?v=122303';
+import {draw,camera,controls,cls,colors} from './cloud.js?v=122303';
+import {cached,fmt,pc} from './archive.js?v=122303';
+import {icon} from './landing.js?v=122303';
+import {table,bar,esc} from './report.js?v=122303';
+import {post} from './talk.js?v=122303';
 const $=k=>document.getElementById(k),el=$('dvexplore');
 const opts=(entries,selected)=>entries.map(([k,v])=>'<option value="'+esc(k)+'"'+(k==selected?' selected':'')+'>'+esc(v)+'</option>').join('');
 const num=n=>n==null?'—':n.toFixed(3)+' m';
@@ -110,7 +110,7 @@ export async function explore(task,lang){
   const paints=compare?[['pred','预测'],['gt','真值'],['all','整帧错误']]:[['gt','真值']];
   $('tpaint').innerHTML=opts(paints,reset?null:$('tpaint').value);$('tpaint').hidden=!compare;
  }
- function build(reset=true){
+ function build(reset=true,load=true){
   stop();configure(reset);timeline=[];
   for(const s of scenes){
    const v=cat.future[q.anchor];
@@ -129,7 +129,7 @@ export async function explore(task,lang){
   $('tposition').max=timeline.length-1;
   if(!timeline.length){$('tframe').textContent='无可用预测';return}
   const i=reset?0:timeline.findIndex(([s,i])=>s===q.s&&i===q.i);
-  seek(Math.max(i,0));
+  if(load)seek(Math.max(i,0));
  }
  function updateLegend(){
   const layer=$('tlayer').value,paint=$('tpaint').value;
@@ -230,18 +230,21 @@ export async function explore(task,lang){
    const {plan}=await post({...request,phase:'plan'});
    if(!alive()||stamp!==serial){line.textContent='画面已切换，请在所选帧重试。';return}
    line.textContent='② 正在核对归档和选中的预测…';
-   let index=cursor;
+   let index=cursor,rebuilt=false;
    if(plan.frame!=null||plan.scene||plan.relative){
     const desired=(plan.frame??(plan.scene&&plan.scene!==q.s?1:q.i+1))+(plan.relative||0);
     index=timeline.findIndex(([s,i])=>s===(plan.scene||q.s)&&i+1===desired);
     if(index<0&&many&&available.includes(plan.scene)&&desired>=1&&desired<=cat.scenes[plan.scene]){
-     scenes=[plan.scene];q.lo=q.hi=null;build();index=desired-1;
+     scenes=[plan.scene];q.lo=q.hi=null;build(true,false);rebuilt=true;index=desired-1;
     }
    }
    if(plan.jump==='worst'&&track)index=view.evidence.track.worst-1;
    if(plan.jump==='first')index=0;if(plan.jump==='last')index=timeline.length-1;
    if(index<0)throw Error('该帧没有对应的任务结果，或不在已选范围中。');
-   if(index!==cursor||!view){await seek(index);stamp=serial}
+   if(rebuilt||index!==cursor||!view){
+    const pending=seek(index);stamp=serial;await pending;
+    if(serial!==stamp)throw Error('画面已切换，请在所选帧重试。');
+   }
    if(!alive()||!view||index!==cursor)throw Error('画面已切换，请重新提问。');
    const evidence={task:tasks[task],current:view.evidence,source:'nuScenes，标注与归档预测，无相机画面',layers:$('tlayer').value,display:$('tpaint').value};
    if(view.rawBoxes){
@@ -260,6 +263,7 @@ export async function explore(task,lang){
    line.textContent='③ GPT-6.3 正在分析证据…';
    const result=await post({...request,phase:'answer',evidence:JSON.stringify(evidence)});
    if(!alive())return;
+   result.text=result.text.replace(/\*\*/g,'');
    line.textContent=(stamp===serial?'':'以下为提问时的结果。\n')+result.text;
    $('tmark').textContent='GPT-6.3 Astra';
    const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');

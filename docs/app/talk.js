@@ -1,7 +1,7 @@
-import {names,short,pct,pc,fmt,bands,bandName,tagName} from './archive.js?v=122302';
-import {incidentSummary,severitySummary,evidenceSummary,longestMiss,frameComparison} from './analysis.js?v=122302';
-import {spatial,lifecycle} from './insight.js?v=122302';
-import {boxes} from './cloud.js?v=122302';
+import {names,short,pct,pc,fmt,bands,bandName,tagName} from './archive.js?v=122303';
+import {incidentSummary,severitySummary,evidenceSummary,longestMiss,frameComparison} from './analysis.js?v=122303';
+import {spatial,lifecycle} from './insight.js?v=122303';
+import {boxes} from './cloud.js?v=122303';
 const $=id=>document.getElementById(id);
 const host='https://driveagent-gpt.driveagent-3d.workers.dev';
 export const post=async path=>{

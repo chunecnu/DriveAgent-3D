@@ -1,6 +1,6 @@
 // Frame timing and occupancy come from the archived observations, never the canvas.
-import {pct,pc,fmt,tagName} from './archive.js?v=122302';
-import {esc,table} from './report.js?v=122302';
+import {pct,pc,fmt,tagName} from './archive.js?v=122303';
+import {esc,table} from './report.js?v=122303';
 export function lifecycle(a,f,c,id){
  const tr=a.track(f,c,id),at=tr.findIndex(x=>x[0]===f);
  if(at<0)return null;

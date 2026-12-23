@@ -5,10 +5,12 @@ all('i[data-ico]').forEach(a=>a.outerHTML=icon(a.dataset.ico));
 
 export {icon};
 export async function landing(){
-const [samples,binary]=await Promise.all([
- fetch('./app/hero.json').then(r=>r.json()),
- fetch('./app/hero.dap').then(async r=>new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()))
-]);
+const response=await fetch('./app/cover.dap');
+if(!response.ok)throw Error('Cover data unavailable');
+const buf=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+const size=new DataView(buf).getUint32(0,true);
+const samples=[JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,size)))];
+const binary=new Uint8Array(buf,4+size);
 const bytes=t=>Uint8Array.from(atob(t),a=>a.charCodeAt(0));
 const catalog=[{k:'行人'},{k:'骑行者'},{k:'行人'}];
 let offset=0;
@@ -99,5 +101,5 @@ const render=()=>{if(hero.clientWidth)draw(hero,0,samples[0].frames.findIndex(f=
 hero.onpointerdown=e=>{hero.setPointerCapture(e.pointerId); start=[e.clientX,e.clientY,cover.yaw,cover.pitch]};
 hero.onpointermove=e=>{if(!start)return;cover.yaw=start[2]+(e.clientX-start[0])*.006;cover.pitch=Math.max(.13,Math.min(1.55,start[3]+(e.clientY-start[1])*.005));render()};
 hero.onlostpointercapture=()=>{start=null};
-new ResizeObserver(render).observe(hero);render();
+new ResizeObserver(render).observe(hero);render();hero.dataset.loaded='true';
 }

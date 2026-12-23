@@ -27,7 +27,7 @@ with sync_playwright() as w:
  try:
   page.goto(base+'#home',wait_until='domcontentloaded',timeout=60000)
   page.wait_for_selector('[data-open="rider"]')
-  page.wait_for_timeout(1300)
+  page.wait_for_function("document.querySelector('#dvhero')?.dataset.loaded==='true' && document.querySelector('#dvhero').width>500")
   snap('home')
   page.locator('[data-open="compare"]').first.click()
   ready();snap('review')

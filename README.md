@@ -6,6 +6,16 @@
 
 [**在线交互演示 · 逐帧查看五组预测**](https://chunecnu.github.io/DriveAgent-3D/)　·　[工作台连续操作 · 61 秒](docs/badcase/live.mp4)　·　[算法与统计复现](docs/badcase/technical-notes.md)
 
+### 直接操作公开工作台
+
+[跨模型漏分](https://chunecnu.github.io/DriveAgent-3D/#review/compare) · [骑行者逐点复核](https://chunecnu.github.io/DriveAgent-3D/#review/rider) · [自选场景与帧段](https://chunecnu.github.io/DriveAgent-3D/#workbench/seg) · [联合检测与分割](https://chunecnu.github.io/DriveAgent-3D/#workbench/joint) · [单目标跟踪](https://chunecnu.github.io/DriveAgent-3D/#workbench/track)
+
+桌面浏览器可直接选择模型、类别和帧段，在点云上检查错误。试着问「这个行人在五个模型中分别命中了多少点」，切换一帧再问「现在这一帧呢」。展开回答下方的工具参数与数据依据即可复核。公开站采用离线预测归档，浏览器统计，云端 GPT 解析问题并解读证据。
+
+- **分割分析**覆盖 nuScenes 和 SemanticKITTI 的 10,090 帧、627,006,273 个有效点。下文三套数据集的研究规模另含 Waymo，公开站只提供获准的 Waymo 汇总。
+- **nuScenes 感知回放**可选 850 个场景的 34,149 帧标注。各项预测按真实归档提供，不能把标注帧总数当作每个模型都有预测的帧数。
+- [发布、验证与功能范围](deploy/edge/README.md) 记录了公开数据边界、导出格式和服务依赖。
+
 [![同一骑行者三个连续帧的真实分割结果，点击查看演示](docs/badcase/replay.gif)](docs/badcase/demo.mp4)
 
 [观看 2 分 44 秒实测演示](docs/badcase/demo.mp4) · [27 张功能图解](docs/badcase/README.md) · [真实 PDF 报告](docs/badcase/examples/semantic-kitti-impact.pdf) · [安装与操作](#快速开始)
