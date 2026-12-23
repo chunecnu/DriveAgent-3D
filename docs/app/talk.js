@@ -1,10 +1,10 @@
-import {table} from './report.js?v=122305';
-import {mountPersonal} from './personal.js?v=122305';
-import {extremes,joint,environments,cohort,nearestSeries} from './audit-tools.js?v=122305';
-import {names,short,pct,pc,fmt,bands,bandName,tagName} from './archive.js?v=122305';
-import {incidentSummary,severitySummary,evidenceSummary,longestMiss,frameComparison} from './analysis.js?v=122305';
-import {spatial,lifecycle} from './insight.js?v=122305';
-import {boxes,attachSlices} from './cloud.js?v=122305';
+import {table} from './report.js?v=122306';
+import {mountPersonal} from './personal.js?v=122306';
+import {extremes,joint,environments,cohort,nearestSeries} from './audit-tools.js?v=122306';
+import {names,short,pct,pc,fmt,bands,bandName,tagName} from './archive.js?v=122306';
+import {incidentSummary,severitySummary,evidenceSummary,longestMiss,frameComparison} from './analysis.js?v=122306';
+import {spatial,lifecycle} from './insight.js?v=122306';
+import {boxes,attachSlices} from './cloud.js?v=122306';
 const $=id=>document.getElementById(id);
 const host='https://driveagent-gpt.driveagent-3d.workers.dev';
 export const post=async path=>{
@@ -246,10 +246,14 @@ export function agent(S,ops){
   line('duser',question);
   line('dbasis',[names[a.ds],where.scene,where.focus,short(a.model),where.uid?.slice(0,8)].filter(x=>x!=null).join(' / '));
   const progress=line('dreply','① GPT-6.3 正在识别问题与筛选条件…');
-  const body={question,history:JSON.stringify(memory.slice(-3)),context:JSON.stringify({...where,selectedModel:a.model,scope:{...S.range,scenes:S.range.scenes?.slice(0,20),sceneCount:S.range.scenes?.length||a.m.scenes.length},filters:S.filter,models:a.m.models,classes:a.m.names,rules:a.m.rules.map((t,i)=>[i+1,t]),sceneFrames:a.frames.filter(x=>x[0]===where.scene).length,respondIn:ops.language()})};
+  const body={workspace:'studio',question,history:JSON.stringify(memory.slice(-3)),context:JSON.stringify({...where,selectedModel:a.model,scope:{...S.range,scenes:S.range.scenes?.slice(0,20),sceneCount:S.range.scenes?.length||a.m.scenes.length},filters:S.filter,models:a.m.models,classes:a.m.names,rules:a.m.rules.map((t,i)=>[i+1,t]),sceneFrames:a.frames.filter(x=>x[0]===where.scene).length,respondIn:ops.language()})};
   try{
    const first=await post({...body,phase:'plan'});
    if(ops.stamp()!==snap){progress.textContent='画面已切换，已取消上一帧的操作。';return}
+   if(first.plan.action==='scan'&&ops.goScan){
+    progress.textContent='已转入全量分析，正在检查验证范围。';
+    ops.goScan(question);return;
+   }
    progress.textContent='② 正在检索归档，核对真值与预测…';
    const evidence=await execute(first.plan,S,ops,snap);
    const now=evidence.current,prev=memory.at(-1)?.[3];

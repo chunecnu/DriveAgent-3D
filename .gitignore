@@ -85,3 +85,7 @@ dist/
 !/assets/*/configs/*.py
 /vendor/centerpoint/
 /assets/segmentation_tags/
+
+# Browser-only evaluation archives
+*.dascan
+*.dapr

@@ -23,9 +23,13 @@ def rounded(x):
 
 def bake(ds,dest):
     if ds not in PUBLIC: raise ValueError('Restricted dataset')
-    out=dest/ds
+    _statistics(ds, dest / ds)
+
+
+def _statistics(ds, out, folder=None):
+    """Shared encoder for public exports and private temporary staging."""
     out.mkdir(exist_ok=True,parents=True)
-    db=catalog.db_open(catalog.path_for(ds))
+    db=catalog.db_open(catalog.path_for(ds, folder))
     meta=catalog.meta_of(db,ds)
     names,models=meta['names'],meta['models']
     k=len(names)
@@ -35,7 +39,7 @@ def bake(ds,dest):
         frames.append([s,n,t,p])
     if len(frames)!=db.execute('SELECT COUNT(*) FROM frames').fetchone()[0]:
         raise ValueError('Frames missing')
-    default=0 if ds=='nuscenes' else 1
+    default=0 if ds=='nuscenes' or len(models)==1 else 1
     spec=report.spec_for(ds,models[default],meta)
     ctx=conditions.Context(db,spec,names)
     for row in frames:
@@ -79,6 +83,8 @@ def bake(ds,dest):
     summaries=[]
     for mi,m in enumerate(models):
         spec=report.spec_for(ds,m,meta)
+        if folder and not report.report_path(spec).exists():
+            spec=report.prepare(ds,m)
         with report.report(spec) as r:
             assert r.info['coverage']['ok']==len(frames)
             summary=report.summary(r.matrix,names)

@@ -6,6 +6,12 @@
 
 [**在线交互演示 · 逐帧查看五组预测**](https://chunecnu.github.io/DriveAgent-3D/)　·　[工作台连续操作 · 61 秒](docs/badcase/live.mp4)　·　[算法与统计复现](docs/badcase/technical-notes.md)
 
+### 从验证集定位失效
+
+[**全量分析**](https://chunecnu.github.io/DriveAgent-3D/#scan) · [**跨库采样对照**](https://chunecnu.github.io/DriveAgent-3D/#scan/compare) · [操作、统计口径与 Agent 示例](docs/full-analysis.md)
+
+从一套验证归档开始，沿距离、目标点数和速度定位失效，点击热力图回到点云。跨库对照同时展示可比样本覆盖率、标准化全漏率和抽帧复核的遗漏比例。默认使用两套公开归档，在自己的浏览器打开本机 Waymo 归档后可分析三库。
+
 ### 直接操作公开工作台
 
 [跨模型漏分](https://chunecnu.github.io/DriveAgent-3D/#review/compare) · [骑行者逐点复核](https://chunecnu.github.io/DriveAgent-3D/#review/rider) · [自选场景与帧段](https://chunecnu.github.io/DriveAgent-3D/#workbench/seg) · [联合检测与分割](https://chunecnu.github.io/DriveAgent-3D/#workbench/joint) · [单目标跟踪](https://chunecnu.github.io/DriveAgent-3D/#workbench/track)

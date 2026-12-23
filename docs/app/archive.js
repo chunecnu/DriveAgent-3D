@@ -43,6 +43,7 @@ export function compile(buf,count,k){
  for(let f=0;f<count;f++){
   offsets[f]=i;
   const end=i+1+src[i];
+  if(!Number.isSafeInteger(end)||end>src.length)throw Error("归档帧索引无效");
   while(++i<end){const code=src[i],index=code%8192;if(index<7*s)frames[f*s+index%s]+=code>>>13}
  }
  if(i!==src.length)throw Error('归档矩阵长度不匹配');
@@ -51,7 +52,7 @@ export function compile(buf,count,k){
 }
 export async function load(ds,mi,notify=()=>{}){
  if(!roots.includes(ds))throw Error('仅限公开数据集');
- const base='./archive/'+ds+'/';
+ const base=(typeof WorkerGlobalScope==='undefined'?'./':'../')+'archive/'+ds+'/';
  const meta=await cached(base+'index.json');
  if(!meta.models[mi])mi=meta.default;
  const [frames,obj,cases,buf]=await Promise.all([cached(base+'frames.dap'),cached(base+'objects.dap'),cached(base+'cases'+mi+'.dap'),cached(base+'stats'+mi+'.dap',true)]);
@@ -120,6 +121,7 @@ export class Archive{
  match(r,q){
   if(!r)return false;
   const d=Math.hypot(r[4],r[5]);
+  if(q.minSpeed!=null&&(r[8]==null||r[8]<q.minSpeed)||q.maxSpeed!=null&&(r[8]==null||r[8]>=q.maxSpeed))return false;
   if(q.direction){
    const side=Math.abs(r[5])>Math.abs(r[4]);
    const face=side?(r[5]>0?'left':'right'):(r[4]>=0?'front':'rear');
@@ -144,7 +146,7 @@ export class Archive{
  }
  search(ids,q={}){
   const chosen=new Set(ids),out=[],tab=q.tab||'events',cls=q.c??-1;
-  const anyCondition=q.direction||q.near||q.far!=null||q.points||q.maxPoints||q.front||q.behavior||q.speed||q.uid;
+  const anyCondition=q.minSpeed!=null||q.maxSpeed!=null||q.direction||q.near||q.far!=null||q.points||q.maxPoints||q.front||q.behavior||q.speed||q.uid;
   const min=q.minFrames||1;
   const add=e=>{
    if(e.b-e.a+1<min)return;
@@ -162,7 +164,7 @@ export class Archive{
   };
   if(['motion','severity','common'].includes(tab)||q.rule===17){
    for(const tr of this.tracks.values()){
-    const c=tr[0][1],id=tr[0][2];if((cls>=0&&c!==cls)||(q.rule!==17&&!this.traffic.has(c)))continue;
+    const c=tr[0][1],id=tr[0][2];if((cls>=0&&c!==cls)||q.classes&&!q.classes.includes(c)||(q.rule!==17&&!this.traffic.has(c)))continue;
     let part=[];
     const flush=()=>{
      if(!part.length)return;
@@ -201,10 +203,10 @@ export class Archive{
      part=[];
     };
     for(const r of tr){
-     if(!chosen.has(r[0])||(tab==='motion'||q.rule===17)&&!this.match(r,q)||(tab==='common'&&(!this.match(r,q)||Math.hypot(r[4],r[5])>=(q.far??30)))){flush();continue}
+     if(!chosen.has(r[0])||(q.strict||tab==='motion'||q.rule===17)&&!this.match(r,q)||(tab==='common'&&(!this.match(r,q)||Math.hypot(r[4],r[5])>=(q.far??30)))){flush();continue}
      if(part.length&&!this.continuous(part.at(-1).r[0],r[0]))flush();
      const hits=this.hits(r);
-     if(q.rule===17?hits>=r[6]:tab==='common'?r[7].some(v=>v.some(code=>this.actors.has(code%this.k))):tab==='motion'?hits*2>=r[6]:hits*2>r[6]){flush();continue}
+     if(q.complete?hits>0:q.rule===17?hits>=r[6]:tab==='common'?r[7].some(v=>v.some(code=>this.actors.has(code%this.k))):tab==='motion'?hits*2>=r[6]:hits*2>r[6]){flush();continue}
      let lost=0,cross=0;
      const family=i=>/^(person|pedestrian)$/.test(this.m.names[i])?0:/^(bicyclist|motorcyclist)$/.test(this.m.names[i])?1:/^(bicycle|motorcycle)$/.test(this.m.names[i])?2:3;
      for(const code of r[7][this.mi])if(!this.actors.has(code%this.k))lost+=Math.floor(code/this.k);else if(family(code%this.k)!==family(c))cross+=Math.floor(code/this.k);
@@ -228,7 +230,12 @@ export class Archive{
     if(match)add(e);
    };
    for(const [a,b,f,c,id,bits,err,gt,major,kind,priority,score] of this.cases){
-    if((cls>=0&&c!==cls)||!chosen.has(a)||!chosen.has(b)||(q.rule&&!(bits&(1<<(q.rule-1)))))continue;
+    if((cls>=0&&c!==cls)||q.classes&&!q.classes.includes(c)||!chosen.has(a)||!chosen.has(b)||(q.rule&&!(bits&(1<<(q.rule-1)))))continue;
+    if(q.strict&&anyCondition){
+     if(id<0)continue;
+     let ok=true;for(let i=a;i<=b;i++)if(!this.match(this.at(i,c,id),q)){ok=false;break}
+     if(!ok)continue;
+    }
     if(tab==='raw'){
      if(anyCondition&&(id<0||!this.match(this.at(f,c,id),q)))continue;
      add({a,b,f,c,id,bits,err,gt,major,kind,priority,score,raw:1});continue;

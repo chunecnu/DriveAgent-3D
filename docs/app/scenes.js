@@ -1,5 +1,5 @@
-import {cached,pct,summary} from './archive.js?v=122305';
-import {unpack,boxes,points} from './cloud.js?v=122305';
+import {cached,pct,summary} from './archive.js?v=122306';
+import {unpack,boxes,points} from './cloud.js?v=122306';
 
 export const tasks={seg:'语义分割',fusion:'联合感知',joint:'LitePT-S DetSeg',boxes:'检测对照',track:'单目标跟踪',occ:'3D 占用',future:'4D 占用',qa:'场景问答'};
 const dir='./tasks/',base='./archive/nuscenes/';
@@ -10,7 +10,7 @@ export async function catalog(){
  const [cat,fr,meta]=await Promise.all([cached(dir+'catalog.dap'),cached(base+'frames.dap'),cached(base+'index.json')]);
  const all=Object.keys(cat.scenes).sort(),indices=new Map(fr.map(([s,n],i)=>[s+'/'+(n-1),i]));
  if(all.length!==850||indices.size!==meta.count||all.reduce((s,k)=>s+cat.scenes[k],0)!==34149)throw Error('归档清单不一致');
- const {released}=await cached(dir+'release.json?v=122305');
+ const {released}=await cached(dir+'release.json?v=122306');
  dataset={...cat,meta,all,released:new Set(all.slice(0,released)),names:meta.names,indices,validation:[...new Set(fr.map(f=>f[0]))]};
  return dataset;
 }

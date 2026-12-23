@@ -19,6 +19,21 @@ const catalog={
  scope:strings('all','current','scene'),jump:strings('worst','first','last'),limit:{type:'integer',minimum:1,maximum:20}
 };
 const tool={type:'function',name:'inspect_archive',strict:false,description:'调用只读评测工具。按水平距离、速度和点数联合分组用 motionGrid，运动目标 speed=moving。环境标签来源用 environment。方向在左侧或右侧用 direction=sides。多帧逐帧最近车用 nearest，eachFrame=true。多类最近目标用 nearest 并分填 category 和 also。独有检出用 compare 且 exclusive 填检测器。占用模型对比填 first/last、category 及 to，不填 model。原始标注框用 boxes=gt，叠加真值与预测框用 boxes=both。第几个场景填 sceneOrdinal 从1开始，原始帧号照填。仅提供用户要求的条件。当前帧及追问用 frame，前后帧 neighbors，多模型 compare，检索片段 search，动态 motion、错分严重程度 severity、跨模型共同分到环境 common、规则案例 raw、归并事件 events。分组统计 groups，速度分档 speed，混淆 confusion，生成报告 report。绝对帧用 frame，上一帧 relative=-1。统计行人归并前后、覆盖率、去重或当前事件清单用 incidents，多种交通参与者的低召回和持续错入环境、专题或优先级用 impact。若明确要打开某一条事件或专题，使用 rank（从1开始），同时指定 incidents 或 impact。普通事件条件筛选用 search，查询数量和分布不要指定 open、rank 或 jump。要求主动打开检索结果使用 open=true。实例变化、横穿、恢复延迟和错分区域用 neighbors。自车速度分档/同类速度统计才用 speed，单个目标速度用 frame。当前案例同时查看模型用 compare，无需切模型。高亮整帧错误 paint=all，目标定位 paint=diff。跟踪最大中心误差设置 jump=worst。不要臆造实例、场景或不存在的条件。',parameters:{type:'object',properties:catalog,required:['action'],additionalProperties:false}};
+// The scan workspace has no service-side file paths. The browser owns all filtering.
+const studioFields={...catalog,action:strings(...catalog.action.enum,'scan')};
+const studioTool={...tool,description:'只有要求跨数据集对照、分析传感器采样差异、综合全库自动挖掘并生成完整报告或进行全量综合诊断时用 scan。既有单项问题仍按以下工具执行。'+tool.description,parameters:{...tool.parameters,properties:studioFields}};
+const scanFields={
+ action:strings('overview','compare','queue','frame','report','out_of_scope'),
+ dataset:strings('nuscenes','semantickitti','waymo','multi'),
+ category:catalog.category,also:catalog.also,model:catalog.model,scene:catalog.scene,
+ scope:strings('all','current'),reset:{type:'boolean'},allClasses:{type:'boolean'},
+ first:{...num,type:'integer'},last:{...num,type:'integer'},frame:{...num,type:'integer'},relative:catalog.relative,rank:catalog.rank,open:catalog.open,
+ list:strings('sustained','severity','events','complete','common','recovery','raw','any','motion','pairs','frames','joint'),
+ order:strings('errors','time','near','frames','duration','priority'),rule:catalog.rule,
+ limit:catalog.limit,near:num,far:num,points:{...num,type:'integer',minimum:1},maxPoints:{...num,type:'integer',minimum:1},minFrames:{...num,type:'integer',minimum:1},minSpeed:num,maxSpeed:num,
+ speed:catalog.speed,behavior:catalog.behavior,direction:catalog.direction,front:catalog.front
+};
+const scanTool={...tool,name:'inspect_archive',description:'全量筛查工作区。跨数据集/传感器采样对照 compare (dataset=multi)，单库综合分析 overview，要求导出图文报告 report，排行检索、打开第几条或换一个案例 queue，追问当前目标、切帧、前后帧 frame。只填明确提出的新条件，省略沿用本轮界面。问抽帧复核、采样、分组、测评全面结果且没有指定案例时，用当前模式的 overview 或 compare。对比多库按各库页面当前模型，模型省略。跨库询问某格时填写该格距离下限 near、上限 far、点数下限 points、上限 maxPoints。切帧或追问当前帧时，action=frame，不再填写历史筛选条件。换库填 dataset；仅明确清空条件 reset=true，全部场景帧段 scope=all，全部类 allClasses=true。不要把历史的类别和实例自动加到新查询。类别名英文，第二个类别 also。距离水平米，点数按每帧单目标，minSpeed/maxSpeed 是速度数值 m/s。list: events 重叠区间归并的事件，motion 低于50%，severity 不高于50%，sustained 持续错入环境，complete 完全漏分，any 任一漏分，common 多模型全部判环境，recovery 疑似遮挡恢复，raw 原始规则诊断片段，pairs 全帧错分对，frames 场景排名，joint 距离速度密度。连续 N 帧全漏使用 complete 和 minFrames。打开具体记录用 rank 从1开始，列出排序结果不打开用 limit，切帧 relative=1 或 -1，指定帧用 frame。',parameters:{type:'object',properties:scanFields,required:['action'],additionalProperties:false}};
 export const month=(now=Date.now())=>new Date(now+8*3600000).toISOString().slice(0,7);
 const enc=new TextEncoder();
 function status(message,code=400){return Object.assign(new Error(message),{status:code})}
@@ -52,14 +67,16 @@ export function price(u){
 function textField(v,cap){if(typeof v!=='string'||!v.trim()||v.length>cap)throw status('field');return v}
 async function ask(env,user,body){
  if(!env.OPENAI_API_KEY)throw status('offline',503);
- const phase=body.phase;
+ const phase=body.phase,scanMode=body.workspace==='scan';
+ const selectedTool=scanMode?scanTool:body.workspace==='studio'?studioTool:tool;
+ const fields=selectedTool.parameters.properties;
  if(!['plan','answer'].includes(phase))throw status('phase');
  const question=textField(body.question,900),context=textField(body.context,3800);
  const history=typeof body.history==='string'?body.history.slice(-1500):'';
  const payload={model:MODEL,store:false,service_tier:'default',truncation:'disabled',reasoning:{effort:'low'},max_output_tokens:phase==='plan'?650:1500,
- instructions:instructions+(phase==='plan'?'本轮只调用一次工具。使用给定档案可用的英文类别与模型。':'本轮只解释已返回结果。先说直接结论，若证据含 grid，网页将在回答下方附上全部分组并单列低样本量组，只需概述观测数、命中、总体全漏率、点级召回率、非空及小样本组数并举两三个例子，禁止重复整个表。其他逐项要求应完整列举，其他情况最多列三条量化证据，必要时给出验证方法。可靠性不足就说明，不编造结果。不声称已经执行工具以外的操作。'),
+ instructions:instructions+(scanMode?'全量筛查根据已载入的归档计算，完整范围数值不由展示的案例外推。单独说明全帧与实例筛选口径。跨库采样间隔为标注帧间隔，绝不是雷达原生扫描频率。禁止以相关性证明传感器因果、以真值点稀少证明遮挡、或跨库平均mIoU。对比先列各库实际数据，再给可验证假设。使用工具返回的匹配范围和样本量，无共同支撑则说明不足。':'')+(phase==='plan'?'本轮只调用一次工具。使用给定档案可用的英文类别与模型。':'本轮只解释已返回结果。先说直接结论，若证据含 grid，网页将在回答下方附上全部分组并单列低样本量组，只需概述观测数、命中、总体全漏率、点级召回率、非空及小样本组数并举两三个例子，禁止重复整个表。其他逐项要求应完整列举，其他情况最多列三条量化证据，必要时给出验证方法。可靠性不足就说明，不编造结果。不声称已经执行工具以外的操作。'),
  input:JSON.stringify({question,context,history,...(phase==='answer'?{archiveEvidence:textField(body.evidence,19500)}:{})})};
- if(phase==='plan')Object.assign(payload,{tools:[tool],tool_choice:'required',parallel_tool_calls:false});
+ if(phase==='plan')Object.assign(payload,{tools:[selectedTool],tool_choice:'required',parallel_tool_calls:false});
  // Input-byte ceiling is intentionally conservative and includes schema and framing overhead.
  const raw=JSON.stringify(payload);
  const hold=(enc.encode(raw).length+1500)*20000+payload.max_output_tokens*40000;
@@ -81,7 +98,7 @@ async function ask(env,user,body){
   if(!call)throw status('no_tool',502);
   const plan=JSON.parse(call.arguments);
   for(const [k,v] of Object.entries(plan)){
-   const field=catalog[k];if(!Object.hasOwn(catalog,k)||!field||field.enum&&!field.enum.includes(v)||field.type==='string'&&(typeof v!=='string'||v.length>100)||field.type==='boolean'&&typeof v!=='boolean'||['number','integer'].includes(field.type)&&(!Number.isFinite(v)||v<field.minimum||v>field.maximum||field.type==='integer'&&!Number.isInteger(v)))throw status('invalid_tool',502);
+   const field=fields[k];if(!Object.hasOwn(fields,k)||!field||field.enum&&!field.enum.includes(v)||field.type==='string'&&(typeof v!=='string'||v.length>100)||field.type==='boolean'&&typeof v!=='boolean'||['number','integer'].includes(field.type)&&(!Number.isFinite(v)||v<field.minimum||v>field.maximum||field.type==='integer'&&!Number.isInteger(v)))throw status('invalid_tool',502);
   }
   if(!Object.hasOwn(plan,'action')||!plan.action)throw status('invalid_tool',502);
   return {...receipt,plan};

@@ -1,13 +1,13 @@
-import {joint} from './audit-tools.js?v=122305';
-import {icon,landing} from './landing.js?v=122305';
-import {load,get,summary,names,short,fmt,pct,pc,tagName,bands,bandName} from './archive.js?v=122305';
-import {levels,gate,topGate,incidentSummary,severitySummary,frameComparison} from './analysis.js?v=122305';
-import {showInstance} from './insight.js?v=122305';
-import {explore,stopExplore} from './explore.js?v=122305';
-import {controls,draw,camera,points,attachSlices,boxes,colors} from './cloud.js?v=122305';
-import {agent,checkService,summaryAgent} from './talk.js?v=122305';
-import {report,table,esc,button,bar,grid} from './report.js?v=122305';
-import {translate} from './translate.js?v=122305';
+import {joint} from './audit-tools.js?v=122306';
+import {icon,landing} from './landing.js?v=122306';
+import {load,get,summary,names,short,fmt,pct,pc,tagName,bands,bandName} from './archive.js?v=122306';
+import {levels,gate,topGate,incidentSummary,severitySummary,frameComparison} from './analysis.js?v=122306';
+import {showInstance} from './insight.js?v=122306';
+import {explore,stopExplore} from './explore.js?v=122306';
+import {controls,draw,camera,points,attachSlices,boxes,colors} from './cloud.js?v=122306';
+import {agent,checkService,summaryAgent} from './talk.js?v=122306';
+import {report,table,esc,button,bar,grid} from './report.js?v=122306';
+import {translate} from './translate.js?v=122306';
 const $=id=>document.getElementById(id);
 const S={a:null,tab:'events',ds:'nuscenes',c:6,id:-1,frame:0,rows:[],filter:{},ids:[],range:{},view:[],mode:'diff',layer:'off',threshold:.3,classes:[],full:true,offset:0,ref:-1};
 const root=$('da-study-23'),cam=camera();
@@ -15,8 +15,12 @@ const tabs={events:'事件分析',motion:'动态目标',severity:'动静态错�
 const opt=(x,label,current)=>'<option value="'+esc(String(x))+'"'+(String(x)===String(current)?' selected':'')+'>'+esc(label)+'</option>';
 const select=(id,opts,val,label)=>'<select id="'+id+'" aria-label="'+label+'">'+Object.entries(opts).map(([k,v])=>opt(k,v,val)).join('')+'</select>';
 const msg=(text='')=>{$('dvmsg').hidden=!text;$('dvmsg').textContent=text};
-const quick=await get('./app/quick.json?v=122305');
-let suggestions=null;
+const quick=await get('./app/quick.json?v=122306');
+let suggestions=null,scanView,scanRequest;
+function goScan(question){
+ scanRequest={question,dataset:S.a?.ds,model:S.a?.mi,range:S.range};
+ goto('scan');
+}
 let running=false,play=0,epoch=0,serial=0,visible='home',lastFetch,redraw=0,caseIndex=-1,qualityIssue=false;
 let en=localStorage.daLang==='en';
 const snapshots=()=>{try{return JSON.parse(localStorage.daCases||'[]')}catch{return []}};
@@ -35,8 +39,8 @@ function theme(m){
 }
 function stop(){if(running&&S.cloud&&S.id>=0)showInstance(S);running=false;clearTimeout(play);root.querySelector('[data-do=play]').innerHTML=icon('play')}
 function show(page){
- stop();if(visible==='explore')stopExplore();visible=page;
- for(const p of ['home','studio','explore','report'])$('dv'+p).hidden=p!==page;
+ stop();if(visible==='explore')stopExplore();if(visible==='scan')scanView?.pause();visible=page;
+ for(const p of ['home','studio','explore','report','scan'])$('dv'+p).hidden=p!==page;
  root.querySelectorAll('[data-nav]').forEach(b=>b.setAttribute('aria-current',b.dataset.nav===page?'page':'false'));
  window.scrollTo(0,0);lang();
 }
@@ -265,7 +269,7 @@ async function change(ds,mi,settings={}){
   $('toolbar').querySelectorAll('button,select:not(#dataset)').forEach(el=>el.hidden=true);
   const update=k=>{
    const v=data[k].models;
-   $('way').innerHTML='<h2>Waymo · 已公开的模型评测</h2><p>此处只提供公开的汇总。完整回放和逐点标注保留在配对设备上。</p>'+select('wayscope',Object.fromEntries(Object.entries(data).map(([k,t])=>[k,t.zh])),k,'评估范围')+table(['类别',...Object.keys(v)],['mIoU',...Object.keys(v.Baseline.per_class)].map(name=>[name,...Object.values(v).map(x=>bar(name==='mIoU'?x.miou:x.per_class[name]))]));
+   $('way').innerHTML='<div class="dline dwide"><h2>Waymo · 已公开的模型评测</h2><a href="#scan/waymo" class="daction">导入本机全量归档</a></div><p>此处只提供公开的汇总。完整回放和逐点标注保留在配对设备上。</p>'+select('wayscope',Object.fromEntries(Object.entries(data).map(([k,t])=>[k,t.zh])),k,'评估范围')+table(['类别',...Object.keys(v)],['mIoU',...Object.keys(v.Baseline.per_class)].map(name=>[name,...Object.values(v).map(x=>bar(name==='mIoU'?x.miou:x.per_class[name]))]));
    summaryAgent($('way'),data[k]);
    $('wayscope').onchange=e=>update(e.target.value);lang();
   };
@@ -313,13 +317,22 @@ function intro(){
  lang();
 }
 function goto(page,key=''){
- const dest=page==='explore'?'workbench/seg':page==='studio'?(key?'review/'+key:'workbench'):page==='report'?'reports'+(key?'/'+key:''):'home';
+ const dest=page==='scan'?'scan':page==='explore'?'workbench/seg':page==='studio'?(key?'review/'+key:'workbench'):page==='report'?'reports'+(key?'/'+key:''):'home';
  if(location.hash==='#'+dest)route();else location.hash=dest;
 }
 async function route(){
  const args=location.hash.slice(1).split('/'),section=args[0];
  if(['top','case','analysis','review-material'].includes(section)){location.replace('./classic.html'+location.hash);return}
  if(!section||section==='home'){epoch++;msg();show('home');home();return}
+ if(section==='scan'){
+  const token=++epoch;serial++;msg();show('scan');
+  const {workbench}=await import('./scan.js?v=122306');
+  if(token!==epoch)return;
+  scanView??=workbench($('dvscan'),lang);
+  const pending=scanRequest;scanRequest=null;
+  await scanView.open(args[1],pending);
+  return;
+ }
  const item=quick.find(i=>i.key===args[1]||i.key===args[2]);
  let settings;
  if(item){
@@ -468,12 +481,12 @@ root.addEventListener('click',async e=>{
  if(k==='worst')worst();
  if(k==='saveLink')share();
 });
-document.addEventListener('click',e=>root.querySelectorAll('details[open]').forEach(node=>{if(!node.contains(e.target))node.open=false}));
+document.addEventListener('click',e=>root.querySelectorAll('details[open]').forEach(node=>{if(!node.closest('#dvscan')&&!node.contains(e.target))node.open=false}));
 document.addEventListener('keydown',e=>{
  if(visible!=='studio'||!S.a||$('rangeBox').open||e.target.closest('input,textarea,button,select'))return;
  if(['ArrowLeft','ArrowRight',' '].includes(e.key)){e.preventDefault();jump({' ':'play',ArrowLeft:'prev',ArrowRight:'next'}[e.key])}
 });
-agent(S,{change,pick,recompute,stop,setFrame,context,goto,worst,paint:mode=>{S.follow=null;$('paint').value=S.mode=mode;legend();drawFrame()},ready:()=>lastFetch,language:()=>en?'English':'中文'});
+agent(S,{goScan,change,pick,recompute,stop,setFrame,context,goto,worst,paint:mode=>{S.follow=null;$('paint').value=S.mode=mode;legend();drawFrame()},ready:()=>lastFetch,language:()=>en?'English':'中文'});
 window.onhashchange=()=>route().catch(e=>msg(e.message));
 theme(localStorage.daMode||'light');
 home();

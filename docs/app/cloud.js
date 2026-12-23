@@ -1,6 +1,6 @@
 function disagree(cloud,i,value){for(let j=5;j<cloud.length;j++)if(cloud[j][i]!==value)return true;return false}
-import {aligned} from './analysis.js?v=122305';
-import {get,fmt} from './archive.js?v=122305';
+import {aligned} from './analysis.js?v=122306';
+import {get,fmt} from './archive.js?v=122306';
 const host='https://driveagent-lidar.driveagent-3d.workers.dev/';
 const lru=new Map();
 function fetchPack(url,binary){
@@ -49,7 +49,7 @@ export async function points(a,f,full){
  if(full&&pts[0].length!==a.frames[f][3])throw Error('点数校验失败');
  return pts;
 }
-export const colors=['#53cbbb','#ffb37d','#66bfea','#f5958e','#e1c258','#c9abea','#e589b3','#a5d5ed','#c1a2e7','#7d9af1','#659795','#778a9a','#9baca6','#bda78b','#7798ae','#92bc84','#9abf82','#c4ab74','#ffdb93'];
+export const colors=['#53cbbb','#ffb37d','#66bfea','#f5958e','#e1c258','#c9abea','#e589b3','#a5d5ed','#c1a2e7','#7d9af1','#659795','#778a9a','#9baca6','#bda78b','#7798ae','#92bc84','#9abf82','#c4ab74','#ffdb93','#9fc68c','#cb9ad8','#df9f81'];
 export const cls=['car','truck','bus','pedestrian','bicycle','motorcycle','construction_vehicle','traffic_cone','barrier','trailer'];
 export function camera(){return {yaw:.23,tilt:.64,zoom:1,px:0,py:0,focus:false,top:false}}
 export function controls(canvas,cam,paint){

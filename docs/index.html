@@ -1,13 +1,13 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preload" href="app/cover.dap" as="fetch" crossorigin>
-<link rel="preload" href="app/quick.json?v=122305" as="fetch" crossorigin>
+<link rel="preload" href="app/quick.json?v=122306" as="fetch" crossorigin>
 <title>DriveAgent-3D · 点云语义分割与失效分析</title>
 <meta name="description" content="在真实点云上交互复核自动驾驶感知失效。选择场景、模型、帧段，追溯漏分并生成诊断报告。">
-<link rel="stylesheet" href="app/base.css?v=122305"><link rel="stylesheet" href="app/site.css?v=122305"></head><body>
+<link rel="stylesheet" href="app/base.css?v=122306"><link rel="stylesheet" href="app/site.css?v=122306"><link rel="stylesheet" href="app/scan.css?v=122306"></head><body>
 <div id="da-study-23" lang="zh-CN" aria-label="DriveAgent-3D 桌面工作台" data-mode="light">
 <header class="dtop">
 <button class="dlogo" data-nav="home" aria-label="DriveAgent-3D 首页"><svg viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="5" fill="#14363c"/><path d="M6 11l4-2v11l-4 2zM13 7l4-2v18l-4 2zM20 10l4-2v11l-4 2z" fill="#fff"/></svg>DriveAgent-3D</button>
-<nav aria-label="主导航"><button data-nav="home" aria-current="page">项目首页</button><button data-nav="studio">分析工作台</button><button data-nav="explore">感知回放</button><button data-nav="report">分割报告</button></nav>
+<nav aria-label="主导航"><button data-nav="home" aria-current="page">项目首页</button><button data-nav="scan">全量分析</button><button data-nav="studio">分析工作台</button><button data-nav="explore">感知回放</button><button data-nav="report">分割报告</button></nav>
 <div class="dline dutil"><span class="dsub"><a href="classic.html#top">项目资料</a></span><button id="lang">EN</button><button data-do="theme" class="dtheme"></button></div>
 </header>
 <div id="dvmsg" hidden class="dstatus" role="status">正在载入归档片段…</div>
@@ -19,7 +19,7 @@
 <div class="dkicker">点云分割 Bad Case 分析 · nuScenes</div>
 <h1>五个模型都漏掉了<br>同一名行人</h1>
 <p>连续 18 帧，行人被分成了人造物或植被。<br>从原始点云开始，逐帧核对五份预测。</p>
-<div class="dline dcta"><button class="daction" data-open="compare">进入分析工作台 <i data-ico="arrow"></i></button><button class="daction" data-show="compare">查看报告</button></div>
+<div class="dline dcta"><button class="daction" data-nav="scan">全量分析</button><button class="daction" data-open="compare">进入分析工作台 <i data-ico="arrow"></i></button><button class="daction" data-show="compare">查看报告</button></div>
 </div>
 <div class="dhero-caption"><span class="dmono">nuScenes / scene-0931 / 020</span><span>拖动旋转</span></div>
 </div>
@@ -28,6 +28,7 @@
 <div class="dcards" id="dvcases"></div>
 </section>
 
+<section id="dvscan" hidden></section>
 <section id="dvstudio" hidden>
 <div class="dtools" id="toolbar">
 <select id="dataset" aria-label="数据集"><option value="nuscenes">nuScenes</option><option value="semantickitti">SemanticKITTI</option><option value="waymo">Waymo</option></select>
@@ -72,4 +73,4 @@
 <section id="dvexplore" hidden></section>
 <section id="dvreport" hidden><div id="exports" class="dtools"></div><div id="paper"></div></section>
 <footer class="dfoot dline dwide"><span>DriveAgent-3D　·　<a href="https://github.com/chunecnu/DriveAgent-3D">GitHub</a>　·　<a href="classic.html#examples">项目资料与原版实例</a></span><span><a href="https://www.nuscenes.org/terms-of-use">nuScenes · Motional / Caesar 等</a>　·　<a href="https://semantic-kitti.org/">SemanticKITTI · Behley 等</a>　·　<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a></span></footer>
-</div></div><script type="module" src="app/main.js?v=122305"></script></body></html>
+</div></div><script type="module" src="app/main.js?v=122306"></script></body></html>

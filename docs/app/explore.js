@@ -1,9 +1,9 @@
-import {tasks,catalog,fileFor,readView,compareOccupancy,detectionWindow,nearestBoxes} from './scenes.js?v=122305';
-import {draw,camera,controls,cls,colors} from './cloud.js?v=122305';
-import {cached,fmt,pc} from './archive.js?v=122305';
-import {icon} from './landing.js?v=122305';
-import {table,bar,esc} from './report.js?v=122305';
-import {post} from './talk.js?v=122305';
+import {tasks,catalog,fileFor,readView,compareOccupancy,detectionWindow,nearestBoxes} from './scenes.js?v=122306';
+import {draw,camera,controls,cls,colors} from './cloud.js?v=122306';
+import {cached,fmt,pc} from './archive.js?v=122306';
+import {icon} from './landing.js?v=122306';
+import {table,bar,esc} from './report.js?v=122306';
+import {post} from './talk.js?v=122306';
 const $=k=>document.getElementById(k),el=$('dvexplore');
 const opts=(entries,selected)=>entries.map(([k,v])=>'<option value="'+esc(k)+'"'+(k==selected?' selected':'')+'>'+esc(v)+'</option>').join('');
 const num=n=>n==null?'—':n.toFixed(3)+' m';

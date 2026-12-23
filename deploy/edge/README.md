@@ -4,6 +4,8 @@
 
 GitHub Pages 从 main 分支的 docs 目录发布。工作台在浏览器解码点云并检索评测归档。点云数据使用 Cloudflare Workers 静态资源，GPT 由独立 Worker 调用 OpenAI Responses API。桌面应用、工作站、内网穿透和本地 GPU 均不在公开站的请求路径中。
 
+[全量分析和三库采样对照](../../docs/full-analysis.md) 使用模块 Worker 在浏览器处理全量统计。个人数据从本机文件分块读取。分析工作台和全量分析使用独立工具字段，复用同一云端服务与记账上限。
+
 ## 可复核范围
 
 | 入口 | 数据来源与边界 |
