@@ -1,5 +1,6 @@
 // Counts and motion are computed entirely on the loaded validation snapshot.
 import {pct,bands,bandName,tagName} from './archive.js?v=122306';
+import {analyzeRoad,boundary} from './road-core.js?v=122401';
 import {levels} from './analysis.js?v=122306';
 
 const sum=(items,fn)=>items.reduce((n,v)=>n+fn(v),0);
@@ -23,7 +24,7 @@ export function oneCase(a,e){
  const d=a.describe(e),r=a.at(e.f,e.c,e.id);
  const v=a.one(e.f,e.c,e.id);
  const pred=v.predictions?.filter(([name])=>name!==d.category)??[];
- return {...d,focusGT:v.gt,focusHits:v.tp,focusFN:v.fn,focusRecall:v.recall,
+ return {...d,...(e.path?{path:e.path,gate:e.gate}:{}),focusGT:v.gt,focusHits:v.tp,focusFN:v.fn,focusRecall:v.recall,
   wrong:pred.slice(0,4),speed:r?.[8]??null,distance:r?+Math.hypot(r[4],r[5]).toFixed(3):null,
   closing:r?.[9]??null,behavior:r?a.tags(r).map(k=>tagName[k]||k):[],
   ...(e.recovery?{recovery:e.recovery}:{}),...(e.pair?{pair:e.pair}:{}),
@@ -169,17 +170,25 @@ export function scan(a,input,notify=()=>{}){
  metrics.common=a.m.models.length>1?{...unique(a,common),far:shared.far,minFrames:shared.minFrames}:null;
  metrics.complete=unique(a,complete);
  metrics.motion=unique(a,motion);
- const lists={sustained,severity,events,motion,complete,common,recovery,raw,any,
+ notify('投影实驶路径，核对筛选差集与感知边界',87);
+ const data=analyzeRoad(a,ids,classes,filters,severity,input.road);
+ metrics.road=data.road;
+ const targets=classes.filter(c=>a.traffic.has(c));
+ const subject=targets.includes(input.subject)?input.subject:targets.find(c=>/^(person|pedestrian)$/.test(a.m.names[c]))??targets[0];
+ if(subject!=null){
+  metrics.boundary={...boundary(a,chosen,[subject],filters,data.road.opts.target),category:a.m.names[subject],c:subject,gt:global.classes[subject].gt};
+ }
+ const lists={...data.lists,sustained,severity,events,motion,complete,common,recovery,raw,any,
   frames:scenes.filter(r=>r.e).map(r=>r.e),pairs:pairs.map(r=>r.e),joint:joint.filter(r=>r.e).map(r=>r.e)};
  const without=({e,...r})=>r;
  const summary={...metrics,scenesTable:scenes.map(without),pairs:pairs.map(without),joint:joint.map(without),
   counts:Object.fromEntries(Object.entries(lists).map(([k,v])=>[k,v.length]))};
- return {summary,lists,ids};
+ return {summary,lists,ids,chosen};
 }
 export function evidence(a,e,f=e.f,lower=0,upper=a.m.count-1){
  const v=a.one(f,e.c,e.id);
  const frames=[];
- for(let i=Math.max(e.a-2,f-8,lower);i<=Math.min(upper,e.b+2,f+8);i++){
+ for(let i=Math.max(e.a-2,f-8,lower);i<=Math.min(upper,(e.reviewEnd??e.b)+2,f+8);i++){
   if(a.frames[i][0]!==a.frames[f][0])continue;
   const r=a.one(i,e.c,e.id);frames.push([r.frame,r.gt??null,r.tp??null,r.recall??null]);
  }
