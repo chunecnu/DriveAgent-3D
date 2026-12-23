@@ -326,7 +326,7 @@ async function route(){
  if(!section||section==='home'){epoch++;msg();show('home');home();return}
  if(section==='scan'){
   const token=++epoch;serial++;msg();show('scan');
-  const {workbench}=await import('./scan.js?v=122407');
+  const {workbench}=await import('./scan.js?v=122408');
   if(token!==epoch)return;
   scanView??=workbench($('dvscan'),lang);
   const pending=scanRequest;scanRequest=null;

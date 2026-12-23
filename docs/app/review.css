@@ -123,3 +123,4 @@
  #dvscan .jtpill>span{height:40px}
  #dvscan :is(#jpaper,#sprint){-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+#dvscan :is(#schatlog,#jlog) .dframefacts{padding:7px 9px;font-size:12px;color:var(--accent);border-left:2px solid currentColor;font-variant-numeric:tabular-nums;background:color-mix(in srgb,var(--accent) 6%,var(--paper))}

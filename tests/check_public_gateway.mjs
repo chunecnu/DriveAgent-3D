@@ -29,6 +29,13 @@ global.fetch=async(url,options)=>{
  assert.equal(url,'https://api.openai.com/v1/responses');
  const p=JSON.parse(options.body);sent++;
  assert.equal(p.model,'gpt-6.3-astra');assert.equal(p.store,false);
+ if(!p.tools){
+  const {resolved}=JSON.parse(p.input);
+  assert.equal(resolved.answerFrame,32);assert.equal(resolved.from,33);
+  assert.equal(resolved.hits,487);assert.equal(resolved.projection.inside,false);
+  assert.match(p.instructions,/禁止对 answerFrame 再加减一/);
+  return Response.json({model:p.model,output:[{type:'message',content:[{type:'output_text',text:'第 32 帧'}]}],usage:{input_tokens:100,output_tokens:20}});
+ }
  const fields=p.tools[0].parameters.properties,scan=Object.hasOwn(fields,'cut'),joint=Object.hasOwn(fields,'topic');
  if(scan)assert.ok(fields.action.enum.includes('road')&&fields.list.enum.includes('added'));
  if(joint)assert.ok(fields.topic.enum.includes('lost')&&fields.action.enum.includes('track'));
@@ -44,7 +51,9 @@ const scanReply=await request('agent',{...body,workspace:'scan'});
 assert.equal((await scanReply.json()).plan.dataset,'multi');
 const jointReply=await request('agent',{...body,workspace:'joint'});
 assert.equal((await jointReply.json()).plan.topic,'added');
-for(let i=0;i<13;i++)assert.equal((await request('agent',body)).status,200);
+const reply=await request('agent',{...body,workspace:'scan',phase:'answer',evidence:JSON.stringify({resolvedFrame:{from:33,to:32,executed:true},current:{frame:32,gt:487,tp:487},projection:{inside:false}})});
+assert.equal((await reply.json()).text,'第 32 帧');
+for(let i=0;i<12;i++)assert.equal((await request('agent',body)).status,200);
 assert.equal((await request('agent',body)).status,429);
 assert.equal(sent,16);
 console.log('PASS origin / authenticated ledger / input caps / model / monthly cap / per-minute limits / accounting / month rollover');

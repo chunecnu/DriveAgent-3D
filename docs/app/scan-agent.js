@@ -1,3 +1,4 @@
+import {resolvedFrame,attachEvidence} from './frame-focus.js?v=122408';
 import {post} from './talk.js?v=122407';
 import {canonical,equivalents,crossSlice} from './scan-compare.js?v=122306';
 import {lists,definitions} from './scan-charts.js?v=122407';
@@ -183,6 +184,7 @@ export function connect(read,ops){
     else if(row>=0)evidence.selectedBand=state.current.boundary.bands[row];
    }
    const cur=state.frameData?.current;
+   if(p.action==='frame')evidence.resolvedFrame=resolvedFrame(initial.frameData?.current,cur,p);
    if(cur&&last&&cur.scene===last.scene&&cur.uid===last.uid&&cur.category===last.category&&cur.model===last.model&&cur.fn!=null&&last.fn!=null)
     evidence.delta={previous:last.frame,current:cur.frame,priorFN:last.fn,currentFN:cur.fn,fewer:last.fn-cur.fn};
    if(!state.multi&&(p.action==='road'||p.action==='boundary'||p.list&&Object.hasOwn(state.current.road.listCounts,p.list)))evidence.road=state.current.road;
@@ -193,13 +195,13 @@ export function connect(read,ops){
    const {text,model}=await post({...body,phase:'answer',evidence:packFacts(evidence),context:JSON.stringify(context(state))});
    if(session!==serial)return;
    const changed=token!==read().rev;
-   reply.textContent=(changed?'画面已切换。下文对应提问时的范围。\\n':'')+text.replaceAll('**','');
+   reply.textContent=(changed?'画面已切换。下文对应提问时的范围。\\n':'')+attachEvidence(reply,evidence,text.replaceAll('**',''));
    $('smodelgpt').textContent=model.startsWith('gpt-6.3-astra')?'GPT-6.3 Astra':model;
    const details=document.createElement('details'),title=document.createElement('summary'),pre=document.createElement('pre');
    title.textContent='核对工具条件与数据';pre.textContent=JSON.stringify({plan:p,evidence},null,2);
    details.append(title,pre);log.append(details);
    if(changed)return;
-   last=cur||null;memory.push([question.slice(0,160),p,text.slice(0,225)]);
+   last=cur||null;memory.push([question.slice(0,160),p,reply.textContent.slice(0,225)]);
    memory=memory.slice(-2);
    if(p.action==='report')await ops.show('report');
   }catch(e){

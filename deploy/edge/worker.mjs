@@ -81,10 +81,20 @@ async function ask(env,user,body){
  const fields=selectedTool.parameters.properties;
  if(!['plan','answer'].includes(phase))throw status('phase');
  const question=textField(body.question,900),context=textField(body.context,3800);
+ const archiveEvidence=phase==='answer'?textField(body.evidence,19500):undefined;
+ let resolved;
+ if(archiveEvidence&&(scanMode||body.workspace==='joint')){
+  let e;
+  try{e=JSON.parse(archiveEvidence)}catch{}
+  const r=e?.resolvedFrame,c=e?.current||e?.selected;
+  if(r?.executed&&Number.isInteger(r.to)&&r.to===(c?.frame??c?.n)){
+   resolved={from:r.from,answerFrame:r.to,gt:c.gt,hits:c.tp,missing:c.absent,projection:e.projection};
+  }
+ }
  const history=typeof body.history==='string'?body.history.slice(-1500):'';
  const payload={model:MODEL,store:false,service_tier:'default',truncation:'disabled',reasoning:{effort:'low'},max_output_tokens:phase==='plan'?650:1500,
- instructions:instructions+(body.workspace==='joint'?'严格区分官方验证摘要、2米诊断匹配和1米冻结检测汽车配对；关联对照不归因于多帧输入，检测语义差异不可单归因历史，ID只在同列跨帧比较。':'')+(scanMode?'实驶路径只表示回顾性的空间和时间接近，禁止宣称实际碰撞。能力边界只针对当前支持的样本。全量筛查根据已载入的归档计算，完整范围数值不由展示的案例外推。单独说明全帧与实例筛选口径。跨库采样间隔为标注帧间隔，绝不是雷达原生扫描频率。禁止以相关性证明传感器因果、以真值点稀少证明遮挡、或跨库平均mIoU。对比先列各库实际数据，再给可验证假设。使用工具返回的匹配范围和样本量，无共同支撑则说明不足。':'')+(phase==='plan'?'本轮只调用一次工具。使用给定档案可用的英文类别与模型。':'本轮只解释已返回结果。先说直接结论，若证据含 grid，网页将在回答下方附上全部分组并单列低样本量组，只需概述观测数、命中、总体全漏率、点级召回率、非空及小样本组数并举两三个例子，禁止重复整个表。其他逐项要求应完整列举，其他情况最多列三条量化证据，必要时给出验证方法。可靠性不足就说明，不编造结果。不声称已经执行工具以外的操作。'),
- input:JSON.stringify({question,context,history,...(phase==='answer'?{archiveEvidence:textField(body.evidence,19500)}:{})})};
+ instructions:instructions+(resolved?'本轮切帧已完成。问题里的“上一帧/下一帧”以切换前 from 帧为起点，已由工具执行完毕。首句直接回答第 answerFrame 帧。禁止对 answerFrame 再加减一。只从 current 或 selected 取这一帧的点数；projection.offset 为目标距路径中心线的米数，inside 为是否在带内，anchor 是起点，不是回答帧。其他帧仅作对照。':'')+(body.workspace==='joint'?'严格区分官方验证摘要、2米诊断匹配和1米冻结检测汽车配对；关联对照不归因于多帧输入，检测语义差异不可单归因历史，ID只在同列跨帧比较。':'')+(scanMode?'实驶路径只表示回顾性的空间和时间接近，禁止宣称实际碰撞。能力边界只针对当前支持的样本。全量筛查根据已载入的归档计算，完整范围数值不由展示的案例外推。单独说明全帧与实例筛选口径。跨库采样间隔为标注帧间隔，绝不是雷达原生扫描频率。禁止以相关性证明传感器因果、以真值点稀少证明遮挡、或跨库平均mIoU。对比先列各库实际数据，再给可验证假设。使用工具返回的匹配范围和样本量，无共同支撑则说明不足。':'')+(phase==='plan'?'本轮只调用一次工具。使用给定档案可用的英文类别与模型。':'本轮只解释已返回结果。先说直接结论，若证据含 grid，网页将在回答下方附上全部分组并单列低样本量组，只需概述观测数、命中、总体全漏率、点级召回率、非空及小样本组数并举两三个例子，禁止重复整个表。其他逐项要求应完整列举，其他情况最多列三条量化证据，必要时给出验证方法。可靠性不足就说明，不编造结果。不声称已经执行工具以外的操作。'),
+ input:JSON.stringify({resolved,question,context,history,...(archiveEvidence?{archiveEvidence}:{})})};
  if(phase==='plan')Object.assign(payload,{tools:[selectedTool],tool_choice:'required',parallel_tool_calls:false});
  // Input-byte ceiling is intentionally conservative and includes schema and framing overhead.
  const raw=JSON.stringify(payload);

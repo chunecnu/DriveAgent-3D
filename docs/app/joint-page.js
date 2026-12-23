@@ -5,6 +5,7 @@ import {hint,btn,block} from './scan-charts.js?v=122407';
 import {esc,table} from './report.js?v=122407';
 import {topics,auditText} from './joint-core.js?v=122407';
 import {headline,summaryView,association,tails,jpaint,frameText} from './joint-view.js?v=122407';
+import {resolvedFrame,attachEvidence} from './frame-focus.js?v=122408';
 import {post} from './talk.js?v=122407';
 
 const labels={summary:'联合概览',track:'关联对照',tail:'长尾组合',review:'逐帧证据',report:'图文报告'};
@@ -183,7 +184,7 @@ function line(t,self=false){
  async function ask(question){
   if(!question.trim()||asking||!s)return;
   asking=true;stop();const session=++turn;
-  const prev=job;
+  const prev=job,initialFrame=selection?.d;
   $('jsend').disabled=true;$('jprompt').value='';line(question,true);
   const reply=line('① 解析问题与当前帧…');
   try{
@@ -217,14 +218,15 @@ function line(t,self=false){
    const evidence={scope:snap(),frameCount:s.nframes,scenes:s.scenes,metrics:s.overall,counts:s.counts,
     frozen:s.pair,buckets:s.buckets,tail:s.tails.slice(0,4),history:s.history,methods:auditText,
     fullValidationOnly:meta.reports,selected:d?{...d,series:d.series.filter(o=>Math.abs(o.n-d.n)<=3),columns:'模型0单帧，1多帧。ids顺序单帧旧版/高分V2/双阈值V2，多帧在线/确认。series r0/r1为单帧和多帧召回百分数，old/high/a/b分别旧版/高分/双阈值/多帧在线。association为汽车配对旧版/高分/双阈值是否换号。'}:null};
+   if(p.action==='frame')evidence.resolvedFrame=resolvedFrame(initialFrame,d,p);
    reply.textContent='③ 正在根据工具返回的实测结果撰写回答…';
    const {text}=await post({...payload,phase:'answer',context:JSON.stringify(snap()),evidence:JSON.stringify(evidence)});
    if(session!==turn)return;
-   reply.textContent=(key===job?'':'界面已切换，下文对应提问时的范围。\n')+text.replaceAll('**','');
+   reply.textContent=(key===job?'':'界面已切换，下文对应提问时的范围。\n')+attachEvidence(reply,evidence,text.replaceAll('**',''));
    const details=document.createElement('details');details.innerHTML='<summary>核对条件与返回证据</summary><pre></pre>';
    details.lastChild.textContent=JSON.stringify({plan:p,evidence},null,2);$('jlog').append(details);
    if(key===job){
-    history.push([question.slice(0,120),p,text.slice(0,220)]);history=history.slice(-2);
+    history.push([question.slice(0,120),p,reply.textContent.slice(0,220)]);history=history.slice(-2);
     if(p.action==='report')await show('report');
    }
   }catch(e){

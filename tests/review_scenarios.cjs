@@ -14,6 +14,8 @@ module.exports=async({p,base,wait,waitForCloud,report,pack,live,snap,errors,down
  if(!live){
   const ask=await require('./agent_replay.cjs')(p,'scan');
   const v=await ask('上一帧还在路径里吗？',{action:'frame',relative:-1});
+  assert.deepEqual(v.resolvedFrame,{from:33,to:32,relative:-1,executed:true});
+  assert.match(await p.locator('#schatlog .dframefacts').last().innerText(),/487 \/ 487/);
   assert.equal(v.current.frame,32);assert.equal(v.projection.anchor,29);
   assert.equal(v.projection.inside,false);assert.equal(v.projection.offset.toFixed(3),'2.047');
   const w=await ask('再回到第33帧',{action:'frame',frame:33});

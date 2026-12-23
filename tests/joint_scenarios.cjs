@@ -13,7 +13,7 @@ module.exports=async({p,base,live,snap,errors,download,out})=>{
   const ask=await require('./agent_replay.cjs')(p,'joint');
   const v=await ask('上一帧呢',{action:'frame',relative:-1});assert.equal(v.selected.n,33);
   const w=await ask('再看下一帧',{action:'frame',relative:1});
-  assert.equal(w.selected.n,34);assert.equal(w.selected.uid,v.selected.uid);
+  assert.equal(w.resolvedFrame.from,33);assert.equal(w.resolvedFrame.to,34);assert.equal(w.selected.n,34);assert.equal(w.selected.uid,v.selected.uid);
   assert.deepEqual(w.selected.models.map(r=>r.tp),[99,252]);
   assert.ok(w.selected.series.some(r=>r.n===34&&r.r1>r.r0));
  }
