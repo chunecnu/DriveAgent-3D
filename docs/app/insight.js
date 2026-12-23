@@ -1,6 +1,6 @@
 // Frame timing and occupancy come from the archived observations, never the canvas.
-import {pct,pc,fmt,tagName} from './archive.js?v=122301';
-import {esc,table} from './report.js?v=122301';
+import {pct,pc,fmt,tagName} from './archive.js?v=122302';
+import {esc,table} from './report.js?v=122302';
 export function lifecycle(a,f,c,id){
  const tr=a.track(f,c,id),at=tr.findIndex(x=>x[0]===f);
  if(at<0)return null;
@@ -37,7 +37,20 @@ export function lifecycle(a,f,c,id){
    }
   }
  }
- return {first:n(0),last:n(part.length-1),observations:part.length,firstGood:first<0?null:n(first),stableOnset:onset<0?null:n(onset),thresholdPct:50,minimumGoodFrames:3,
+ // A previous recovery is not proof of recovery after another drop.
+ let low=at-start;
+ while(low>=0&&a.hits(part[low])*2>=part[low][6])low--;
+ let recoveryForFrame=null;
+ if(low>=0){
+  recoveryForFrame={lastLowThroughFrame:n(low),observedThrough:n(part.length-1),firstGood:null,onset:null,confirmed:null};
+  let streak=0;
+  for(let i=low+1;i<part.length;i++){
+   if(a.hits(part[i])*2<part[i][6]){streak=0;continue}
+   recoveryForFrame.firstGood??=n(i);
+   if(++streak===3){recoveryForFrame.onset=n(i-2);recoveryForFrame.confirmed=n(i);break}
+  }
+ }
+ return {recoveryForFrame,first:n(0),last:n(part.length-1),observations:part.length,firstGood:first<0?null:n(first),stableOnset:onset<0?null:n(onset),thresholdPct:50,minimumGoodFrames:3,
   hits,gt,flips,longestBelow50:longest,recall:pct(hits,gt),possibleOcclusion:recovery,confirmedRecoveries:failures};
 }
 function median(v){v.sort((a,b)=>a-b);return (v[(v.length-1)>>1]+v[v.length>>1])/2}

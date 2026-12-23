@@ -1,7 +1,7 @@
-import {names,short,pct,pc,fmt,bands,bandName,tagName} from './archive.js?v=122301';
-import {incidentSummary,severitySummary,evidenceSummary,longestMiss,frameComparison} from './analysis.js?v=122301';
-import {spatial,lifecycle} from './insight.js?v=122301';
-import {boxes} from './cloud.js?v=122301';
+import {names,short,pct,pc,fmt,bands,bandName,tagName} from './archive.js?v=122302';
+import {incidentSummary,severitySummary,evidenceSummary,longestMiss,frameComparison} from './analysis.js?v=122302';
+import {spatial,lifecycle} from './insight.js?v=122302';
+import {boxes} from './cloud.js?v=122302';
 const $=id=>document.getElementById(id);
 const host='https://driveagent-gpt.driveagent-3d.workers.dev';
 export const post=async path=>{
@@ -28,7 +28,7 @@ function category(a,name){
 }
 function listEvidence(a,rows,limit){
  const selected=rows.slice(0,Math.min(limit||5,15)).map(e=>a.describe(e));
- return {count:rows.length,rawCount:rows.reduce((s,r)=>s+r.raw,0),differentSceneObjects:new Set(rows.filter(e=>e.id>=0).map(e=>a.key(e.f,e.c,e.id))).size,
+ return {count:rows.length,uniqueScenes:new Set(rows.map(e=>a.frames[e.f][0])).size,rawCount:rows.reduce((s,r)=>s+r.raw,0),differentSceneObjects:new Set(rows.filter(e=>e.id>=0).map(e=>a.key(e.f,e.c,e.id))).size,
   entries:selected,limit:limit||5};
 }
 const relativeFrames=(a,f,c,id)=>{
@@ -92,16 +92,17 @@ export async function execute(plan,S,ops,stamp){
  }else if(action==='search'){
   const tab=plan.tab||'events';
   if(tab==='common'){filters.far??=30;filters.minFrames??=3}
-  Object.assign(S,{c,range,tab,filter:filters});
-  $('category').value=c;
-  ops.recompute(false);
-  const rows=S.rows;
+  const rows=a.search(ids,{...filters,c,tab});
   Object.assign(evidence,{tab,filters,...listEvidence(a,rows,plan.limit)});
   if(tab==='events')evidence.overview=incidentSummary(a,ids,rows,c);
   if(!rows.length)return {...evidence,note:'条件下无结果，不引用原先打开的案例。'};
+  if(!(plan.open??Boolean(plan.rank||plan.jump||plan.paint)))return evidence;
   const found=rows[(plan.rank||1)-1];
   if(!found)return {...evidence,issue:'该序号没有结果'};
   f=plan.jump==='first'?found.a:plan.jump==='last'?found.b:found.f;
+  Object.assign(S,{c,range,tab,filter:filters});
+  $('category').value=c;
+  ops.recompute(false);
   uid=found.id;ops.pick(found,f);
  }else if(['summary','groups','confusion','speed'].includes(action)){
   const {rows,points,accuracy,miou,grouped,matrix}=a.aggregate(ids);
@@ -210,6 +211,7 @@ export function agent(S,ops){
    const view=ops.stamp();
    progress.textContent='③ 正在根据实际统计撰写分析…';
    const answer=await post({...body,phase:'answer',evidence:fit(evidence)});
+   answer.text=answer.text.replace(/\*\*/g,'');
    if(view!==ops.stamp()){progress.textContent='画面已切换，以下是提问时的结果。\n'+answer.text}else progress.textContent=answer.text;
    line('dbasis',answer.model+'　·　'+first.plan.action+(evidence.current?'　·　'+evidence.current.scene+' / '+evidence.current.frame:''));
    const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');

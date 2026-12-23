@@ -1,5 +1,5 @@
 const dict={
- '项目首页':'Home','分析工作台':'Workbench','诊断报告':'Report','项目资料':'Project','石墨':'Graphite','浅灰':'Light',
+ '项目首页':'Home','分析工作台':'Workbench','分割报告':'Segmentation report','诊断报告':'Report','项目资料':'Project','石墨':'Graphite','浅灰':'Light',
  '点云分割 Bad Case 分析 · nuScenes':'LiDAR failure analysis · nuScenes','五个模型都漏掉了':'Five models missed','同一名行人':'one pedestrian',
  '连续 18 帧，行人被分成了人造物或植被。':'For 18 frames, the models saw structures or vegetation.',
  '从原始点云开始，逐帧核对五份预测。':'Inspect the LiDAR and compare all five predictions.',

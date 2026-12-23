@@ -144,7 +144,7 @@ async def paired_page(request):
     if not _paired(request) or not (PRIVATE_ROOT / f"{key}.json").exists():
         return RedirectResponse(f"/?dataset=waymo&task=audit&example={key}", headers=PRIVATE)
     docs = ROOT.parents[2]
-    page = (docs / "index.html").read_text(encoding="utf-8")
+    page = (docs / "classic.html").read_text(encoding="utf-8")
     panel = page[page.index('<div id="s-review"'):page.index('<div id="desk"')]
     panel = panel.replace('href="#top"', f'href="{PAGES}/DriveAgent-3D/"')
     panel = panel.replace('href="#examples"', f'href="{PAGES}/DriveAgent-3D/#examples"')

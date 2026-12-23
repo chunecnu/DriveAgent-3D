@@ -21,3 +21,12 @@ for (const [ds,mi,raw,events,low,sustained] of [
  }
  assert.deepEqual(values,[raw,events,low,sustained]);
 }
+
+// A brief hit does not confirm a later recovery. Discontinuous scans split the evidence.
+import {lifecycle} from '../docs/app/insight.js';
+const observations=[0,1,1,1,0,1,1,0,1,1,1].map((ok,i)=>[i,ok,0,0,0,0,2]);
+const fixture={frames:observations.map(([i])=>['fixture',i,i*.1]),track:()=>observations,hits:r=>r[1],tags:()=>[],continuous:(i,j)=>j===i+1};
+assert.equal(lifecycle(fixture,1,0,0).recoveryForFrame.confirmed,3);
+assert.equal(lifecycle(fixture,5,0,0).recoveryForFrame.confirmed,10);
+fixture.continuous=(i,j)=>j!==7;
+assert.equal(lifecycle(fixture,5,0,0).recoveryForFrame.confirmed,null);

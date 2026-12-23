@@ -1,12 +1,12 @@
-import {icon,landing} from './landing.js?v=122301';
-import {load,get,summary,names,short,fmt,pct,pc,tagName,bands,bandName} from './archive.js?v=122301';
-import {levels,gate,topGate,incidentSummary,severitySummary,frameComparison} from './analysis.js?v=122301';
-import {showInstance} from './insight.js?v=122301';
-import {explore,stopExplore} from './explore.js?v=122301';
-import {controls,draw,camera,points,boxes,colors} from './cloud.js?v=122301';
-import {agent,checkService,summaryAgent} from './talk.js?v=122301';
-import {report,table,esc,button,bar,grid} from './report.js?v=122301';
-import {translate} from './translate.js?v=122301';
+import {icon,landing} from './landing.js?v=122302';
+import {load,get,summary,names,short,fmt,pct,pc,tagName,bands,bandName} from './archive.js?v=122302';
+import {levels,gate,topGate,incidentSummary,severitySummary,frameComparison} from './analysis.js?v=122302';
+import {showInstance} from './insight.js?v=122302';
+import {explore,stopExplore} from './explore.js?v=122302';
+import {controls,draw,camera,points,boxes,colors} from './cloud.js?v=122302';
+import {agent,checkService,summaryAgent} from './talk.js?v=122302';
+import {report,table,esc,button,bar,grid} from './report.js?v=122302';
+import {translate} from './translate.js?v=122302';
 const $=id=>document.getElementById(id);
 const S={a:null,tab:'events',ds:'nuscenes',c:6,id:-1,frame:0,rows:[],filter:{},ids:[],range:{},view:[],mode:'diff',layer:'off',threshold:.3,classes:[],full:true,offset:0,ref:-1};
 const root=$('da-study-23'),cam=camera();
@@ -14,7 +14,7 @@ const tabs={events:'事件分析',motion:'动态目标',severity:'动静态错�
 const opt=(x,label,current)=>'<option value="'+esc(String(x))+'"'+(String(x)===String(current)?' selected':'')+'>'+esc(label)+'</option>';
 const select=(id,opts,val,label)=>'<select id="'+id+'" aria-label="'+label+'">'+Object.entries(opts).map(([k,v])=>opt(k,v,val)).join('')+'</select>';
 const msg=(text='')=>{$('dvmsg').hidden=!text;$('dvmsg').textContent=text};
-const quick=await get('./app/quick.json?v=122301');
+const quick=await get('./app/quick.json?v=122302');
 let suggestions=null;
 let running=false,play=0,epoch=0,serial=0,visible='home',lastFetch,redraw=0,caseIndex=-1,qualityIssue=false;
 let en=localStorage.daLang==='en';
@@ -297,7 +297,7 @@ function intro(){
  lang();
 }
 function goto(page,key=''){
- const dest=page==='explore'?'workbench/seg':page==='studio'?(key?'review/'+key:'workbench/audit'):page==='report'?'reports'+(key?'/'+key:''):'home';
+ const dest=page==='explore'?'workbench/seg':page==='studio'?(key?'review/'+key:'workbench'):page==='report'?'reports'+(key?'/'+key:''):'home';
  if(location.hash==='#'+dest)route();else location.hash=dest;
 }
 async function route(){
@@ -322,7 +322,11 @@ async function route(){
  show('studio');
  if(settings)await change(settings.ds,settings.mi,settings);
  else if(['waymo','waymoEval'].includes(args[1]))await change('waymo');
- else if(args[1]==='sk'||args[1]==='nu')await change(args[1]==='sk'?'semantickitti':'nuscenes');
+ else if(args[1]==='sk'){
+  await change('semantickitti',undefined,{scene:'08',focus:0,lo:0,hi:4070,tab:'summary',cls:'car'});
+  $('paint').value=S.mode='gt';legend();
+ }
+ else if(args[1]==='audit'||args[1]==='nu')await change(args[1]==='audit'?'semantickitti':'nuscenes');
  else if(visible==='studio'&&S.ds==='waymo'&&['report','reports'].includes(section)){
   msg('Waymo 公开页只提供汇总问答和评估表，完整报告需在配对工作台生成。');return;
  }else if(!S.a)await change('nuscenes');
@@ -431,7 +435,7 @@ root.addEventListener('click',async e=>{
  if(d.proj!=null){cam.top=d.proj==='1';cam.yaw=cam.top?0:.23;root.querySelectorAll('[data-proj]').forEach(t=>t.setAttribute('aria-pressed',t===b));drawFrame()}
  if(d.tab){stop();suggestions=null;prompts();S.tab=d.tab;S.filter=d.tab==='common'?{far:30,minFrames:3}:{};recompute(false)}
  if(d.modelidx!=null)await change(S.ds,+d.modelidx,{...context(),filter:S.filter,range:S.range});
- if(d.frame!=null){if(S.tab==='groups'){S.id=-1;S.current=null;S.view=S.ids}if(visible==='report'){show('studio');history.pushState(null,'','#workbench/audit')}setFrame(+d.frame)}
+ if(d.frame!=null){if(S.tab==='groups'){S.id=-1;S.current=null;S.view=S.ids}if(visible==='report'){show('studio');history.pushState(null,'','#workbench')}setFrame(+d.frame)}
  if(d.topic!=null){const r=S.severity.topics[+d.topic].example;S.filter={};S.c=r.c;$('category').value=r.c;recompute(false);pick(r);intro();$('current').scrollIntoView({block:'start'})}
  if(d.row!=null){pick(S.rows[+d.row]);intro();$('current').scrollIntoView({block:'start'})}
  if(d.page!=null){S.offset=+d.page;renderData()}

@@ -134,7 +134,7 @@ export class Archive{
     const hits=this.hits(r);b.gt+=r[6];b.tp+=hits;b.observations++;b.allMissed+=Number(!hits);
    }
   }
-  for(const b of bins.values()){b.recall=pct(b.tp,b.gt);b.fn=b.gt-b.tp;b.missRate=pct(b.allMissed,b.observations)}
+  for(const b of bins.values()){b.recall=pct(b.tp,b.gt);b.fn=b.gt-b.tp;b.pointMissPct=pct(b.fn,b.gt);b.missRate=pct(b.allMissed,b.observations)}
   return Object.fromEntries(bins);
  }
  search(ids,q={}){
