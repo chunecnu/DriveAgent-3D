@@ -1,9 +1,9 @@
-import {tasks,catalog,fileFor,readView} from './scenes.js?v=122303';
-import {draw,camera,controls,cls,colors} from './cloud.js?v=122303';
-import {cached,fmt,pc} from './archive.js?v=122303';
-import {icon} from './landing.js?v=122303';
-import {table,bar,esc} from './report.js?v=122303';
-import {post} from './talk.js?v=122303';
+import {tasks,catalog,fileFor,readView,compareOccupancy,detectionWindow,nearestBoxes} from './scenes.js?v=122304';
+import {draw,camera,controls,cls,colors} from './cloud.js?v=122304';
+import {cached,fmt,pc} from './archive.js?v=122304';
+import {icon} from './landing.js?v=122304';
+import {table,bar,esc} from './report.js?v=122304';
+import {post} from './talk.js?v=122304';
 const $=k=>document.getElementById(k),el=$('dvexplore');
 const opts=(entries,selected)=>entries.map(([k,v])=>'<option value="'+esc(k)+'"'+(k==selected?' selected':'')+'>'+esc(v)+'</option>').join('');
 const num=n=>n==null?'—':n.toFixed(3)+' m';
@@ -53,6 +53,7 @@ export async function explore(task,lang){
  const q={task,threshold:.3,radius:2,anchor:0,i:0,classes:[],voxelClass:-1,choice:'',s:'',uid:'',index:0};
  const cam=camera(),isDet=['joint','boxes'].includes(task),track=task==='track',future=task==='future',voxel=future||task==='occ',hasBox=!voxel&&task!=='seg';
  const live={stop};current=live;
+ let marking=null;
  let play=0,running=false,busy=false,serial=0,view=null,timeline=[],cursor=0,scenes=[],raf,available=[];
  const alive=()=>current===live;
  el.innerHTML='<div id="taskNav" class="dline sectionline">'+Object.entries(tasks).map(([k,v])=>'<a aria-current="'+(k===task?'page':'false')+'" href="#workbench/'+k+'">'+v+'</a>').join('')+'</div><div id="taskPanel" class="dsub">正在核对可用场景…</div>';
@@ -73,7 +74,7 @@ export async function explore(task,lang){
  '<span id="tmeta" class="dsub"></span></div>'+
  '<dialog id="tmodal"><form><div class="dline dwide"><h2>选择场景和帧段</h2><button type="button" id="tclose">×</button></div><div class="dline">'+toggle('tall','全选')+toggle('tnone','清空')+'<input id="tfind" placeholder="过滤场景名"></div><div id="tgrid"></div><p>每个场景应用相同的起止帧。未填写时播放完整场景。</p><div class="dline">'+opt('tlo','起始帧','',1,1,100)+opt('thi','结束帧','',1,1,100)+'<button type="submit" class="daction dprimary">应用</button></div><p id="terror"></p></form></dialog>'+
  '<div class="dline dwide tcurrent"><b id="tframe"></b><span class="dsub" id="tresult"></span></div><div class="dbody"><section class="dbox">'+
- '<div class="dplot"><canvas id="tcloud" aria-label="场景回放"></canvas><div class="dover dline dwide"><div class="dline">'+combo('tpaint','点云着色')+combo('tlayer','框图层')+'</div><div class="dline">'+(track?'<button id="tfocus">聚焦</button>':'')+'<button id="tbev">俯视</button>'+button('treset','reset','复位')+'</div></div><div class="dcaption dline dwide"><span id="tlegend"></span><span id="tcount"></span></div></div>'+
+ '<div class="dplot"><canvas id="tcloud" aria-label="场景回放"></canvas><div class="dover dline dwide"><div class="dline">'+combo('tpaint','点云着色')+combo('tlayer','框图层')+'</div><div class="dline">'+(track?'<button id="tfocus">聚焦</button>':'')+'<button id="tbev">俯视</button>'+button('treset','reset','复位')+'</div></div><div class="dcaption dline dwide"><span id="tlegend"></span><button id="tclear" hidden>取消高亮</button><span id="tcount"></span></div></div>'+
  '<div class="dplay">'+button('tprev','prev','上一帧')+button('tplay','play','播放')+button('tnext','next','下一帧')+'<input id="tposition" type="range" min="0" value="0" aria-label="切换帧"><strong id="tno"></strong><select id="tspeed" aria-label="速度"><option value="0.5">0.5×</option><option selected value="1">1×</option><option value="2">2×</option></select></div><div class="drec"><div id="tthumbs" class="dline"></div><p class="dsub">'+intro+'</p></div></section>'+
  '<aside class="dbox"><div class="dline dwide dpan"><div class="dline"><span class="dicobg">'+icon('agent')+'</span><h2>场景 Agent</h2></div><span class="dsub" id="tmark">'+esc($('dvmark').textContent)+'</span></div><div class="dturn" id="tturn" aria-live="polite"></div><div class="daskbox"><div class="dquick" id="tquick"></div><form id="tform" class="dinput"><textarea id="ttext" rows="2" maxlength="900" placeholder="询问当前场景，或指定帧号…"></textarea><div class="dline dwide"><span class="dcontext" id="tcontext"></span><button class="daction dprimary" id="tsend" aria-label="发送">'+icon('up')+'</button></div></form></div></aside></div><div class="dbox review" id="tdetails"></div></div>';
  $('tscene').innerHTML=opts(available.map(s=>[s,s]),scenes[0]);
@@ -87,10 +88,11 @@ export async function explore(task,lang){
    if(!alive())return;
    const focus=track&&(view?.rawBoxes?.[1]?.[0]||view?.rawBoxes?.[0]?.[0]);
    const a={ds:'nuscenes',mi:0,m:{names:labels},at:()=>focus?[0,0,0,-1,focus[3],focus[4]]:null};
-   draw(cv,cam,{a,f:q.i,c:3,id:-1,cloud:view?.cloud,mode:$('tpaint').value||'gt',track:false,rawBoxes:view?.rawBoxes,threshold:0,layer:$('tlayer').value,voxel});
+   draw(cv,cam,{a,f:q.i,c:3,id:-1,cloud:view?.cloud,mode:$('tpaint').value||'gt',track:false,mark:marking?.mask,rawBoxes:marking?.boxes??view?.rawBoxes,threshold:0,layer:$('tlayer').value,voxel});
   });
  }
  function entry(q){
+  if(task==='fusion'&&cat.validation.includes(q.s))return [...cat.meta.models,'原始标注'];
   if(task==='boxes')return Object.keys(cat.detections[q.s]);
   if(task==='occ')return [...Object.keys(cat.occ[q.s]||{}),'真值'];
   return [];
@@ -106,7 +108,7 @@ export async function explore(task,lang){
    list=cat.future.map((v,i)=>[i,v.scene+' · 起点 '+(1+v.anchor)+' · '+(i+1)]);
   }else if(reset||!choices.includes(q.choice))q.choice=choices[0]||'';
   $('tmodel').hidden=!list.length;$('tmodel').innerHTML=opts(list,track?q.uid:future?q.anchor:q.choice);
-  const compare=task==='joint'||future||task==='occ'&&q.choice!=='真值';
+  const compare=task==='fusion'&&q.choice&&q.choice!=='原始标注'||task==='joint'||future||task==='occ'&&q.choice!=='真值';
   const paints=compare?[['pred','预测'],['gt','真值'],['all','整帧错误']]:[['gt','真值']];
   $('tpaint').innerHTML=opts(paints,reset?null:$('tpaint').value);$('tpaint').hidden=!compare;
  }
@@ -134,7 +136,8 @@ export async function explore(task,lang){
  function updateLegend(){
   const layer=$('tlayer').value,paint=$('tpaint').value;
   const legend=paint==='all'?(voxel?'橙色 · 漏占或错分类　黄色 · 多占':'橙色 · 类别错误'):hasBox&&layer!=='off'?(layer==='truth'?'白色虚线 · 真值框':(layer==='both'?'虚线 · 真值　':'')+'实线 · 预测　'+q.classes.join(' / ')):voxel?'占用体素中心 · '+(view?.evidence.display_m||.2)+' m':'点云按语义类别着色';
-  $('tlegend').textContent=legend;
+  $('tlegend').textContent=marking?.caption||legend;
+  $('tclear').hidden=!marking;
  }
  async function seek(index,auto=false){
   if(!auto)stop();
@@ -142,7 +145,7 @@ export async function explore(task,lang){
   const seq=++serial,previous=q.s;
   cursor=index;[q.s,q.i]=timeline[index];
   if(previous!==q.s)configure(false);
-  view=null;
+  view=null;marking=null;
   $('tframe').textContent=q.s+'　/　第 '+(q.i+1)+' 帧　·　'+tasks[task];$('tresult').textContent='正在加载…';
   $('tposition').value=index;$('tno').textContent=(index+1)+' / '+timeline.length;
   $('tcount').textContent='';$('tcontext').textContent=q.s+' / '+(q.i+1);
@@ -200,7 +203,7 @@ export async function explore(task,lang){
  $('tposition').oninput=e=>seek(+e.target.value);
  $('tplay').onclick=async()=>{if(running){stop();return}running=true;$('tplay').innerHTML=icon('pause');if(cursor===timeline.length-1)await seek(0,true);tick()};
  $('taskPanel').onclick=e=>{const t=e.target.closest('[data-ti]');if(t)seek(+t.dataset.ti)};
- $('tlayer').onchange=$('tpaint').onchange=()=>{paint();updateLegend()};
+ $('tclear').onclick=$('tlayer').onchange=$('tpaint').onchange=()=>{marking=null;paint();updateLegend()};
  $('tbev').onclick=e=>{cam.top=!cam.top;cam.yaw=cam.top?0:.23;e.target.textContent=cam.top?'三维':'俯视';paint()};
  if(track)$('tfocus').onclick=()=>{cam.focus=!cam.focus;paint()};
  $('treset').onclick=()=>{Object.assign(cam,camera());$('tbev').textContent='俯视';paint()};
@@ -224,7 +227,7 @@ export async function explore(task,lang){
   const add=(name,text)=>{const p=document.createElement('div');p.className=name;p.textContent=text;box.append(p);box.scrollTop=box.scrollHeight;return p};
   add('duser',question);add('dbasis',q.s+' / '+(q.i+1));
   const line=add('dreply','① GPT-6.3 正在读取场景条件…');
-  const request={context:JSON.stringify({task:tasks[task],dataset:'nuscenes',scene:q.s,frame:q.i+1,model:view.evidence.model,classes:labels,frames:cat.scenes[q.s],interfaceLanguage:document.documentElement.lang}),history:JSON.stringify(turns.slice(-3)),question};
+  const request={context:JSON.stringify({task:tasks[task],dataset:'nuscenes',scene:q.s,frame:q.i+1,model:view.evidence.model,classes:labels,frames:timeline.length,availableModels:entry(q),selectedSource:$('tpaint').value,boxOptions:hasBox?cls:[],cameraAvailable:false,interfaceLanguage:document.documentElement.lang}),history:JSON.stringify(turns.slice(-3)),question};
   let stamp=serial;
   try{
    const {plan}=await post({...request,phase:'plan'});
@@ -240,15 +243,69 @@ export async function explore(task,lang){
    }
    if(plan.jump==='worst'&&track)index=view.evidence.track.worst-1;
    if(plan.jump==='first')index=0;if(plan.jump==='last')index=timeline.length-1;
+   const additions={windowFrames:timeline.length,cameraAvailable:false};
+   if(task==='occ'&&plan.category&&plan.to){
+    const scene=plan.scene||q.s;
+    const frames=timeline.filter(([s,n])=>s===scene&&n+1>=(plan.first??1)&&n+1<=(plan.last??Infinity)).map(v=>v[1]);
+    const pair=compareOccupancy(cat,scene,plan,frames);
+    if(!pair?.winner)throw Error('所选范围没有这一对类别的可比较体素。');
+    additions.pairComparison=pair;
+    if(plan.open||plan.jump||plan.paint){
+     index=timeline.findIndex(([s,i])=>s===scene&&i+1===pair.winner.frame);
+     q.choice=pair.winner.model;$('tmodel').value=q.choice;
+     q.voxelClass=-1;$('tcls').value='-1';rebuilt=true;
+    }
+   }
    if(index<0)throw Error('该帧没有对应的任务结果，或不在已选范围中。');
    if(rebuilt||index!==cursor||!view){
     const pending=seek(index);stamp=serial;await pending;
     if(serial!==stamp)throw Error('画面已切换，请在所选帧重试。');
    }
    if(!alive()||!view||index!==cursor)throw Error('画面已切换，请重新提问。');
-   const evidence={task:tasks[task],current:view.evidence,source:'nuScenes，标注与归档预测，无相机画面',layers:$('tlayer').value,display:$('tpaint').value};
+   const wanted=[...new Set([plan.category,plan.also].filter(Boolean).flatMap(v=>v.split(/[,，/ ]+/)))];
+   if(plan.boxes&&hasBox)$('tlayer').value=plan.boxes==='gt'?'truth':plan.boxes==='pred'?'boxes':'both';
+   if(track&&plan.jump==='worst')$('tlayer').value='both';
+   if(task==='boxes'&&(plan.action==='compare'||plan.exclusive)){
+    const found=await detectionWindow(cat,q,timeline.filter(([,i])=>i+1>=(plan.first??1)&&i+1<=(plan.last??Infinity)),plan);
+    if(!alive()||serial!==stamp)return;
+    additions.detectionWindow=found.metrics;
+    const key=plan.exclusive||plan.paint&&q.choice,only=found.boxes.get(q.s+'/'+q.i)?.[key];
+    if(only){
+     $('tlayer').value='both';
+     marking={boxes:[only.map(v=>v.gt),only.map(v=>v.pred)],caption:key+' 独有检出 · 本帧 '+only.length+' 个'};
+     additions.highlight={source:key,displayed:only.length,kind:'该帧独有命中，无独有命中时不绘框'};
+    }
+   }else if(plan.action==='nearest'&&view.rawBoxes&&wanted.length){
+    const result=nearestBoxes(view.rawBoxes[0],wanted);
+    additions.nearestByClass=result.measurements;
+    if(plan.paint||plan.open||plan.boxes){
+     $('tlayer').value='truth';
+     marking={boxes:[result.boxes,[]],caption:'最近标注框 · '+result.measurements.map(v=>v.category+' '+v.distance+' m').join(' / ')};
+     additions.highlight={kind:'各类最近真值框',displayed:result.boxes.length};
+    }
+   }else if(additions.pairComparison&&(plan.open||plan.paint||plan.jump)){
+    const comp=additions.pairComparison,cls=labels.indexOf(comp.from),to=labels.indexOf(comp.to);
+    $('tpaint').value='pred';
+    let shown=0;for(let n=0;n<view.cloud[4].length;n++)if(view.cloud[4][n]===cls&&view.cloud[5][n]===to)shown++;
+    if(shown!==comp.winner.miss)throw Error('体素证据未对齐，已取消高亮。');
+    marking={mask:{cls,to},caption:comp.from+' → '+comp.to+' · '+fmt(shown)+' 个错分体素'};
+    additions.highlight={kind:'仅高亮该方向错分体素',displayed:shown};
+   }else if(!voxel&&task!=='boxes'&&plan.paint&&plan.category&&labels.includes(plan.category)){
+    const cls=labels.indexOf(plan.category);
+    const source=task==='fusion'&&view.evidence.semanticPredictionValid?$('tpaint').value:plan.paint==='pred'&&view.cloud[5]?'pred':'gt';
+    const gt=view.cloud[4],values=source==='pred'?view.cloud[5]:gt;
+    let count=0;for(let i=0;i<gt.length;i++)if(gt[i]>=0&&values[i]===cls)count++;
+    marking={mask:{source,cls},caption:(source==='pred'?'预测':'真值')+' · '+plan.category+' · '+fmt(count)+' 点'};
+    additions.highlight={source,category:plan.category,displayed:count,background:'灰色',GTBoxes:$('tlayer').value==='truth'?view.rawBoxes?.[0]?.length:null};
+   }
+   updateLegend();paint();
+   const evidence={...additions,task:tasks[task],current:view.evidence,source:'nuScenes，标注与归档预测，无相机画面',layers:$('tlayer').value,display:$('tpaint').value};
+   if(additions.pairComparison){
+    const {scene,frame,model,display_m}=view.evidence;
+    evidence.current={scene,frame,model,display_m};
+   }
    if(view.rawBoxes){
-    const list=view.rawBoxes.map(set=>set.filter(b=>!plan.category||b[0]===plan.category).map(b=>[b[0],b[2]?.slice(0,10),b[3],b[4],+Math.hypot(b[3],b[4]).toFixed(2),b[1]]).sort((x,y)=>x[4]-y[4]));
+    const list=view.rawBoxes.map(set=>set.filter(b=>!wanted.length||wanted.includes(b[0])).map(b=>[b[0],b[2]?.slice(0,10),b[3],b[4],+Math.hypot(b[3],b[4]).toFixed(2),b[1]]).sort((x,y)=>x[4]-y[4]));
     evidence.sortedGTandPred=list.map(v=>v.slice(0,12));evidence.fields=['class','id','x','y','distance_m','score'];
    }
    if(plan.action==='neighbors'){

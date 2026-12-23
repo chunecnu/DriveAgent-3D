@@ -1,5 +1,5 @@
-import {cached,pct,summary} from './archive.js?v=122303';
-import {unpack,boxes} from './cloud.js?v=122303';
+import {cached,pct,summary} from './archive.js?v=122304';
+import {unpack,boxes,points} from './cloud.js?v=122304';
 
 export const tasks={seg:'语义分割',fusion:'联合感知',joint:'LitePT-S DetSeg',boxes:'检测对照',track:'单目标跟踪',occ:'3D 占用',future:'4D 占用',qa:'场景问答'};
 const dir='./tasks/',base='./archive/nuscenes/';
@@ -10,8 +10,8 @@ export async function catalog(){
  const [cat,fr,meta]=await Promise.all([cached(dir+'catalog.dap'),cached(base+'frames.dap'),cached(base+'index.json')]);
  const all=Object.keys(cat.scenes).sort(),indices=new Map(fr.map(([s,n],i)=>[s+'/'+(n-1),i]));
  if(all.length!==850||indices.size!==meta.count||all.reduce((s,k)=>s+cat.scenes[k],0)!==34149)throw Error('归档清单不一致');
- const {released}=await cached(dir+'release.json?v=122303');
- dataset={...cat,all,released:new Set(all.slice(0,released)),names:meta.names,indices,validation:[...new Set(fr.map(f=>f[0]))]};
+ const {released}=await cached(dir+'release.json?v=122304');
+ dataset={...cat,meta,all,released:new Set(all.slice(0,released)),names:meta.names,indices,validation:[...new Set(fr.map(f=>f[0]))]};
  return dataset;
 }
 export function fileFor(cat,s,i){
@@ -58,7 +58,7 @@ export function compareBoxes(gt,pred,radius=2){
   }
  }
  return {gt:gt.length,predicted:pred.length,hits:hits.length,missed:remaining.size,unmatched:extras.length,categories,
-  missedBoxes:[...remaining],unmatchedBoxes:extras};
+  matched:hits,missedBoxes:[...remaining],unmatchedBoxes:extras};
 }
 function native(buf,index=0){
  const r=new DataView(buf);let o=0;
@@ -111,7 +111,7 @@ export async function readView(cat,q,info=false){
   const row=cat.future[anchor],k=i-row.anchor-1;
   if(row.scene!==s||!(k>=0&&k<4))throw Error('超出预测窗口');
   const B=info?null:await cached(dir+row.name+'.dap',true);
-  const evidence={scene:s,frame:i+1,model:'OccProphet',anchor:row.anchor+1,offset:k+1,voxel_m:.2,classes:['GMO (includes parked vehicles)','GSO'],scores:scores(row.hist[k]),fourStepPooled:pool(row.hist)};
+  const evidence={scene:s,frame:i+1,model:'OccProphet',anchor:row.anchor+1,offset:k+1,voxel_m:.2,classes:['GMO (includes parked vehicles)','GSO'],scores:scores(row.hist[k]),steps:row.hist.map((h,t)=>{const v=scores(h);return {frame:row.anchor+t+2,offset:t+1,GMO_IoU:v.classes[0].iou,GSO_IoU:v.classes[1].iou}}),fourStepPooled:pool(row.hist)};
   return {cloud:info?null:voxels(native(B,k+4),native(B,k),null,false,q.voxelClass),evidence,voxel:true};
  }
  const {header:h,pts,occ}=await frameData(cat,s,i,info&&task!=='joint');
@@ -132,6 +132,19 @@ export async function readView(cat,q,info=false){
   }
   return {cloud,evidence:e,voxel:true};
  }
+ if(task==='fusion'&&q.choice&&q.choice!=='原始标注'){
+  const mi=cat.meta.models.indexOf(q.choice),idx=cat.indices.get(s+'/'+i);
+  if(mi<0||idx==null)throw Error('当前帧没有所选语义预测');
+  e.model=q.choice;
+  if(!info){
+   const data=await points({ds:'nuscenes',m:cat.meta,frames:{[idx]:[s,i+1,0,h.n]}},idx,true);
+   const pred=data[5+mi];
+   cloud=[...data.slice(0,5),pred];
+   const hist=Array(cat.names.length).fill(0);
+   for(let j=0;j<pred.length;j++)if(data[4][j]>=0&&pred[j]>=0)hist[pred[j]]++;
+   e.semanticPredictionValid=Object.fromEntries(cat.names.map((name,j)=>[name,hist[j]]));
+  }
+ }
  if(task==='track'){
   const track=cat.tracks[s][uid],truth=h.boxes.find(b=>b[2]===uid);
   gt=truth?[truth]:[];pred=i?[track.poses[i]]:[];
@@ -151,7 +164,7 @@ export async function readView(cat,q,info=false){
   for(const [m,data] of Object.entries(models)){
    if(!data[i])continue;
    const p=data[i].filter(b=>pass(b)&&b[1]>=threshold),v=compareBoxes(gt,p,radius);
-   const {missedBoxes,unmatchedBoxes,...counts}=v;
+   const {matched,missedBoxes,unmatchedBoxes,...counts}=v;
    e.comparison[m]={...counts,missedNearest:nearest(missedBoxes),extraNearest:nearest(unmatchedBoxes)};
   }
   if(!models[choice]?.[i])throw Error('未找到匹配检测结果');
@@ -160,8 +173,53 @@ export async function readView(cat,q,info=false){
  pred=pred.filter(b=>pass(b)&&b[1]>=threshold);
  Object.assign(e,{selectedClasses:classes,gtBoxes:tally(gt),nearestGT:nearest(gt),predictedBoxes:tally(pred),nearestPred:nearest(pred)});
  if(['boxes','joint'].includes(task)){
-  const v=compareBoxes(gt,pred,radius),{missedBoxes,unmatchedBoxes,...totals}=v;
+  const v=compareBoxes(gt,pred,radius),{matched,missedBoxes,unmatchedBoxes,...totals}=v;
   Object.assign(e,{threshold,radius_m:radius,detection:totals,nearestMissed:nearest(missedBoxes),nearestFalse:nearest(unmatchedBoxes)});
  }
  return {header:h,cloud,rawBoxes:[gt,pred],evidence:e};
+}
+
+// Use native confusion counts for the whole playback window, including missing denominators.
+export function compareOccupancy(cat,scene,plan,frames){
+ const from=cat.names.indexOf(plan.category),to=cat.names.indexOf(plan.to);
+ if(from<0||to<0||from===to)return null;
+ const rows=[];
+ for(const [model,archive] of Object.entries(cat.occ[scene]||{})){
+  for(const i of frames){
+   const row=archive[i]?.hist?.[from+1];
+   if(!row)continue;
+   const gt=row.reduce((x,y)=>x+y,0),miss=row[to+1];
+   rows.push({model,frame:i+1,gt,miss,pct:pct(miss,gt)});
+  }
+ }
+ const winner=rows.filter(r=>r.gt).sort((a,b)=>b.miss*a.gt-a.miss*b.gt||a.frame-b.frame)[0];
+ return {scene,from:plan.category,to:plan.to,denominator:'该帧该真值类的全部原生体素',rows,winner};
+}
+export async function detectionWindow(cat,q,timeline,plan){
+ const counts={},only={},boxes=new Map(),models=Object.keys(cat.detections[q.s]);
+ const filter=(b)=>!plan.category||b[0]===plan.category;
+ let compared=0;
+ for(const [s,i] of timeline){
+  if(models.some(k=>!cat.detections[s]?.[k]?.[i]))continue;
+  const gt=(await frameData(cat,s,i,true)).header.boxes.filter(filter);
+  const matched=models.map(k=>compareBoxes(gt,cat.detections[s][k][i].filter(b=>filter(b)&&b[1]>=q.threshold),q.radius).matched);
+  const entry={};
+  matched.forEach((v,j)=>{
+   const k=models[j];
+   counts[k]=(counts[k]||0)+v.length;
+   entry[k]=v.filter(x=>!matched.some((w,l)=>l!==j&&w.some(t=>t.gt===x.gt)));
+   only[k]=(only[k]||0)+entry[k].length;
+  });
+  boxes.set(s+'/'+i,entry);compared++;
+ }
+ return {boxes,metrics:{category:plan.category,pairedFrames:compared,selectedFrames:timeline.length,hits:counts,exclusiveGTMatches:only,
+  definition:'同一帧等类别真值，按预测分数降序，在半径内最近中心一对一匹配。独有指仅该模型命中的真值。计数按帧，不能外推未评测帧。',radius:q.radius,threshold:q.threshold}};
+}
+export function nearestBoxes(list,classes){
+ const out=[];
+ for(const name of classes){
+  const [b]=list.filter(b=>b[0]===name).sort((a,b)=>Math.hypot(a[3],a[4])-Math.hypot(b[3],b[4]));
+  if(b)out.push(b);
+ }
+ return {boxes:out,measurements:out.map((b,i)=>({...small(b,i),direction:(b[4]>0?'左':b[4]<0?'右':'')+(b[3]>=0?'前':'后')+'方'}))};
 }

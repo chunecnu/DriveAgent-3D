@@ -120,8 +120,13 @@ export class Archive{
  match(r,q){
   if(!r)return false;
   const d=Math.hypot(r[4],r[5]);
+  if(q.direction){
+   const side=Math.abs(r[5])>Math.abs(r[4]);
+   const face=side?(r[5]>0?'left':'right'):(r[4]>=0?'front':'rear');
+   if(q.direction==='sides'?!side:face!==q.direction)return false;
+  }
   return d>=(q.near??0)&&d<(q.far??Infinity)&&r[6]>=(q.points??1)&&r[6]<=(q.maxPoints??Infinity)
-   &&(!q.behavior||!!(r[10]&(1<<this.obj.tags.indexOf(q.behavior))))&&(!q.speed||q.speed===r[11])
+   &&(!q.behavior||!!(r[10]&(1<<this.obj.tags.indexOf(q.behavior))))&&(q.speed==='moving'?bands.slice(1,5).includes(r[11]):!q.speed||q.speed===r[11])
    &&(!q.front||r[4]>0)&&(!q.uid||this.obj.uids[r[2]].startsWith(String(q.uid)))
  }
  grouped(ids,c,q={}){
@@ -139,7 +144,7 @@ export class Archive{
  }
  search(ids,q={}){
   const chosen=new Set(ids),out=[],tab=q.tab||'events',cls=q.c??-1;
-  const anyCondition=q.near||q.far!=null||q.points||q.maxPoints||q.front||q.behavior||q.speed||q.uid;
+  const anyCondition=q.direction||q.near||q.far!=null||q.points||q.maxPoints||q.front||q.behavior||q.speed||q.uid;
   const min=q.minFrames||1;
   const add=e=>{
    if(e.b-e.a+1<min)return;
@@ -196,7 +201,7 @@ export class Archive{
      part=[];
     };
     for(const r of tr){
-     if(!chosen.has(r[0])||tab==='motion'&&!this.match(r,q)||(tab==='common'&&(!this.match(r,q)||Math.hypot(r[4],r[5])>=(q.far??30)))){flush();continue}
+     if(!chosen.has(r[0])||(tab==='motion'||q.rule===17)&&!this.match(r,q)||(tab==='common'&&(!this.match(r,q)||Math.hypot(r[4],r[5])>=(q.far??30)))){flush();continue}
      if(part.length&&!this.continuous(part.at(-1).r[0],r[0]))flush();
      const hits=this.hits(r);
      if(q.rule===17?hits>=r[6]:tab==='common'?r[7].some(v=>v.some(code=>this.actors.has(code%this.k))):tab==='motion'?hits*2>=r[6]:hits*2>r[6]){flush();continue}

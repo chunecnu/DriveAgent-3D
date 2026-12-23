@@ -1,12 +1,13 @@
-import {icon,landing} from './landing.js?v=122303';
-import {load,get,summary,names,short,fmt,pct,pc,tagName,bands,bandName} from './archive.js?v=122303';
-import {levels,gate,topGate,incidentSummary,severitySummary,frameComparison} from './analysis.js?v=122303';
-import {showInstance} from './insight.js?v=122303';
-import {explore,stopExplore} from './explore.js?v=122303';
-import {controls,draw,camera,points,boxes,colors} from './cloud.js?v=122303';
-import {agent,checkService,summaryAgent} from './talk.js?v=122303';
-import {report,table,esc,button,bar,grid} from './report.js?v=122303';
-import {translate} from './translate.js?v=122303';
+import {joint} from './audit-tools.js?v=122304';
+import {icon,landing} from './landing.js?v=122304';
+import {load,get,summary,names,short,fmt,pct,pc,tagName,bands,bandName} from './archive.js?v=122304';
+import {levels,gate,topGate,incidentSummary,severitySummary,frameComparison} from './analysis.js?v=122304';
+import {showInstance} from './insight.js?v=122304';
+import {explore,stopExplore} from './explore.js?v=122304';
+import {controls,draw,camera,points,attachSlices,boxes,colors} from './cloud.js?v=122304';
+import {agent,checkService,summaryAgent} from './talk.js?v=122304';
+import {report,table,esc,button,bar,grid} from './report.js?v=122304';
+import {translate} from './translate.js?v=122304';
 const $=id=>document.getElementById(id);
 const S={a:null,tab:'events',ds:'nuscenes',c:6,id:-1,frame:0,rows:[],filter:{},ids:[],range:{},view:[],mode:'diff',layer:'off',threshold:.3,classes:[],full:true,offset:0,ref:-1};
 const root=$('da-study-23'),cam=camera();
@@ -14,7 +15,7 @@ const tabs={events:'事件分析',motion:'动态目标',severity:'动静态错�
 const opt=(x,label,current)=>'<option value="'+esc(String(x))+'"'+(String(x)===String(current)?' selected':'')+'>'+esc(label)+'</option>';
 const select=(id,opts,val,label)=>'<select id="'+id+'" aria-label="'+label+'">'+Object.entries(opts).map(([k,v])=>opt(k,v,val)).join('')+'</select>';
 const msg=(text='')=>{$('dvmsg').hidden=!text;$('dvmsg').textContent=text};
-const quick=await get('./app/quick.json?v=122303');
+const quick=await get('./app/quick.json?v=122304');
 let suggestions=null;
 let running=false,play=0,epoch=0,serial=0,visible='home',lastFetch,redraw=0,caseIndex=-1,qualityIssue=false;
 let en=localStorage.daLang==='en';
@@ -61,7 +62,7 @@ function frameInfo(){
  $('dvcontext').textContent=cf[0]+' / '+cf[1]+' · '+a.m.names[c]+(id>=0?' #'+shortId(a.obj.uids[id]):'');
  const vi=S.view.indexOf(f),lo=Math.max(0,Math.min(vi-9,S.view.length-20));
  $('dvb').innerHTML=S.view.slice(lo,lo+20).map(i=>{
-  const r=a.one(i,c,id);
+  const r=a.one(i,c,S.follow?.get(i)?.id??id);
   return '<button data-frame="'+i+'" aria-pressed="'+(i===f)+'" title="'+r.scene+' / '+r.frame+' · '+pc(r.recall)+'"><span><i style="height:'+(r.recall==null?0:Math.max(3,r.recall))+'%;background:var(--da-'+(r.recall<50?'bad':'good')+'bar)"></i></span><span>'+r.frame+'</span></button>';
  }).join('');
  $('dvnums').textContent=v.absent?'暂无观测':(v.predictions||[]).filter(x=>x[0]!==v.category).slice(0,3).map(x=>x.join(' × ')).join(' · ')||'无漏分';
@@ -73,7 +74,12 @@ async function setFrame(f,pause=true){
  const a=S.a;if(!a||!a.frames[f])return;
  const local=++serial;
  if(!S.view.includes(f))S.view=S.ids.includes(f)?S.ids:[f];
- S.frame=f;S.cloud=null;cam.box=null;$('rectinfo').hidden=true;$('insight').hidden=true;S.rawBoxes=null;frameInfo();drawFrame();
+ if(S.follow){
+  const nearest=S.follow.get(f);
+  if(nearest){S.id=nearest.id}
+  else S.follow=null;
+ }
+ S.frame=f;S.cloud=null;cam.box=null;$('rectinfo').hidden=true;$('insight').hidden=true;S.rawBoxes=null;frameInfo();if(S.follow)legend();drawFrame();
  const display=cloud=>{
   if(local!==serial)return;
   S.cloud=cloud;
@@ -84,9 +90,15 @@ async function setFrame(f,pause=true){
   drawFrame();
  };
  if(a.ds==='nuscenes'&&S.layer!=='off')boxes(a,f).then(box=>{if(serial===local){S.rawBoxes=box;drawFrame()}}).catch(()=>{if(serial===local)msg('检测框载入失败，已保留点云。')});
- const preview=points(a,f,false).then(p=>{if(local===serial&&!S.cloud)display(p);return p}).catch(()=>null);
+ const corrections=async pts=>{
+  if(!running&&S.id>=0){
+   try{await attachSlices(a,f,pts)}catch{if(local===serial)msg('空间细分校验暂不可用，暂按厘米精度预览。')}
+  }
+  return pts;
+ };
+ const preview=points(a,f,false).then(corrections).then(p=>{if(local===serial&&!S.cloud)display(p);return p}).catch(()=>null);
  lastFetch=(async()=>{
-  if(S.full&&!qualityIssue)try{display(await points(a,f,true))}catch{if(local!==serial)return;qualityIssue=true;msg('全分辨率服务当前不可达，使用本站预览包。保留实例点，评测按全量统计。')}
+  if(S.full&&!qualityIssue)try{display(await points(a,f,true).then(corrections))}catch{if(local!==serial)return;qualityIssue=true;msg('全分辨率服务当前不可达，使用本站预览包。保留实例点，评测按全量统计。')}
   if(local!==serial)return;
   if(!S.cloud)await preview;
   if(local!==serial)return;
@@ -103,6 +115,7 @@ async function tick(){
  play=setTimeout(async()=>{if(!running)return;await setFrame(next,false);if(running)tick()},Math.min(1200,dt*1000/+$('dvspeed').value));
 }
 function pick(e,focus=e.f){
+ S.follow=null;
  const {a}=S;
  S.id=e.id;S.c=e.c;$('category').value=e.c;S.current=e;
  caseIndex=S.rows.indexOf(e);
@@ -141,11 +154,11 @@ function filters(){
  const rules=Object.fromEntries(a.m.rules.map((v,i)=>[i+1,v]).filter(([i])=>tab==='raw'?i!==17:![4,9,10,15,16].includes(i)));
  $('subfilters').innerHTML=(any[tab]?
   (['events','raw'].includes(tab)?control('rule',{0:'全部诊断规则',...rules},'诊断规则'):'')+
-  (tab!=='raw'?control('behavior',{'':'全部行为',...Object.fromEntries(a.obj.tags.map(t=>[t,tagName[t]||t]))},'行为候选')+control('speed',{'':'全部速度',...Object.fromEntries(bands.map((v,i)=>[v,bandName[i]]))},'速度'):'')+
+  (tab!=='raw'?control('behavior',{'':'全部行为',...Object.fromEntries(a.obj.tags.map(t=>[t,tagName[t]||t]))},'行为候选')+control('speed',{'':'全部速度',moving:'运动（速度已知）',...Object.fromEntries(bands.map((v,i)=>[v,bandName[i]]))},'速度'):'')+
   (tab==='severity'?control('sustained',{'':'所有低召回片段',1:'持续错入环境 ≥ 0.5 s'},'持续条件'):'')+
   control('to',Object.fromEntries([[-1,'任意错分去向'],...Object.entries(from(a.m.names))]),'误分为')+
   control('order',{errors:'按错误点数',frames:'按持续帧数',time:'按原始帧号',near:'按最近距离',priority:'按复核优先级'},'排序')+
-  '<details><summary>更多条件</summary><div class="panel">'+[['near','最近距离 m'],['far','最远距离 m'],['points','最少点数'],['maxPoints','最多点数'],['minFrames','最短帧数']].map(([k,s])=>'<label>'+s+'<input type="number" min="0" id="q-'+k+'" value="'+(S.filter[k]??'')+'"></label>').join('')+'<label>实例 ID<input id="q-uid" value="'+esc(S.filter.uid||'')+'"></label><button id="apply">应用</button><button id="clear">清空条件</button></div></details>':'')+
+  '<details><summary>更多条件</summary><div class="panel">'+[['near','最近距离 m'],['far','最远距离 m'],['points','最少点数'],['maxPoints','最多点数'],['minFrames','最短帧数']].map(([k,s])=>'<label>'+s+'<input type="number" min="0" id="q-'+k+'" value="'+(S.filter[k]??'')+'"></label>').join('')+control('direction',{'':'全部方向',front:'前方',rear:'后方',left:'左侧',right:'右侧',sides:'左右两侧'},'目标方位')+'<label>实例 ID<input id="q-uid" value="'+esc(S.filter.uid||'')+'"></label><button id="apply">应用</button><button id="clear">清空条件</button></div></details>':'')+
   '<div class="dline viewtools"><button id="expand">整段回放</button><button id="worst">最差帧</button><button id="saveLink">复制定位链接</button>'+
   '<details><summary>图层</summary><div class="panel right">'+
   '<label><input id="full" type="checkbox" '+(S.full?'checked':'')+'>完整点云</label><label><input id="track" type="checkbox" '+(S.track!==false?'checked':'')+'>显示轨迹</label>'+select('origin',{relative:'相对轨迹',world:'位姿对齐'},S.align?'world':'relative','轨迹坐标')+
@@ -169,10 +182,10 @@ function recompute(choose=false,whole=false){
  $('meta').textContent=fmt(S.ids.length)+' 帧 · '+fmt(stats.points)+' 有效点 · mIoU '+pc(stats.miou);
  filters();S.rows=['summary','groups','saved'].includes(tab)?[]:a.search(S.ids,{...S.filter,c,tab});
  if(whole){
-  S.id=-1;S.view=S.ids;S.current=null;setFrame(S.ids[0]);renderData();
+  S.follow=null;S.id=-1;S.view=S.ids;S.current=null;setFrame(S.ids[0]);renderData();
  }else if(choose||!S.ids.includes(S.frame)){
   if(S.rows.length)pick(S.rows[0]);
-  else{S.id=-1;S.view=S.ids;S.current=null;setFrame(S.ids[0]);renderData()}
+  else{S.follow=null;S.id=-1;S.view=S.ids;S.current=null;setFrame(S.ids[0]);renderData()}
  }else renderData();
 }
 function renderData(){
@@ -182,7 +195,7 @@ function renderData(){
  if(tab==='summary'){
   html=head('类别表现','按全部有效点累计交并集 · 准确率 '+pc(stats.accuracy))+grid(a,stats);
  }else if(tab==='groups'){
-  html=head('分组统计 · '+n[c],'点击分组可查看对应原始统计')+select('dimension',{range:'距离',direction:'方位',height:'高度',density:'点云密度',speed:'目标速度',joint:'距离 × 密度',matrix:'混淆矩阵',frame:'逐帧'},S.dimension||'range','分析维度')+'<div id="groupTable"></div>';
+  html=head('分组统计 · '+n[c],'点击分组可查看对应原始统计')+select('dimension',{range:'距离',direction:'方位',height:'高度',density:'点云密度',speed:'目标速度',joint:'距离 × 密度',motionGrid:'距离 × 速度 × 密度',matrix:'混淆矩阵',frame:'逐帧'},S.dimension||'range','分析维度')+'<div id="groupTable"></div>';
  }else if(tab==='saved'){
   const items=snapshots();
   html=head('保存的案例','仅保存在当前浏览器')+table(['数据集','模型','场景','帧号','实例',''],items.map((v,i)=>[names[v.ds],esc(v.model),v.scene,v.focus,shortId(v.uid)||v.cls,button('saved',i,'打开')+button('remove',i,'移除')]));
@@ -215,7 +228,11 @@ function renderData(){
 function groupTable(){
  const {a,stats,groups,c}=S,d=S.dimension||'range',k=a.k,den=['1–5','6–10','11–20','21–50','51–100','101+'];
  let html='';
- if(d==='frame'){
+ if(d==='motionGrid'){
+  const filter=S.gridFilters??{},g=joint(a.grouped(S.ids,c,filter));
+  html='<p class="dsub">'+(filter.speed==='moving'?'运动目标 · ':'')+fmt(g.groups)+' 个非空组　'+fmt(g.observations)+' 次观测　'+fmt(g.small)+' 组不足 30 次</p>'+
+   table([...g.fields,'样本提示'],g.data.map(r=>[...r.slice(0,5),pc(r[5]),pc(r[6]),fmt(r[7]),fmt(r[8]),r[3]<30?'不足 30':'—']));
+ }else if(d==='frame'){
   const values=S.ids.map(i=>summary(a.frameMat(i),k).rows[c]);
   html='<p class="dsub">横轴为已选场景的逐帧顺序，点选任一位置跳转。无真值时留空。</p><canvas id="curve"></canvas>'+
    table(['场景','原始帧','真值点','漏分','误报','IoU','召回率'],S.ids.slice(S.offset,S.offset+20).map((i,j)=>{
@@ -227,7 +244,7 @@ function groupTable(){
   [0,50,100].forEach(v=>cx.fillText(v+'%',0,149-v*1.33));
   values.forEach((v,i)=>{if(v.recall==null)return;cx.fillStyle=v.recall<50?'#cf774e':'#2a887f';cx.fillRect(44+i*(cv.width-48)/values.length,145-v.recall*1.33,Math.max(1,(cv.width-48)/values.length),3)});
   const pos=e=>Math.max(0,Math.min(values.length-1,Math.floor((e.offsetX*cv.width/cv.clientWidth-44)/(cv.width-48)*values.length)));
-  cv.onclick=e=>{S.id=-1;S.view=S.ids;S.current=null;setFrame(S.ids[pos(e)])};
+  cv.onclick=e=>{S.follow=null;S.id=-1;S.view=S.ids;S.current=null;setFrame(S.ids[pos(e)])};
   cv.onmousemove=e=>{const i=pos(e);cv.title=a.frames[S.ids[i]].slice(0,2).join(' / ')+' · '+pc(values[i].recall)};return;
  }
  if(d==='matrix'){
@@ -260,7 +277,7 @@ async function change(ds,mi,settings={}){
   if(epoch!==token)return;
   const c=a.m.names.indexOf(settings.cls||(ds==='nuscenes'?'pedestrian':'person'));
   if(c<0)throw Error('当前归档没有此类别');
-  Object.assign(S,{a,ds,c,range:settings.range||{},filter:settings.filter||{},id:-1,tab:Object.hasOwn(tabs,settings.tab)?settings.tab:'events',frame:0,current:null,ref:-1,dimension:settings.dimension||'range'});
+  Object.assign(S,{a,ds,c,follow:null,gridFilters:{},range:settings.range||{},filter:settings.filter||{},id:-1,tab:Object.hasOwn(tabs,settings.tab)?settings.tab:'events',frame:0,current:null,ref:-1,dimension:settings.dimension||'range'});
   if(S.tab==='common'&&!settings.filter)S.filter={far:30,minFrames:3};
   if(ds!=='nuscenes')S.layer='off';
   suggestions=settings.prompts||null;setup();msg();
@@ -343,12 +360,12 @@ function share(){
 function searchFilters(){
  const q={};for(const e of root.querySelectorAll('[id^=q-]')){
   const k=e.id.slice(2);
-  if(e.value!==''&&e.value!=='-1')q[k]=['order','behavior','uid','speed'].includes(k)?e.value:Number(e.value);
+  if(e.value!==''&&e.value!=='-1')q[k]=['order','behavior','uid','speed','direction'].includes(k)?e.value:Number(e.value);
  }
  if((q.near||0)>=(q.far??Infinity)||(q.points||1)>(q.maxPoints??Infinity)){msg('筛选上下界无交集，请调整条件。');return}
  S.filter=q;suggestions=null;prompts();msg();recompute(true);
 }
-const toggle=i=>{S.id=-1;S.c=+i;S.filter={};S.view=S.ids;S.current=null;recompute(false);setFrame(S.frame)};
+const toggle=i=>{S.follow=null;S.id=-1;S.c=+i;S.filter={};S.view=S.ids;S.current=null;recompute(false);setFrame(S.frame)};
 $('dataset').onchange=e=>change(e.target.value);
 $('model').onchange=e=>change(S.ds,+e.target.value,{...context(),filter:S.filter,range:S.range,dimension:S.dimension});
 $('category').onchange=e=>{suggestions=null;prompts();S.c=+e.target.value;recompute(true)};
@@ -391,19 +408,22 @@ function comparison(){
 }
 function legend(){
  comparison();
- const node=$('colorLegend'),diff=S.mode==='diff',semantic=['gt','pred'].includes(S.mode);
+ const node=$('colorLegend'),diff=!S.follow&&S.mode==='diff',semantic=['gt','pred'].includes(S.mode);
  node.parentNode.querySelectorAll(':scope > span:not(#pointCount,#colorLegend)').forEach(v=>v.hidden=!diff);
+ const follow=S.follow?.get(S.frame);
+ if(follow){node.textContent=follow.id<0?'当前帧无符合条件的实例':'最近目标 #'+shortId(S.a.obj.uids[follow.id])+' · '+follow.distance.toFixed(2)+' m · 切换着色退出';node.style.color=follow.color||'';return}
+ node.style.color='';
  node.innerHTML=semantic?S.a.m.names.map((n,i)=>'<span><i class="dspot" style="background:'+colors[i]+'"></i>'+esc(n)+'</span>').join(' '):
  S.mode==='changed'?'绿色 · 当前正确　橙色 · 当前错误　仅高亮模型分歧点':S.mode==='all'?'橙色 · 全帧错点　灰色 · 其余点':'<i class="dspot"></i>漏分';
 }
-$('paint').onchange=e=>{S.mode=e.target.value;legend();drawFrame()};
+$('paint').onchange=e=>{S.follow=null;S.mode=e.target.value;legend();drawFrame()};
 $('rectpick').onclick=e=>{
  stop();cam.select=!cam.select;cam.box=null;$('rectinfo').hidden=true;e.currentTarget.setAttribute('aria-pressed',String(cam.select));drawFrame();
 };
 root.addEventListener('change',e=>{
  const el=e.target,k=el.id;
  if(k.startsWith('q-')&&el.tagName==='SELECT')searchFilters();
- if(k==='dimension'){S.dimension=el.value;S.offset=0;groupTable();lang()}
+ if(k==='dimension'){S.gridFilters={};S.dimension=el.value;S.offset=0;groupTable();lang()}
  if(k==='track'){S.track=el.checked;drawFrame()}
  if(k==='origin'){S.align=el.value==='world';S.track=true;$('track').checked=true;drawFrame()}
  if(k==='full'){S.full=el.checked;qualityIssue=false;setFrame(S.frame)}
@@ -445,7 +465,7 @@ root.addEventListener('click',async e=>{
  if(d.category!=null){toggle(+d.category);scanScene()}
  if(k==='apply')searchFilters();
  if(k==='clear'){S.filter={};recompute(true)}
- if(k==='expand'){S.id=-1;S.view=S.ids;S.current=null;setFrame(S.frame)}
+ if(k==='expand'){S.follow=null;S.id=-1;S.view=S.ids;S.current=null;setFrame(S.frame)}
  if(k==='worst')worst();
  if(k==='saveLink')share();
 });
@@ -454,7 +474,7 @@ document.addEventListener('keydown',e=>{
  if(visible!=='studio'||!S.a||$('rangeBox').open||e.target.closest('input,textarea,button,select'))return;
  if(['ArrowLeft','ArrowRight',' '].includes(e.key)){e.preventDefault();jump({' ':'play',ArrowLeft:'prev',ArrowRight:'next'}[e.key])}
 });
-agent(S,{change,pick,recompute,stop,setFrame,context,goto,worst,paint:mode=>{$('paint').value=S.mode=mode;legend();drawFrame()},ready:()=>lastFetch,language:()=>en?'English':'中文'});
+agent(S,{change,pick,recompute,stop,setFrame,context,goto,worst,paint:mode=>{S.follow=null;$('paint').value=S.mode=mode;legend();drawFrame()},ready:()=>lastFetch,language:()=>en?'English':'中文'});
 window.onhashchange=()=>route().catch(e=>msg(e.message));
 theme(localStorage.daMode||'light');
 home();

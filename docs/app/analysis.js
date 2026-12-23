@@ -1,4 +1,4 @@
-import {pct} from './archive.js?v=122303';
+import {pct} from './archive.js?v=122304';
 export const levels=['前向持续暴露','过半错入环境','跨类别族混淆','同类族混淆'];
 export const gate='召回率 ≤ 50% 形成同实例低召回片段。其中连续每帧至少 10 个真值点、超过一半错入环境，首末时间差 ≥ 0.5 秒，记为持续失效。';
 export const topGate='在持续失效条件上，还要连续满足前方 0–30 米、左右各 2 米、自车行驶且接近速度 ≥ 0.5 m/s 达 0.5 秒。仅用于复核排序。';

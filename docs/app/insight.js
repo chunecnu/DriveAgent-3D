@@ -1,6 +1,6 @@
 // Frame timing and occupancy come from the archived observations, never the canvas.
-import {pct,pc,fmt,tagName} from './archive.js?v=122303';
-import {esc,table} from './report.js?v=122303';
+import {pct,pc,fmt,tagName} from './archive.js?v=122304';
+import {esc,table} from './report.js?v=122304';
 export function lifecycle(a,f,c,id){
  const tr=a.track(f,c,id),at=tr.findIndex(x=>x[0]===f);
  if(at<0)return null;
@@ -62,10 +62,12 @@ export function spatial(cloud,row,mi){
  }
  if(X.length!==row[6]||!X.length)return null;
  const near=median([...R]),left=median([...Y]),low=Math.min(...Z),height=Math.max(...Z)-low;
+ const delta=cloud.slices?.get(row[3]);
  const keys=['下部','中部','上部','近侧','远侧','左侧','右侧'],a=keys.map(()=>[0,0]);
  for(let i=0;i<X.length;i++){
   const b=height?Math.min(2,Math.floor((Z[i]-low)*3/height)):1;
-  for(const j of [b,R[i]<=near?3:4,Y[i]>=left?5:6]){a[j][0]++;a[j][1]+=+O[i]}
+  const mask=(b+(R[i]<=near?4:0)+(Y[i]>=left?8:0))^(delta?.[i]??0);
+  for(const j of [mask&3,mask&4?3:4,mask&8?5:6]){a[j][0]++;a[j][1]+=+O[i]}
  }
  return Object.fromEntries(keys.map((k,i)=>[k,{gt:a[i][0],fn:a[i][0]-a[i][1],recall:pct(a[i][1],a[i][0])}]));
 }

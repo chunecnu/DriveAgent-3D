@@ -1,6 +1,6 @@
 function disagree(cloud,i,value){for(let j=5;j<cloud.length;j++)if(cloud[j][i]!==value)return true;return false}
-import {aligned} from './analysis.js?v=122303';
-import {get,fmt} from './archive.js?v=122303';
+import {aligned} from './analysis.js?v=122304';
+import {get,fmt} from './archive.js?v=122304';
 const host='https://driveagent-lidar.driveagent-3d.workers.dev/';
 const lru=new Map();
 function fetchPack(url,binary){
@@ -28,6 +28,21 @@ export function unpack(buf,index,models){
   return result;
  }
 }
+// A byte per instance point restores the local pre-quantization bin decisions.
+export async function attachSlices(a,f,pts){
+ const block=f>>6;
+ const raw=new Uint8Array(await fetchPack('./archive/'+a.ds+'/slices/'+block+'.dap',true));
+ let off=0;
+ const masks=new Map();
+ for(let t=block*64;t<Math.min(a.frames.length,(block+1)*64);t++){
+  for(const row of a.byFrame[t]){
+   if(t===f)masks.set(row[3],raw.subarray(off,off+row[6]));
+   off+=row[6];
+  }
+ }
+ if(off!==raw.length)throw Error('空间分组索引长度不匹配');
+ pts.slices=masks;
+}
 export async function points(a,f,full){
  const path=a.ds+'/'+(f>>3)+'.dap',buf=await fetchPack((full?host:'./lite/')+path,true);
  const pts=unpack(buf,f%8,a.m.models.length);
@@ -54,7 +69,7 @@ export function controls(canvas,cam,paint){
  canvas.onwheel=e=>{e.preventDefault();cam.zoom=Math.max(.3,Math.min(40,cam.zoom*Math.exp(-.001*e.deltaY)));paint()};
  const ro=new ResizeObserver(paint);ro.observe(canvas);return ro;
 }
-export function draw(canvas,cam,{a,f,c,id,cloud,mode='diff',track=true,align=false,rawBoxes,layer='off',threshold=.3,classes=[],mi=a.mi,ref=-1,voxel=false}){
+export function draw(canvas,cam,{a,f,c,id,cloud,mode='diff',track=true,align=false,rawBoxes,layer='off',threshold=.3,classes=[],mi=a.mi,ref=-1,voxel=false,follow=null,mark=null}){
  const w=canvas.clientWidth||600,h=canvas.clientHeight||300,dpr=Math.min(devicePixelRatio||1,1.5);
  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
  const ctx=canvas.getContext('2d',{alpha:false});
@@ -77,7 +92,7 @@ export function draw(canvas,cam,{a,f,c,id,cloud,mode='diff',track=true,align=fal
  for(let i=0;i<x.length;i++){
   const u=ox+(A*x[i]+B*y[i])/100,v=oy+(C*x[i]+D*y[i]+E*z[i])/100+level*E;
   if(u<0||v<0||u>w||v>h)continue;
-  if(voxel){
+  if(voxel&&!mark){
    if(mode==='all'){
     if(gt[i]!==p[i]){hot.push([u,v,gt[i]===-1?'#f4ca63':'#ff805e']);continue}
    }else if((mode==='gt'?gt[i]:p[i])<0)continue;
@@ -91,7 +106,11 @@ export function draw(canvas,cam,{a,f,c,id,cloud,mode='diff',track=true,align=fal
    }
   }
   let col;
-  if(voxel&&mode==='all')col='#617379';
+  if(follow||mark){
+   const active=follow?ordinal>0&&ids[i]===ordinal:mark.source==='pred'?gt[i]>=0&&p[i]===mark.cls:gt[i]===mark.cls&&(mark.to==null||p[i]===mark.to);
+   if(active){hot.push([u,v,follow?.get(f)?.color||'#55eaca']);continue}
+   col='#71848a';
+  }else if(voxel&&mode==='all')col='#617379';
   else if(mode==='gt'||mode==='pred')col=colors[mode==='gt'?gt[i]:p[i]]||'#45565e';
   else if(mode==='changed'){
    if(gt[i]>=0&&(ref>=0?p[i]!==cloud[5+ref][i]:disagree(cloud,i,p[i]))){

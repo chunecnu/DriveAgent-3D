@@ -1,7 +1,9 @@
-import {names,short,pct,pc,fmt,bands,bandName,tagName} from './archive.js?v=122303';
-import {incidentSummary,severitySummary,evidenceSummary,longestMiss,frameComparison} from './analysis.js?v=122303';
-import {spatial,lifecycle} from './insight.js?v=122303';
-import {boxes} from './cloud.js?v=122303';
+import {mountPersonal} from './personal.js?v=122304';
+import {extremes,joint,environments,cohort,nearestSeries} from './audit-tools.js?v=122304';
+import {names,short,pct,pc,fmt,bands,bandName,tagName} from './archive.js?v=122304';
+import {incidentSummary,severitySummary,evidenceSummary,longestMiss,frameComparison} from './analysis.js?v=122304';
+import {spatial,lifecycle} from './insight.js?v=122304';
+import {boxes,attachSlices} from './cloud.js?v=122304';
 const $=id=>document.getElementById(id);
 const host='https://driveagent-gpt.driveagent-3d.workers.dev';
 export const post=async path=>{
@@ -72,8 +74,24 @@ export async function execute(plan,S,ops,stamp){
  }
  let evidence={action,dataset:a.ds,model:a.model,range,selectedFrames:ids.length,category:a.m.names[c]};
  const filters={};
- for(const key of ['order','near','far','points','maxPoints','minFrames','behavior','rule','speed','front','sustained','uid'])if(plan[key]!=null)filters[key]=plan[key];
+ for(const key of ['order','near','far','points','maxPoints','minFrames','behavior','rule','speed','direction','front','sustained','uid'])if(plan[key]!=null)filters[key]=plan[key];
  if(plan.to){filters.to=category(a,plan.to);if(filters.to<0||filters.to===c)return {issue:'错分类别不可用或与真值相同。'}}
+ if(action==='environment')return {...evidence,environment:await environments(a,ids)};
+ if(action==='motionGrid'){
+  const grid=joint(a.grouped(ids,c,filters));
+  if(c===S.c){
+   S.dimension='motionGrid';S.tab='groups';S.range=range;S.gridFilters=filters;
+   ops.recompute(false);evidence.shown='完整交叉分组表已在分组统计中打开，样本不足30的组单独标记';
+  }
+  if(grid.data.length>100){grid.data=grid.data.slice(0,100);grid.truncated=true}
+  return {...evidence,filters,grid};
+ }
+ if((action==='incidents'||action==='search'&&(!plan.tab||plan.tab==='events'))&&filters.direction){
+  filters.rule??=17;
+  evidence.filters=filters;
+  evidence.cohort=await cohort(a,ids,c,filters);
+  if(filters.rule===17)evidence.definition='每帧先筛选目标观测，同一目标连续出现至少一个漏分点才归为同一事件，未命中条件或帧缺口则中断。';
+ }
  if(action==='incidents'||action==='impact'){
   const severity=action==='impact',tab=severity?'severity':'events';
   const areas=severity?severitySummary(a,ids,filters):null;
@@ -82,7 +100,10 @@ export async function execute(plan,S,ops,stamp){
   evidence.scopeDescription=severity?'全交通参与者，专题按不同实例数及事件数降序，计数门槛见 thresholds':'行人或当前选中类别，重叠片段先归并，按实例实际观测去重';
   evidence.category=severity?'all traffic participants':a.m.names[c];
   evidence.rows=rows.slice(0,Math.min(15,plan.limit||5)).map(r=>a.describe(r));
-  if(!plan.rank)return evidence;
+  if(!plan.rank){
+   if(evidence.cohort&&c===S.c){S.tab=tab;S.range=range;S.filter=filters;ops.recompute(false)}
+   return evidence;
+  }
   const chosen=rows[plan.rank-1];
   if(!chosen)return {...evidence,issue:'该序号不存在，未打开'};
   S.tab=tab;S.range=range;S.c=chosen.c;S.filter=filters;$('category').value=chosen.c;
@@ -108,7 +129,8 @@ export async function execute(plan,S,ops,stamp){
   const {rows,points,accuracy,miou,grouped,matrix}=a.aggregate(ids);
   const groupedObj=a.grouped(ids,c,{...filters,speed:undefined});
   const speeds=Object.fromEntries(bands.map((x,i)=>[bandName[i]+' '+x,groupedObj['speed'+x]||null]));
-  Object.assign(evidence,{points,accuracy,miou,metrics:rows[c],
+  if(action==='summary'||action==='confusion')evidence.environment=await environments(a,ids);
+  Object.assign(evidence,{points,accuracy,miou,metrics:rows[c],classExtremes:extremes(a,rows,matrix),
    distance3D:Object.fromEntries(grouped.slice(0,7).map((g,i)=>[a.m.groups[i],g[c]])),
    predictedFromThisGT:a.distribution(Array.from(matrix.slice(c*a.k,(c+1)*a.k))),
    speedBands:speeds,speedEdges_mps:/^(pedestrian|person)$/.test(a.m.names[c])?[.3,1,2,4]:/^(bicycle|bicyclist)$/.test(a.m.names[c])?[.5,2,5,8]:[.5,3,10,20],
@@ -122,12 +144,22 @@ export async function execute(plan,S,ops,stamp){
   return evidence;
  }else{
   if(action==='nearest'){
+   if(plan.eachFrame){
+    const chosen=plan.first!=null||plan.last!=null||plan.scene||plan.scope==='all'?ids:S.view;
+    const series=await nearestSeries(a,chosen,c,filters);
+    if(S.a!==a||stamp!==ops.stamp())return {issue:'画面已切换，请重新选择。'};
+    S.c=c;S.current=null;S.view=chosen;S.follow=series.track;$('category').value=c;
+    ops.recompute(false);
+    await ops.setFrame(chosen.includes(f)?f:chosen[0]);
+    return {...evidence,selectedFrames:chosen.length,nearest:series.evidence,shown:'逐帧高亮最近实例，无实例时不高亮。相邻不同实例换色。',current:a.one(S.frame,c,S.id)};
+   }
    const sorted=a.byFrame[f].filter(r=>r[1]===c&&a.match(r,filters)).sort((x,y)=>Math.hypot(x[4],x[5])-Math.hypot(y[4],y[5]));
    if(!sorted.length)return {issue:'当帧无此类别的关联实例。',scene,frame:a.frames[f][1]};
    uid=sorted[0][2];evidence.distanceDefinition='目标中心到自车原点的水平距离';
   }
   if(uid!==S.id||c!==S.c||f!==S.frame){
    if(uid!==S.id||c!==S.c){
+    S.follow=null;
     S.current=null;S.id=uid;S.c=c;$('category').value=c;
     S.view=ids.filter(i=>a.frames[i][0]===scene);ops.recompute(false);
    }
@@ -158,7 +190,9 @@ export async function execute(plan,S,ops,stamp){
    evidence.localTrack=part.map(r=>[a.frames[r[0]][1],r[4],r[5],r[8],r[15],a.tags(r),r[6],a.hits(r),a.frames[r[0]][2]]);
    evidence.provenance=a.ds==='nuscenes'?'GT box centre and identity':'GT instance ID, median labelled point coordinate';
    evidence.behaviorNote='横穿候选需要前方、非自车转向、横移速度行人至少0.4m/s或其他至少1m/s，中心线两侧坐标相反且穿越标记有至少0.35m的侧向幅度。点数变化不构成遮挡真值。';
-   evidence.spatialParts=spatial(S.cloud,a.at(f,c,uid),a.mi);
+   const cloud=S.cloud;
+   if(cloud&&!cloud.slices)await attachSlices(a,f,cloud);
+   evidence.spatialParts=spatial(cloud,a.at(f,c,uid),a.mi);
   }
   evidence.comparison=a.m.models.map((m,i)=>{const z=a.one(f,c,uid,i);return [m,z.gt,z.tp,z.predictions]});
   if(action==='compare')evidence.byModel=a.m.models.map((m,i)=>({model:m,longestFullMiss:longestMiss(a,f,c,uid,i)}));
@@ -207,6 +241,10 @@ export function agent(S,ops){
    if(ops.stamp()!==snap){progress.textContent='画面已切换，已取消上一帧的操作。';return}
    progress.textContent='② 正在检索归档，核对真值与预测…';
    const evidence=await execute(first.plan,S,ops,snap);
+   const now=evidence.current,prev=memory.at(-1)?.[3];
+   if(now&&prev&&prev.model===evidence.model&&prev.scene===now.scene&&prev.uid===now.uid&&prev.category===evidence.category&&prev.fn!=null&&now.fn!=null){
+    evidence.changeSincePreviousQuestion={previousFrame:prev.frame,previousFN:prev.fn,currentFrame:now.frame,currentFN:now.fn,fewerMissedPoints:prev.fn-now.fn};
+   }
    if(!progress.isConnected)return;
    const view=ops.stamp();
    progress.textContent='③ 正在根据实际统计撰写分析…';
@@ -217,7 +255,7 @@ export function agent(S,ops){
    const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');
    summary.textContent='查看工具参数与数据依据';pre.textContent=JSON.stringify({plan:first.plan,evidence},null,2);
    details.append(summary,pre);$('dvturn').append(details);
-   memory.push([question.slice(0,250),first.plan,answer.text.slice(0,400)]);turns.set(a.ds,memory.slice(-3));
+   memory.push([question.slice(0,250),first.plan,answer.text.slice(0,270),now?{model:evidence.model,category:evidence.category,scene:now.scene,frame:now.frame,uid:now.uid,fn:now.fn}:null]);turns.set(a.ds,memory.slice(-3));
    if(first.plan.action==='report'&&view===ops.stamp())ops.goto('report');
    $('dvmark').textContent='GPT-6.3 Astra';
   }catch(e){
@@ -232,7 +270,7 @@ export function agent(S,ops){
  $('dvquick').onclick=e=>{if(e.target.closest('button'))submit(e.target.closest('button').textContent)};
 }
 
-// Only public aggregate values are ever in this view. No paired data or identifiers.
+// Public by default. A local count file is never selected automatically.
 export function summaryAgent(node,record){
  const responses=[];
  const panel=document.createElement('div');
@@ -240,18 +278,34 @@ export function summaryAgent(node,record){
  panel.innerHTML='<h3>Waymo · 汇总问答</h3><div class="dturn" aria-live="polite"></div><form class="dinput"><textarea maxlength="900" rows="2" placeholder="比较当前评估范围的类别表现…"></textarea><button class="daction dprimary">发送</button></form>';
  node.append(panel);
  const box=panel.querySelector('.dturn'),input=panel.querySelector('textarea'),send=panel.querySelector('button'),form=panel.querySelector('form');
+ let previous=null;
+ const local=mountPersonal(panel,()=>{responses.length=0;previous=null;box.replaceChildren();input.value='';input.placeholder='查询当前评测范围…'});
  input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey){e.preventDefault();form.requestSubmit()}};
  form.onsubmit=async e=>{
   e.preventDefault();const question=input.value.trim();
   if(!question||send.disabled)return;
   const add=(k,text)=>{const d=document.createElement('div');d.className=k;d.textContent=text;box.append(d);return d};
   send.disabled=true;input.value='';add('duser',question);
-  const line=add('dreply','GPT-6.3 正在核对公开的汇总指标…');
+  const line=add('dreply',local.active()?'正在核对当前帧…':'GPT-6.3 正在核对公开的汇总指标…');
+  const version=local.version();
   try{
+   if(local.active()){
+    const body={question,history:JSON.stringify(responses.slice(-2)),context:JSON.stringify(local.context())};
+    const {plan}=await post({...body,phase:'plan'});
+    if(version!==local.version()){line.textContent='所选帧已变更，请在新帧提问。';return}
+    const evidence=local.run(plan,previous),seq=local.version();
+    const result=await post({...body,phase:'answer',evidence:JSON.stringify(evidence)});
+    if(!line.isConnected)return;
+    line.textContent=(seq!==local.version()?'以下为提问时的结果。\n':'')+result.text;
+    if(evidence.current)previous=evidence;
+    const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');
+    summary.textContent='工具参数与本轮统计';pre.textContent=JSON.stringify({plan,evidence},null,2);details.append(summary,pre);box.append(details);
+    responses.push([question.slice(0,200),result.text.slice(0,380)]);return;
+   }
    const result=await post({phase:'answer',question,history:JSON.stringify(responses.slice(-2)),
     context:'Waymo 公开汇总。仅有归档范围内按模型的 mIoU 和单类 IoU 百分数。没有原始帧、实例或点云可供查询，null 是无有效并集。',
     evidence:JSON.stringify(record)});
-   line.textContent=result.text;responses.push([question.slice(0,150),result.text.slice(0,360)]);
+   if(!line.isConnected)return;line.textContent=result.text;responses.push([question.slice(0,150),result.text.slice(0,360)]);
   }catch(e){line.textContent=errors[e.message]||'云端回答未完成，可以重试。';input.value=question}
   finally{send.disabled=false}
  };
