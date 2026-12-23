@@ -1,7 +1,8 @@
+import {mineFacts} from './mine-view.js';
 import {resolvedFrame,attachEvidence} from './frame-focus.js?v=122408';
 import {post} from './talk.js?v=122407';
 import {canonical,equivalents,crossSlice} from './scan-compare.js?v=122306';
-import {lists,definitions} from './scan-charts.js?v=122407';
+import {lists,definitions} from './scan-charts.js?v=122451';
 import {names,fmt} from './archive.js?v=122306';
 import {settings} from './road-core.js?v=122407';
 const $=id=>document.getElementById(id);
@@ -10,7 +11,7 @@ const alias=name=>name==='person'?'pedestrian':name;
 const clean=name=>name.toLowerCase().replace(/[· ._-]/g,'');
 const subset=(obj,fields)=>Object.fromEntries(fields.map(k=>[k,obj[k]]));
 export function planInput(state,p){
- const multi=p.dataset==='multi'||(!p.dataset&&(p.action==='compare'||state.multi&&!['road','boundary','replay'].includes(p.action)));
+ const multi=p.dataset==='multi'||(!p.dataset&&(p.action==='compare'||state.multi&&!['road','boundary','response','mine','replay'].includes(p.action)));
  if(multi){
   const cat=p.category?alias(p.category):state.cat;
   if(!Object.hasOwn(equivalents,cat))throw Error('跨库共同类别为行人、汽车、卡车、自行车和摩托车。');
@@ -53,11 +54,13 @@ function context(state){
   instruction:'比较各库当前选择的模型。若请求单库分析填写 dataset。'};
  return {mode:'single',dataset:ds,available:state.available,models:m.models,classes:m.names,model:s.model,
   categories:s.scope.categories,range:{...s.scope.range,scenes:s.local?undefined:s.scope.range?.scenes?.slice(0,6)},filters:s.scope.filters,
+  mine:state.tab==='mine'&&s.mine?{external:s.mine.external,rank:s.mine.index+1,frame:s.mine.n,mode:s.mine.mode,budget:s.mine.budget,validated:!!s.mine.test}:null,
   experiment:s.road?.opts,tab:state.tab,list:state.tab==='queue'?state.query.list:null,
   current:v?{rank:state.index+1,frame:v.current.frame,category:v.current.category}:null,
   rules:m.rules.map((n,i)=>[i+1,n])};
 }
 function anon(v,priv){
+ if(v.response?.steps)v={...v,response:{...v.response,steps:undefined}};
  if(!priv)return v;
  const {scene,uid,x,y,time,ghost,...rest}=v;
  if(ghost)rest.ghost=subset(ghost,['to','peak','inside','eligible']);return rest;
@@ -75,6 +78,9 @@ function facts(state){
    note:'total 为关联实例观测。framePoints 是归档帧点数，interval_s 是评测帧间隔。adjustedMissPct 是共同距离×点数档，以每格跨库最小样本数为权的标准化全漏率。各库独立预测和标注口径，不能证明硬件因果。review 统计每 stride 帧抽查一帧，hiddenPct 是遍历起始偏移后完全跳过零命中原片段的平均比例，不是重推理。仅讨论 scope 列出的库。'};
  }
  const s=state.current;
+ if(state.tab==='mine'&&s.mine)return mineFacts(s);
+ if(state.tab==='response')return {dataset:s.dataset,model:s.model,frames:s.frames,response:s.response,example:s.examples.response.slice(0,1).map(v=>anon(v,s.local)),
+  note:'分母为召回≤50%的片段。连续3帧>50%确认，回记第1帧。median、p90 是已确认样本的自车行程米，medianDelay 为秒。pending 未观测到完整恢复，不当成零。DCA 与进入半宽圆域时间为匀速代理，closePass 是实驶路径带内时差≤0.5秒。不能推出碰撞或制动。'};
  if(state.tab==='road')return {dataset:s.dataset,model:s.model,frames:s.frames,road:s.road,
   reverse:s.reverse,examples:s.examples.path.slice(0,2).map(v=>anon(v,s.local)), note:'锚在片段首帧，位置接近不代表碰撞，时间差只看唯一非端点，all 为每观测重新起算。'};
  if(state.tab==='boundary'){
@@ -122,14 +128,17 @@ export function connect(read,ops){
    return;
   }
   $('sbound').textContent=s.multi?s.available.length+' 库 · '+equivalents[s.cat]:names[s.ds]+' · '+(v?'第 '+v.current.frame+' 帧':fmt(s.current.frames)+' 帧');
+  if(s.tab==='mine'&&s.current?.mine)$('sbound').textContent=(s.current.mine.external?'本机自带预测':names[s.ds])+' · '+s.current.mine.frames+' 帧';
   const choices=s.multi?['对比各库扫描条件、稀疏度和全漏率，哪些差异可以解释？','控制距离和点数分布后，各库还差多少？']:
+   s.tab==='response'?['从低召回到稳定恢复，自车行程中位数及 P90 是多少？','按恢复前自车行程排序，打开第一段，分别告诉我恢复和确认在哪帧。']:
+   s.tab==='mine'?(s.current.mine?.external?['分析自带预测中当前候选的分歧，哪些证据还需人工看？']:['不使用真值，盲选 100 段优先复核的片段。','对刚才的盲选揭盲验收，比较同预算随机抽样和峰值命中。']):
    s.tab==='road'?['有多少低召回片段位于未来 3 秒实驶路径两侧 2 米内？其中时间也接近的有多少？','打开第一个路径内低召回片段，分析恢复情况。']:
    s.tab==='boundary'?['行人召回目标设为 90%，哪些距离档有证据支持？','把持续门槛从 10 点降到 5 点，新增了多少片段？']:
    v?['这帧错成什么了？对比前后两帧。','下一帧呢？和刚才相比漏分变化多少？']:
    ['综合诊断当前验证集，先查哪些问题？','筛出连续至少 5 帧完全漏分的行人，打开最长的一段。','分析持续错入环境的案例并生成报告。'];
   $('ssuggest').replaceChildren(...choices.map(s=>{const b=document.createElement('button');b.textContent=s;b.onclick=()=>ask(s);return b}));
   if(!log.childElementCount)line('可以直接描述要排查的现象。结果来自当前模型的归档计算，切换案例或帧后可继续追问。');
-  $('snotice').textContent=s.available.some(k=>s.manifest(k)&&k==='waymo')||s.local?'提问会发送文字与统计摘要给 GPT。本机归档、点云和私人轨迹编号不上传。':'提问只传检索条件和统计摘要，点云在浏览器绘制。';
+  $('snotice').textContent=s.current?.mine?.external||s.available.some(k=>s.manifest(k)&&k==='waymo')||s.local?'提问会发送文字与统计摘要给 GPT。本机归档、点云和私人轨迹编号不上传。':'提问只传检索条件和统计摘要，点云在浏览器绘制。';
  }
  async function ask(question){
   if(active||!question.trim()||(!read().current&&!read().result))return;
@@ -149,13 +158,23 @@ export function connect(read,ops){
    if(next.multi&&p.action==='frame')throw Error('在热力图中选中一个数据集的分组后，可逐帧复核。');
    const update=next.multi!==initial.multi||(next.multi?next.cat!==initial.cat||JSON.stringify(next.config)!==JSON.stringify(initial.config):
     next.key!==initial.ds||next.mi!==initial.models[initial.ds]||JSON.stringify(next.config)!==JSON.stringify(initial.config));
+   if(initial.tab==='mine'&&initial.current?.mine?.external&&(update||!['mine','overview','frame'].includes(p.action)))throw Error('自带预测仅支持当前清单分析。请通过本页报告导出，或返回归档再切换条件。');
    if(update)await ops.apply(next);
    if(session!==serial)return;
-   if(!next.multi&&(['road','boundary','replay'].includes(p.action)||update&&initial.tab==='replay'&&p.action==='frame'))
+   if(!next.multi&&(['road','response','boundary','replay'].includes(p.action)||update&&initial.tab==='replay'&&p.action==='frame'))
     await ops.show(p.action==='frame'?'replay':p.action);
    let state=read(),evidence;
    if(!state.current&&!state.result)throw Error('本轮分析已取消。');
-   if(!state.multi&&p.uid&&p.anchor!=null){
+   if(!state.multi&&(p.action==='mine'||state.tab==='mine'&&['overview','frame'].includes(p.action)&&!p.list)){
+    const validate=p.validate===true&&!/(不要|暂不|不做|不使用|先不|不看|不揭|勿|禁止|无需|without|do not)/i.test(question);
+    await ops.mine({budget:p.budget,cap:p.cap,mode:p.signal,validate,rank:p.rank,frame:p.frame,relative:p.relative});
+    state=read();evidence=mineFacts(state.current);
+    const r=state.current.mine;
+    if(r.windows.length){
+     evidence.view=await ops.call({kind:'mineFrame',index:r.index,n:r.n});
+     evidence.note+=' view 是已经切换完成的当前帧，按 view.frame 回答当前帧，current 为本段峰值。';
+    }
+   }else if(!state.multi&&p.uid&&p.anchor!=null){
     await ops.anchor({scene:p.scene||state.current.scope.range?.scenes?.[0],uid:p.uid,anchor:p.anchor,frame:p.frame});state=read();
     evidence={dataset:state.ds,model:state.current.model,...caseFacts(state)};
    }else if(!state.multi&&p.action!=='frame'&&(p.action==='queue'||p.list||p.rank||p.rule)){
@@ -188,6 +207,7 @@ export function connect(read,ops){
    if(cur&&last&&cur.scene===last.scene&&cur.uid===last.uid&&cur.category===last.category&&cur.model===last.model&&cur.fn!=null&&last.fn!=null)
     evidence.delta={previous:last.frame,current:cur.frame,priorFN:last.fn,currentFN:cur.fn,fewer:last.fn-cur.fn};
    if(!state.multi&&(p.action==='road'||p.action==='boundary'||p.list&&Object.hasOwn(state.current.road.listCounts,p.list)))evidence.road=state.current.road;
+   if(!state.multi&&['response','pending','closePass','inBand','forecast'].includes(state.query.list)&&state.frameData?.case?.response)evidence.experiment=state.current.response.opts;
    if(p.action==='report')evidence.report='将按本次筛查生成可导出的诊断报告';
    if(session!==serial)return;
    const token=state.rev;

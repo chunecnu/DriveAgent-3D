@@ -1,5 +1,6 @@
+import {replay} from './trace-core.js';
 import {cached} from './archive.js?v=122306';
-import {review,identify,details,decodeObject} from './joint-core.js?v=122407';
+import {review,identify,details,decodeObject} from './joint-core.js?v=122451';
 
 const root='../archive/joint/';
 let db,run,revision=0;
@@ -18,6 +19,12 @@ async function route(p){
   return {...run.summary,revision};
  }
  if(p.revision!==revision)throw Error('条件已变，请重新选择。');
+ if(p.kind==='trace'){
+  const frames=await cached('../archive/nuscenes/frames.dap');
+  const t=run.summary.trace;
+  t.counter=replay(db,frames,run.summary.focus,run.eligible,p.gate);
+  return t.counter;
+ }
  if(p.kind==='export'){
   const csv=p.format==='csv',cols=['scene','n','category','uid','gt','distance','speed','closing','neighbor','past','from','to','lastSeen','missing','seconds','start','score','duplicate'];
   const histogram=xs=>Object.fromEntries(xs.map(t=>[db.names[t%16],Math.floor(t/16)]));

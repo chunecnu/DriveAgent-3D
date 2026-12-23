@@ -1,17 +1,19 @@
+import {minePage,preview,exported} from './mine-view.js';
 import {cached,names,short,pc,fmt,bands,bandName,tagName} from './archive.js?v=122306';
 import {compare,canonical,equivalents} from './scan-compare.js?v=122306';
-import {overview,slices,temporal,sampling,compareCharts,scopeText,btn,hint,lists,recommendation,block} from './scan-charts.js?v=122407';
-import {options,queueView,view,paintProof,download,listQuery} from './scan-view.js?v=122407';
+import {overview,slices,temporal,sampling,compareCharts,scopeText,btn,hint,lists,recommendation,block} from './scan-charts.js?v=122451';
+import {options,queueView,view,paintProof,download,listQuery} from './scan-view.js?v=122451';
 import {openPack} from './scan-pack.js?v=122306';
 import {esc} from './report.js?v=122407';
 import {camera} from './cloud.js?v=122407';
-import {connect} from './scan-agent.js?v=122408';
-import {makeReport} from './scan-report.js?v=122407';
+import {connect} from './scan-agent.js?v=122451';
+import {makeReport} from './scan-report.js?v=122451';
 
-import {routePage,boundaryPage,cellDetail} from './road-view.js?v=122407';
+import {routePage,boundaryPage,cellDetail} from './road-view.js?v=122451';
+import {responsePage} from './response-view.js';
 import {settings} from './road-core.js?v=122407';
 const $=id=>document.getElementById(id);
-const pages={overview:'自动诊断',slices:'错误分布',sampling:'采样分析',temporal:'时序与动态',road:'驾驶路径',boundary:'能力边界',replay:'点云回放',queue:'案例复核',report:'诊断报告'};
+const pages={overview:'自动诊断',slices:'错误分布',sampling:'采样分析',temporal:'时序与动态',road:'驾驶路径',response:'驾驶影响',boundary:'能力边界',mine:'无标注挖掘',replay:'点云回放',queue:'案例复核',report:'诊断报告'};
 const numbers={near:'水平距离 ≥ m',far:'水平距离 < m',minSpeed:'目标速度 ≥ m/s',maxSpeed:'目标速度 < m/s',points:'实例点数 ≥',maxPoints:'实例点数 ≤',minFrames:'最短片段帧数'};
 export function workbench(root,lang){
  const dict={},models={},privateData={};
@@ -36,7 +38,7 @@ export function workbench(root,lang){
  };
  const call=(p,progress=status)=>{
   if(!worker){
-   worker=new Worker(new URL('./scan-worker.js?v=122407',import.meta.url),{type:'module'});
+   worker=new Worker(new URL('./scan-worker.js?v=122451',import.meta.url),{type:'module'});
    worker.onmessage=({data:{id,label,value,data,error}})=>{
     const job=waiting.get(id);if(!job)return;
     if(label)return job.progress(label,value);
@@ -66,7 +68,7 @@ export function workbench(root,lang){
  <div class="srow"><small id="sbound"></small><button class="daction dprimary spush" id="ssend">发送</button></div></form></aside></div>
  <dialog id="sfilters"></dialog></div>`;
  const context=()=>({ds,multi,cat,available:available(),models,manifest,config,tab,query,index,frameData,current,result,rev,minimum,local:!!privateData[ds]});
- const agent=connect(context,{anchor:anchorCase,reverse:reverseCells,pause:()=>player?.pause(),apply:applyPlan,queue:showQueue,show,seek,call,fail});
+ const agent=connect(context,{mine,anchor:anchorCase,reverse:reverseCells,pause:()=>player?.pause(),apply:applyPlan,queue:showQueue,show,seek,call,fail});
  const modelOptions=d=>options(Object.fromEntries(manifest(d).models.map((v,i)=>[i,short(v)])),models[d]);
  function toolbar(){
   $('scontrols').hidden=false;$('sreport').disabled=false;$('sagent').hidden=false;
@@ -120,7 +122,7 @@ export function workbench(root,lang){
     if(val!=='')(k==='lo'||k==='hi'?range:filters)[k]=['speed','direction','behavior'].includes(k)?val:Number(val);
    }
    if(!scenes.length||(range.lo??0)>(range.hi??Infinity)){$('sferror').textContent='请勾选场景，并核对帧段。';return}
-   form.close();config={road:config.road,range,filters,categories};start(['sampling','temporal','slices','road','boundary','replay'].includes(tab)?tab:'overview').catch(fail);
+   form.close();config={road:config.road,range,filters,categories};start(['sampling','temporal','slices','road','response','boundary','mine','replay'].includes(tab)?tab:'overview').catch(fail);
   };
   form.showModal();
  }
@@ -173,8 +175,11 @@ export function workbench(root,lang){
    if(token!==rev)return;
    player=replay(body,current,frames,manifest(ds),models[ds],privateData[ds],call,ev=>{frameData=ev;rev++;agent.refresh()});
    await player.ready;
+  }else if(tab==='mine'){
+   body.innerHTML=minePage(current);
+   if(current.mine?.windows.length)preview(current.mine,call,manifest(ds)).catch(fail);
   }else if(tab==='queue')return showQueue(query,index);
-  else body.innerHTML=({overview,slices,temporal,sampling,road:routePage,boundary:boundaryPage})[tab](current);
+  else body.innerHTML=({overview,slices,temporal,sampling,road:routePage,response:responsePage,boundary:boundaryPage})[tab](current);
   lang();agent.refresh();
  }
  async function showQueue(q,i=0){
@@ -262,9 +267,59 @@ export function workbench(root,lang){
    status();
   }finally{if(t===seq)busy(false)}
  }
+ async function mine(p={}){
+  const t=seq;busy(true);status('核对候选范围…',2);
+  try{
+   let r=current.mine;
+   const params={mode:p.mode??r?.mode??'mix',budget:p.budget??r?.budget??100,cap:p.cap??r?.cap??0};
+   const rerun=!r||p.resetMine||p.direct||p.file||p.cache||p.modelIndex!=null&&r.mi!==p.modelIndex||Object.entries(params).some(([k,v])=>v!==r[k]);
+   if(rerun){
+    const result=await call({kind:'mine',...params,modelIndex:p.modelIndex,file:p.file,cache:p.cache,direct:p.direct,reuse:r?.external&&!p.archived});
+    if(t!==seq)return;
+    current.mine=r={...result,index:0,marks:{},n:result.windows[0]?.frame};
+   }
+   if(p.rank!=null){
+    if(!r.windows[p.rank-1])throw Error('序号超出当前候选清单。');
+    r.index=p.rank-1;r.n=r.windows[r.index].frame;
+   }
+   if(p.frame!=null||p.relative!=null){
+    const n=p.frame??r.n+p.relative,w=r.windows[r.index];
+    if(!w||n<w.first||n>w.last)throw Error('当前候选片段没有这一帧。');
+    r.n=n;
+   }
+   if(p.validate&&!r.test){
+    status('候选顺序已锁定，按相同预算验收…',85);
+    r.test=await call({kind:'validate'});if(t!==seq)return;
+   }
+   status();await show('mine');
+  }catch(e){if(t===seq&&current.mine)await show('mine');throw e}
+  finally{if(t===seq)busy(false)}
+ }
+ function mparams(){
+  const budget=$('mbudget').valueAsNumber,cap=$('mcap').valueAsNumber;
+  if(!Number.isInteger(budget)||!Number.isInteger(cap))throw Error('请输入整数预算和单场上限。');
+  return {budget,cap,mode:$('mmode').value,modelIndex:$('mslot')?+$('mslot').value:undefined};
+ }
  async function handle(e){
   const b=e.target.closest('button');if(!b||locks||b.closest('#sagent,#sfilters,#sjroot'))return;
   const d=b.dataset,k=b.id;
+  if(tab==='mine'&&current){
+   const r=current.mine;
+   if(k==='mmine'||k==='mdirect')return mine({...mparams(),direct:k==='mdirect',resetMine:true});
+   if(k==='mreturn'){current.mine=null;return show('mine')}
+   if(k==='mvalidate')return mine({validate:true});
+   if(r?.external&&(d.doc||d.sview==='report')){
+    if(!r.windows.length)throw Error('没有可导出的候选。');
+    return exported(r,'html',current);
+   }
+   if(d.mout)return exported(r,d.mout,current);
+   if(d.mpick!=null)return mine({rank:+d.mpick+1});
+   if(d.mstep||d.mpeak||d.mmark){
+    if(d.mmark)r.marks[r.index]=d.mmark;
+    else r.n=d.mpeak?r.windows[r.index].frame:r.n+Number(d.mstep);
+    return show('mine');
+   }
+  }
   if(d.doc||d.sview){
    await show(d.doc?'report':d.sview);return;
   }
@@ -303,7 +358,7 @@ export function workbench(root,lang){
   if(k==='sscenes'||k==='sfilter')return filters();
   if(k==='ssingle'||k==='smulti'){multi=k==='smulti';return start()}
   if(k==='sreset'){config={};return start()}
-  if(k==='sgo')return start(['sampling','temporal','slices','road','boundary','replay'].includes(tab)?tab:'overview');
+  if(k==='sgo')return start(['sampling','temporal','slices','road','response','boundary','mine','replay'].includes(tab)?tab:'overview');
   if(k==='sclose'){
    stop();for(const d of Object.keys(privateData)){delete privateData[d];models[d]=dict[d].default}
    delete dict.waymo;ds='nuscenes';config={};multi=false;agent.clear();return start();
@@ -311,9 +366,13 @@ export function workbench(root,lang){
  }
  async function onChange(e){
   const el=e.target,k=el.id;
+  if((k==='minput'||k==='mcache')&&el.files[0]){
+   const file=el.files[0];el.value='';
+   return mine({...mparams(),mode:'mix',[k==='minput'?'file':'cache']:file});
+  }
   if(k==='slocal'&&el.files[0]){const f=el.files[0];el.value='';return archiveImport(f)}
   if(k==='sds'){if(!dict[el.value])return needPrivate();ds=el.value;config={};return start()}
-  const steady=()=>['slices','sampling','temporal','road','boundary','replay'].includes(tab)&&!multi?tab:'overview';
+  const steady=()=>['slices','sampling','temporal','road','response','boundary','mine','replay'].includes(tab)&&!multi?tab:'overview';
   if(k==='smodel'||el.dataset.model){models[el.dataset.model||ds]=+el.value;return start(steady())}
   if(k==='sclass'){if(+el.value!==-2)config.categories=+el.value>=0?[+el.value]:[];return start(steady())}
   if(k==='scommon'||k==='sminimum'){
@@ -328,13 +387,13 @@ export function workbench(root,lang){
  }
  root.addEventListener('click',e=>handle(e).catch(fail));
  root.addEventListener('change',e=>onChange(e).catch(fail));
- $('scancel').onclick=()=>{stop();busy(false);rev++;status('已取消，可重新选择归档。')};
+ $('scancel').onclick=()=>{stop();busy(false);current=result=null;rev++;$('snav').replaceChildren();$('sout').replaceChildren();$('sreport').disabled=true;agent.refresh();status('已取消，请点击开始筛查重新加载。')};
  return {pause(){diag?.pause();if(locks){stop();busy(false);loaded=false}rev++;resetView()},
  async open(key,pending){
   const joint=key==='joint';
   $('snormal').hidden=joint;$('sjroot').hidden=!joint;
   if(joint){
-   const {jointPage}=await import('./joint-page.js?v=122408');
+   const {jointPage}=await import('./joint-page.js?v=122451');
    diag??=jointPage($('sjroot'),lang);if(!$('sjroot').hidden)await diag.open();return;
   }
   openPlayer=key==='waymo-play';

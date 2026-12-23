@@ -1,14 +1,15 @@
+import {traceView} from './trace-view.js';
 import {cached,fmt} from './archive.js?v=122306';
 import {points} from './cloud.js?v=122407';
-import {options,download} from './scan-view.js?v=122407';
-import {hint,btn,block} from './scan-charts.js?v=122407';
+import {options,download} from './scan-view.js?v=122451';
+import {hint,btn,block} from './scan-charts.js?v=122451';
 import {esc,table} from './report.js?v=122407';
-import {topics,auditText} from './joint-core.js?v=122407';
+import {topics,auditText} from './joint-core.js?v=122451';
 import {headline,summaryView,association,tails,jpaint,frameText} from './joint-view.js?v=122407';
 import {resolvedFrame,attachEvidence} from './frame-focus.js?v=122408';
 import {post} from './talk.js?v=122407';
 
-const labels={summary:'联合概览',track:'关联对照',tail:'长尾组合',review:'逐帧证据',report:'图文报告'};
+const labels={summary:'联合概览',track:'关联对照',trace:'失效归因',tail:'长尾组合',review:'逐帧证据',report:'图文报告'};
 const fields={near:'距离 ≥ m',far:'距离 < m',points:'最少点数',maxPoints:'最多点数',minSpeed:'速度 ≥ m/s',maxSpeed:'速度 < m/s',lo:'起始帧',hi:'结束帧'};
 const choices={v:{0:'单帧输入',1:'多帧输入'},order:{risk:'优先复核',time:'按帧号'},neighbor:{'':'同类距离不限',near:'同类 ≤ 6 m',far:'同类 > 6 m'},history:{'':'全部历史长度',cold:'无历史扫描',full:'9 次历史扫描'}};
 const select=(id,data,value)=>'<select aria-label="'+id+'" id="'+id+'">'+options(data,value)+'</select>';
@@ -62,7 +63,7 @@ export function jointPage(root,lang=()=>{}){
   root.querySelector('.jgrid').classList.toggle('jreporting',tab==='report');
   const d=selection?.d;
   $('jbound').textContent=d?d.scene+' · '+d.n+' 帧':fmt(s.nframes)+' 帧 · '+(s.focus?'多帧':'单帧');
-  const tips=d?['这一帧是检测框不准、语义错分，还是关联换号？','上一帧呢？同一辆车的三列 ID 怎么变化？']:
+  const tips=tab==='trace'?['低召回时多少仍检出？降到0.25能恢复多少匹配？','做5米中心替换对照，校正后恢复和损失各多少？']:d?['这一帧是检测框不准、语义错分，还是关联换号？','上一帧呢？同一辆车的三列 ID 怎么变化？']:
    ['冻结检测结果对比三种关联策略，哪些分组反而变差？','查 10 米内有同类近邻的汽车，打开第一条新增换号。','找出多帧检出但分割低召回的行人，打开第一例。'];
   $('jasktips').innerHTML=tips.map(t=>btn(t,'class="slink" data-jask="1"')).join('');
  }
@@ -132,6 +133,13 @@ export function jointPage(root,lang=()=>{}){
   if(!d.series.some(v=>v.n===d.n+n)){stop();if(!auto)busy('所选范围内该相邻帧没有同目标记录。');return}
   await choose({index:selection.index,frame:d.n+n},auto);
  }
+ async function trace(gate=s.trace.counter?.gate||5){
+  if(s.trace.counter?.gate===gate)return;
+  const stamp=job,v=s;
+  busy('对照固定汽车帧对，重放中心关联…');
+  const counter=await call({kind:'trace',revision:v.revision,gate});
+  if(stamp===job){v.trace.counter=counter;busy('')}
+ }
  async function show(target,pick={}){
   job++;resetPaint();tab=target;navigation();busy('');
   const body=$('jbody');
@@ -141,6 +149,13 @@ export function jointPage(root,lang=()=>{}){
    }
    body.innerHTML=block('失效清单',listBar());
    return choose(Object.keys(pick).length?pick:selection?{index:selection.index,frame:selection.d.n}:{});
+  }
+  if(target==='trace'||target==='report'){
+   const token=job;
+   await trace(pick.gate);if(token!==job)return;
+   if(target==='trace'){
+    body.innerHTML=traceView(s,selection?.d)+methods();lang();return;
+   }
   }
   if(target==='report'){await report();lang();return}
   body.innerHTML=target==='summary'?headline(s)+summaryView(s,meta)+methods():target==='track'?association(s)+methods():tails(s,false,rare);lang();
@@ -154,7 +169,7 @@ export function jointPage(root,lang=()=>{}){
   if(id!==job)return;
   if(row)drawn=await points({ds:'nuscenes',m:archive},row.d.f,false);
   if(id!==job)return;
-  const chapters=[['重点与全量评测',headline(s)+summaryView(s,meta,true)],['冻结检测对照',association(s,true)],['长尾条件',tails(s,true)+tails(s,true,true)],
+  const chapters=[['重点与全量评测',headline(s)+summaryView(s,meta,true)],['冻结检测对照',association(s,true)],['失效归因',traceView(s,row?.d,true)],['长尾条件',tails(s,true)+tails(s,true,true)],
    ['当前证据',row?block(topics[s.key],visual(row.d,true)):hint('未命中当前清单，未生成案例图。')],
    ['复现条件',methods()+hint('nuScenes · '+fmt(s.nframes)+' 帧 · 当前清单 '+esc(topics[s.key])+' · '+(s.focus?'多帧':'单帧'))+hint('筛选条件 '+esc(JSON.stringify(s.q)))+
     hint('单帧权重 '+esc(meta.reports[0].checkpoint_sha256)+'　多帧权重 '+esc(meta.reports[1].sha256))]];
@@ -209,15 +224,20 @@ function line(t,self=false){
     if(p.scene||p.category)delete q.tail;
     if(p.category&&q.c!==3&&!p.topic&&!p.uid&&['fixed','added','persistent','pair'].includes(q.topic||'added'))q.topic='failure';
     const target=p.action==='case'?'review':p.action;
-    const pick={index:(p.rank||1)-1,uid:p.uid,frame:p.frame};
+    const pick=p.action==='trace'?{gate:p.gate}:{index:(p.rank||1)-1,uid:p.uid,frame:p.frame};
     if(JSON.stringify(q)!==JSON.stringify(s.q))await run(q,target,pick);
-    else await show(target,target==='review'?pick:{});
+    else await show(target,pick);
    }
    if(session!==turn)return;
+   if(p.action==='report')await trace();
    const key=job,d=selection?.d;
    const evidence={scope:snap(),frameCount:s.nframes,scenes:s.scenes,metrics:s.overall,counts:s.counts,
     frozen:s.pair,buckets:s.buckets,tail:s.tails.slice(0,4),history:s.history,methods:auditText,
     fullValidationOnly:meta.reports,selected:d?{...d,series:d.series.filter(o=>Math.abs(o.n-d.n)<=3),columns:'模型0单帧，1多帧。ids顺序单帧旧版/高分V2/双阈值V2，多帧在线/确认。series r0/r1为单帧和多帧召回百分数，old/high/a/b分别旧版/高分/双阈值/多帧在线。association为汽车配对旧版/高分/双阈值是否换号。'}:null};
+   if(p.action==='trace'||p.action==='report'){
+    evidence.diagnostic={...s.trace,counter:s.trace.counter?{...s.trace.counter,examples:s.trace.counter.examples.slice(0,2),lossExamples:s.trace.counter.lossExamples.slice(0,2)}:null};
+    evidence.rule='threshold 固定配对分数试验不含低分误报。counter 是独立相邻帧贪心关联，runs 顺序为预测、仅校正中心、完整真值，分母 common。examples 为恢复，lossExamples 为损失。distance 表示三组同车帧间位移米。values 中 1 正确，0 未连，-1 错连。不是原跟踪器指标。';
+   }
    if(p.action==='frame')evidence.resolvedFrame=resolvedFrame(initialFrame,d,p);
    reply.textContent='③ 正在根据工具返回的实测结果撰写回答…';
    const {text}=await post({...payload,phase:'answer',context:JSON.stringify(snap()),evidence:JSON.stringify(evidence)});
@@ -252,6 +272,11 @@ function line(t,self=false){
    return run(q,tab);
   }
   if(k==='jclear')return run({v:1});
+  if(d.jgate)return show('trace',{gate:+d.jgate});
+  if(d.jprobe!=null){
+   const item=s.trace.counter[d.jset][+d.jprobe];
+   return run({...s.q,topic:'all'},'review',{uid:item.uid,frame:item.n});
+  }
   if(d.jtab)return show(d.jtab);
   if(d.jexport){
    const file=await call({kind:'export',format:d.jexport,revision:s.revision});
@@ -300,7 +325,7 @@ function line(t,self=false){
   const id=++job;
   root.innerHTML='<div class="sblock"><h2>联合诊断 · nuScenes</h2><p id="jstatus">正在载入两套预测、轨迹与真值，首次约 15 MB。全量聚合在浏览器工作线程执行。</p><a href="#scan/nuscenes">返回全量分析</a></div>';
   try{
-   worker=new Worker(new URL('./joint-worker.js?v=122407',import.meta.url),{type:'module'});
+   worker=new Worker(new URL('./joint-worker.js?v=122451',import.meta.url),{type:'module'});
    worker.onmessage=({data:{id,result,error}})=>{
     const m=work.get(id);if(!m)return;work.delete(id);if(error)m.reject(Error(error));else m.resolve(result);
    };

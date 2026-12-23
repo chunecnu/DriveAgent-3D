@@ -1,11 +1,13 @@
+import {minePage} from './mine-view.js';
 import {esc,table} from './report.js?v=122407';
 import {names,fmt,short,pc} from './archive.js?v=122306';
 import {camera} from './cloud.js?v=122407';
-import {overview,slices,temporal,sampling,compareCharts,scopeText,block,lists,hint} from './scan-charts.js?v=122407';
-import {download,paintProof,insight} from './scan-view.js?v=122407';
+import {overview,slices,temporal,sampling,compareCharts,scopeText,block,lists,hint} from './scan-charts.js?v=122451';
+import {download,paintProof,insight} from './scan-view.js?v=122451';
 import {equivalents} from './scan-compare.js?v=122306';
 
-import {routePage,boundaryPage,annotation} from './road-view.js?v=122407';
+import {routePage,boundaryPage,annotation} from './road-view.js?v=122451';
+import {responsePage} from './response-view.js';
 function configText(s){
  const {range:r,filters:q}=s.scope;
  return '<p>'+esc(s.model)+' · '+esc(s.revision.slice(0,12))+'<br>'+scopeText(s)+'</p>'+hint('场景　'+esc(r.scenes?.length?r.scenes.join(' / '):'全部')+
@@ -14,7 +16,8 @@ function configText(s){
   (s.dataset==='waymo'?'此报告使用本机数据，轨迹编号为估计关联，请勿公开分享。':''));
 }
 function across(res){
- return block('各库失效筛查',table(['验证集','归并前','归并后','低召回','持续错入环境','全漏片段'],res.rows.map(s=>[names[s.dataset],s.incidents.rawCount,s.incidents.count,s.risk.low,s.risk.sustained,s.complete.count]))+
+ return block('稳定恢复与行程',table(['数据集','已确认','未确认','行程中位数 / m','P90 / m','外推进入'],res.rows.map(s=>{const t=s.response;return [names[s.dataset],fmt(t.counts.response),fmt(t.counts.pending),t.median??'—',t.p90??'—',t.counts.forecast]}))+hint('每段低召回起算，连续三帧超过 50% 后，回记第一帧。采样间隔不同，不宜直接排名。'))+
+ block('各库失效筛查',table(['验证集','归并前','归并后','低召回','持续错入环境','全漏片段'],res.rows.map(s=>[names[s.dataset],s.incidents.rawCount,s.incidents.count,s.risk.low,s.risk.sustained,s.complete.count]))+
  hint('此表为每库当前归档全类别的独立统计。上方共同类别分析另按关联实例计数。不同数据集、不同模型的事件不合并为同一个目标。'))+
  block('实驶路径与门槛变化',table(['数据集','可投影 / 低召回','路径内','时差 ≤ 0.5 s','原持续','试验新增'],res.rows.map(s=>{
   const r=s.road;return [names[s.dataset],fmt(r.eligible)+' / '+fmt(r.low),r.counts.inside,r.listCounts.timely,r.original,r.listCounts.added];
@@ -57,14 +60,15 @@ function frozen(node){
 }
 export async function makeReport(body,s,res,call,pack,current,active){
  const isMulti=!!res;
- const sectionNames=isMulti?['跨库对照','采样分层','各库失效与复现']:['优先排查','错误分布',...(s.sampling?['采样分析']:[]),'时序与动态','驾驶路径','能力边界','点云证据','复现条件'];
+ const mined=!isMulti&&s.mine&&!s.mine.external;
+ const sectionNames=isMulti?['跨库对照','采样分层','各库失效与复现']:['优先排查','错误分布',...(s.sampling?['采样分析']:[]),'时序与动态','驾驶路径','驾驶影响','能力边界',...(mined?['无标注挖掘']:[]),'点云证据','复现条件'];
  const base=isMulti?'DriveAgent-'+res.cls+'-comparison':'DriveAgent-'+s.dataset+'-evaluation';
  const title=isMulti?equivalents[res.cls]+' · 跨库采样与失效分析':names[s.dataset]+' · '+short(s.model);
  const targets=[];
  if(!isMulti){
   const used=new Set();
   if(active&&!active.playback){targets.push(['active',0]);used.add(active.case.scene+'/'+active.current.frame)}
-  for(const k of ['short','added',...(s.reverse?['ghost']:[]),'control','path','sustained','events','common','recovery','joint','pairs','frames','any','raw']){
+  for(const k of ['short','response','added',...(s.reverse?['ghost']:[]),'control','path','sustained','events','common','recovery','joint','pairs','frames','any','raw']){
    const i=s.examples[k].findIndex(e=>!used.has(e.scene+'/'+e.worst));
    if(i<0)continue;
    const d=s.examples[k][i];
@@ -72,7 +76,7 @@ export async function makeReport(body,s,res,call,pack,current,active){
   }
  }
  const contents=isMulti?[compareCharts(res),'',across(res)]:
-  [lead(s)+overview(s),slices(s),...(s.sampling?[sampling(s)]:[]),temporal(s),routePage(s,true),boundaryPage(s,true),'<div id="splates">'+(targets.length?'':'当前没有可定位的失效证据。')+'</div>',block('统计范围',configText(s))];
+  [lead(s)+overview(s),slices(s),...(s.sampling?[sampling(s)]:[]),temporal(s),routePage(s,true),responsePage(s,true),boundaryPage(s,true),...(mined?[minePage(s,true)]:[]),'<div id="splates">'+(targets.length?'':'当前没有可定位的失效证据。')+'</div>',block('统计范围',configText(s))];
  if(isMulti){
   const split=contents[0].indexOf('<section class="sblock ',contents[0].indexOf('</section>'));
   if(split>0){contents[1]=contents[0].slice(split);contents[0]=contents[0].slice(0,split)}
@@ -81,7 +85,7 @@ export async function makeReport(body,s,res,call,pack,current,active){
   '<button data-save="compare" '+(isMulti?'':'hidden')+'>JSON</button>'+
   '<button id="shtml" disabled>下载 HTML</button><button id="spdf" disabled>打印 / PDF</button></div>'+
   '<article id="sprint"><div class="sbrand">'+document.querySelector('.dlogo').innerHTML+'</div>'+
-  '<h1>'+esc(title)+'</h1><nav id="scontents">'+sectionNames.map((n,i)=>'<a href="#chapter'+i+'">0'+(i+1)+'　'+n+'</a>').join('')+'</nav>'+
+  '<h1>'+esc(title)+'</h1><nav id="scontents">'+sectionNames.map((n,i)=>'<a href="#chapter'+i+'">'+String(i+1).padStart(2,'0')+'　'+n+'</a>').join('')+'</nav>'+
   contents.map((html,i)=>'<section id="chapter'+i+'" class="schapter">'+html+'<footer><a href="#scontents">返回目录 ↑</a></footer></section>').join('')+'</article>';
  const paper=body.querySelector('#sprint');
  paper.onclick=e=>{
@@ -119,7 +123,7 @@ export async function makeReport(body,s,res,call,pack,current,active){
   }catch(e){canvas.replaceWith(e.message||'未能加载点云图像。')}
  }
  if(!current())return;
- const loaded=paper.querySelectorAll('.splate>img').length;
+ const loaded=paper.querySelectorAll('#splates .splate>img').length;
  body.querySelector('#sbuilding').textContent=isMulti?'各库按共同分层对照':('已加载 '+loaded+' / '+targets.length+' 张点云证据图');
  const save=body.querySelector('#shtml'),pdf=body.querySelector('#spdf');
  pdf.disabled=save.disabled=false;pdf.onclick=()=>window.print();

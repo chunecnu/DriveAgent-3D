@@ -1,12 +1,13 @@
 import {load} from './archive.js?v=122306';
-import {scan,evidence,oneCase} from './scan-core.js?v=122407';
+import {scan,evidence,oneCase} from './scan-core.js?v=122451';
 import {equivalents,acquisition,canonical} from './scan-compare.js?v=122306';
 import {openPack} from './scan-pack.js?v=122306';
 
 import {reverse} from './reverse.js?v=122407';
 import {overlay,anchored} from './road-core.js?v=122407';
-let a,run,source,privatePack;
-const exportFields=['scene','category','uid','first','last','frames','duration_s','points','errors','worst','focusGT','focusHits','focusFN','focusRecall','wrong','rules','priority','static','sustained_s','distance','speed','closing','behavior','recovery','pair','kind','path','gate','ghost'];
+import {mining} from './mine-worker.js';
+let a,run,source,privatePack,miner;
+const exportFields=['scene','category','uid','first','last','frames','duration_s','points','errors','worst','focusGT','focusHits','focusFN','focusRecall','wrong','rules','priority','static','sustained_s','distance','speed','closing','behavior','recovery','pair','kind','path','gate','ghost','response'];
 function exportList(rows,format){
  const csv=format==='csv';
  const field=v=>{
@@ -47,7 +48,7 @@ async function dispatch(p,notify){
    source=p.source;
   }
   run=null;
-  run=scan(a,input,notify);
+  run=scan(a,input,notify);miner=mining(a,run,privatePack);
   notify('核对采样间隔与分层统计',93);
   const s=run.summary;
   s.local=!!file;s.hasPoints=!file||privatePack.geometry;
@@ -62,6 +63,7 @@ async function dispatch(p,notify){
   return s;
  }
  if(!run)throw Error('请先运行筛查。');
+ if(['mine','validate','candidate','mineFrame'].includes(p.kind))return miner(p,notify);
  if(p.kind==='anchor'){
   const e=anchored(a,run,p);
   run.lists.anchor=[e];

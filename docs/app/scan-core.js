@@ -1,5 +1,6 @@
 // Counts and motion are computed entirely on the loaded validation snapshot.
 import {pct,bands,bandName,tagName} from './archive.js?v=122306';
+import {responseAudit} from './response-core.js';
 import {analyzeRoad,boundary} from './road-core.js?v=122407';
 import {levels} from './analysis.js?v=122306';
 
@@ -24,7 +25,7 @@ export function oneCase(a,e){
  const d=a.describe(e),r=a.at(e.f,e.c,e.id);
  const v=a.one(e.f,e.c,e.id);
  const pred=v.predictions?.filter(([name])=>name!==d.category)??[];
- return {...d,...(e.path?{path:e.path,gate:e.gate}:{}),focusGT:v.gt,focusHits:v.tp,focusFN:v.fn,focusRecall:v.recall,
+ return {...d,...(e.response?{response:e.response}:{}),...(e.path?{path:e.path,gate:e.gate}:{}),focusGT:v.gt,focusHits:v.tp,focusFN:v.fn,focusRecall:v.recall,
   wrong:pred.slice(0,4),speed:r?.[8]??null,distance:r?+Math.hypot(r[4],r[5]).toFixed(3):null,
   closing:r?.[9]??null,behavior:r?a.tags(r).map(k=>tagName[k]||k):[],
   ...(e.recovery?{recovery:e.recovery}:{}),...(e.pair?{pair:e.pair}:{}),...(e.ghost?{ghost:e.ghost}:{}),
@@ -178,7 +179,9 @@ export function scan(a,input,notify=()=>{}){
  if(subject!=null){
   metrics.boundary={...boundary(a,chosen,[subject],filters,data.road.opts.target),category:a.m.names[subject],c:subject,gt:global.classes[subject].gt};
  }
- const lists={...data.lists,sustained,severity,events,motion,complete,common,recovery,raw,any,
+ const responses=responseAudit(a,severity,chosen,data.road.opts);
+ metrics.response=responses.summary;
+ const lists={...responses.lists,...data.lists,sustained,severity,events,motion,complete,common,recovery,raw,any,
   frames:scenes.filter(r=>r.e).map(r=>r.e),pairs:pairs.map(r=>r.e),joint:joint.filter(r=>r.e).map(r=>r.e)};
  const without=({e,...r})=>r;
  const summary={...metrics,scenesTable:scenes.map(without),pairs:pairs.map(without),joint:joint.map(without),

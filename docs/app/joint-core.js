@@ -1,11 +1,12 @@
 // This audit tracks local failure evidence, independently of official nuScenes scores.
 import {pct} from './archive.js?v=122306';
+import {startTrace,updateTrace,branches} from './trace-core.js';
 export const topics={
  added:'固定检测 · 新增换号',fixed:'固定检测 · 已消除换号',persistent:'固定检测 · 两版均换号',pair:'冻结检测匹配对',
  failure:'漏检或检出后低召回',miss:'检测漏检',wrong:'异类近邻候选',fp:'未匹配预测框',dup:'重复框候选',position:'中心偏差',yaw:'朝向偏差',
  confused:'检出但分割低召回',blind:'检测与分割同时失效',segOnly:'语义命中但漏框',segDrop:'多帧分割退化',
  lost:'多帧新增漏框',gain:'多帧恢复检出',switch:'相邻帧换号',gap:'跟踪断裂后恢复',late:'首次建轨延迟',
- confirm:'在线有轨迹但未确认',absent:'检出未建轨',all:'全部真值目标'};
+ confirm:'在线有轨迹但未确认',absent:'检出未建轨',all:'全部真值目标',...branches};
 export const auditText={
  pair:'仅汽车，冻结单帧检测，分数 ≥ 0.45，连续两帧均用 1 m 内匈牙利匹配。对比旧版、V2 高分与 V2 双阈值关联。子组按后帧属性筛选。',
  detect:'分数 ≥ 0.45，按分数降序与 2 m 内最近未用同类真值一对一匹配。重复指附近已有同类匹配，异类候选为未匹配框距漏检真值小于 1 m。',
@@ -35,6 +36,7 @@ function addPair(g,p,scene,uid){
 const finishPair=g=>({...g,ids:g.ids.size,scenes:g.scenes.size,addedScenes:g.changed.size,changed:[...g.changed].sort((a,b)=>b[1]-a[1]).slice(0,3)});
 const finish=g=>({...g,uids:g.uids.size,scenes:g.scenes.size});
 export function review(db,q={}){
+ const trace=startTrace(),eligible=new Map();
  const frames=db.frames,tot=cell(),pair=frozen(),groups=new Map(),cells=new Map(),buckets=new Map(),cases=[];
  const focus=q.v===0?0:1,key=q.topic||'added',counts=Object.fromEntries(Object.keys(topics).map(k=>[k,0]));
  if(!Object.hasOwn(topics,key))throw Error('未知联合复核条件。');
@@ -74,10 +76,16 @@ export function review(db,q={}){
    }
    for(const u of set){u.n++;u.scenes.add(s);u.uids.add(id)}
    const scores=[score(o,0),score(o,1)];
+   if(c===3&&prev.has(id))get(eligible,f,()=>[]).push(j);
    const prior=prev.get(id),state=prior||[{first:f},{first:f}];
    for(let v=0;v<2;v++){
     const h=scores[v],st=state[v],edge=!!(track&&h.id&&st.id);
     const flags=[];
+    if(v===focus){
+     const checks=updateTrace(trace,o,h,prior?.[v]?.previous,track,v,db.names[c]);
+     for(const [k,yes] of Object.entries(checks))if(yes)flags.push(k);
+     st.previous={id:h.id,hit:h.hit,high:h.high};
+    }
     if(v===focus&&(!h.hit||h.low))add('failure',f,j,g-h.tp);
     if(!h.hit)flags.push('miss');
     if(h.wrong)flags.push('wrong');
@@ -99,7 +107,7 @@ export function review(db,q={}){
     }
     for(const u of set){
      const m=u.s[v];m.tp+=h.tp;m.gt+=g;m.hit+=Number(h.hit);m.trackable+=Number(track);m.edges+=Number(edge);
-     for(const k of flags)m[k]++;
+     for(const k of flags)if(Object.hasOwn(m,k))m[k]++;
     }
     if(v===focus)for(const k of flags)add(k,f,j,k==='position'?h.dist:k==='yaw'?h.yaw:event?.seconds??(g-h.tp),event);
    }
@@ -126,7 +134,7 @@ export function review(db,q={}){
    lost:g.lost,segDrop:g.segDrop,supported:g.n>=30&&g.uids.size>=5&&g.scenes.size>=5};
  }).sort((a,b)=>Number(b.supported)-Number(a.supported)||b.rate-a.rate||b.n-a.n);
  cases.sort((a,b)=>q.order==='time'?a.f-b.f||a.j-b.j:b.risk-a.risk||a.f-b.f);
- return {summary:{q,focus,key,counts,nframes,scenes:seen.size,history,gtOnly,overall:finish(tot),pair:finishPair(pair),tails,
+ return {eligible,summary:{trace,q,focus,key,counts,nframes,scenes:seen.size,history,gtOnly,overall:finish(tot),pair:finishPair(pair),tails,
   groups:[...groups].map(([c,v])=>({category:db.names[c],...finish(v)})),
   buckets:[...buckets].map(([label,g])=>({label,...finishPair(g)})).sort((x,y)=>x.label.localeCompare(y.label,'en',{numeric:true}))},cases};
 }

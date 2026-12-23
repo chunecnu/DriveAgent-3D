@@ -1,6 +1,6 @@
 import {fmt,pc,pct,names} from './archive.js?v=122306';
 import {esc,table,bar} from './report.js?v=122407';
-import {block,btn,hint,jump,roadLists} from './scan-charts.js?v=122407';
+import {block,btn,hint,jump,roadLists} from './scan-charts.js?v=122451';
 const D=['0–10','10–20','20–30','30–40','40–50','50–70','70+'],Z=['1–5','6–10','11–20','21–50','51–100','101+'];
 const f=(x,k=2)=>x==null?'—':Number(x).toFixed(k);
 const pick=(id,name,values,val)=>'<label>'+name+'<select id="'+id+'">'+values.map(v=>'<option '+(v===val?'selected':'')+'>'+v+'</option>').join('')+'</select></label>';
@@ -41,7 +41,9 @@ function reverse(s,print){
  return v.length?lead+table(['真值 → 预测','误报点数','峰值帧'],v.map(p=>[esc(p.from+' → '+p.to),fmt(p.points),print?'整帧统计':jump('打开', 'pairs',p.i)]))+hint('按所选真值类别的全帧点数汇总，不等同虚假物体数量。打开峰值帧查看空间分布。'):hint('当前真值类别范围没有这类反向误报。');
 }
 const why={inside:'路径内',outside:'路径外',window:'未来窗口或位姿不足',stopped:'自车路程不足 1 m',unobserved:'缺目标位置',control:'成功观测'};
+import {responseNote} from './response-view.js';
 export function annotation(ev,print=false){
+ if(ev.case.response)return responseNote(ev,print);
  const d=ev.case,p=d.path;
  if(!p)return '';
  const keys=[['首次在带内',p.entry],['同帧最近',p.nearest],['时差最小',p.timing],['恢复起点',p.stable],['稳定确认',p.confirmed]];

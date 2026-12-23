@@ -88,4 +88,5 @@ dist/
 
 # Browser-only evaluation archives
 *.dascan
+*.damine
 *.dapr

@@ -1,8 +1,8 @@
 import {esc,bar,table} from './report.js?v=122407';
 import {fmt,pct,pc} from './archive.js?v=122306';
-import {tiles} from './road-view.js?v=122407';
-import {btn,hint,block} from './scan-charts.js?v=122407';
-import {topics,auditText} from './joint-core.js?v=122407';
+import {tiles} from './road-view.js?v=122451';
+import {btn,hint,block} from './scan-charts.js?v=122451';
+import {topics,auditText} from './joint-core.js?v=122451';
 const decimal=(n,k=2)=>n==null?'—':n.toFixed(k);
 const val=(n,u='')=>n==null?'—':decimal(n)+u;
 const side=['单帧','多帧'];

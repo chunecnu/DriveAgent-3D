@@ -137,3 +137,29 @@
  #da-study-23 #dvscan .scroll .measure{min-width:54px;max-width:76px}
  #da-study-23 #dvscan .scroll tbody tr{break-inside:avoid}
 }
+/* Prediction review */
+#dvscan .mfilter{align-items:flex-end}
+#dvscan .mfilter label{display:grid;gap:4px;font-size:12px;color:var(--da-mid)}
+#dvscan .mfilter input{width:112px;padding:6px 10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:5px}
+#dvscan .mfilter :is(button,input,select){min-height:36px}
+#dvscan .mfiles,#dvscan .mmarks{margin:14px 0 6px}
+#dvscan .mfiles details{font-size:13px;max-width:100%;cursor:pointer;color:var(--accent)}
+#dvscan .mfiles pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#dvscan .mpreview{display:grid;grid-template-columns:1.48fr 1fr;gap:18px;align-items:center;margin:10px 0 0;font-size:13px}
+#dvscan .mpreview p{margin:7px 0}
+#dvscan .mpreview canvas{width:100%;background:#1a272c;border-radius:6px;display:block}
+#dvscan .mpreview small{margin:7px 0;display:block}
+#dvscan .mfiles summary{list-style:revert}
+#dvscan .mpreview .srow button,#dvscan .mmarks button{border:1px solid var(--line)}
+#dvscan [data-mpick]{overflow-wrap:anywhere;white-space:normal;max-width:250px}
+#dvscan .lab-note{background:var(--da-tint);padding:12px}
+@media(max-width:1080px){#dvscan .mpreview{grid-template-columns:1fr}}
+#dvscan .rtiming{display:flex;align-items:end;overflow-x:auto;gap:2px;padding:6px 0;font-variant-numeric:tabular-nums}
+#dvscan .rtiming>button,#dvscan .rtiming>span{display:flex;flex-direction:column;align-items:center;gap:1px;min-width:38px;padding:0;font-size:12px}
+#dvscan .rtiming i{display:block;width:20px;border-radius:2px}
+#dvscan .rtiming small{height:18px}
+@media print{
+ #dvscan .rtiming{flex-wrap:wrap;overflow:visible;break-inside:avoid}
+ #dvscan .rtiming>span{min-width:26px}
+ #dvscan .rtiming i{print-color-adjust:exact}
+}

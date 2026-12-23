@@ -1,7 +1,7 @@
 import {points,unpack,camera,controls,draw,colors} from './cloud.js?v=122407';
 import {short,fmt,pc} from './archive.js?v=122306';
-import {btn,block,hint} from './scan-charts.js?v=122407';
-import {options} from './scan-view.js?v=122407';
+import {btn,block,hint} from './scan-charts.js?v=122451';
+import {options} from './scan-view.js?v=122451';
 import {esc} from './report.js?v=122407';
 
 // A bounded read-ahead queue only. Point buffers never go into the chat state.

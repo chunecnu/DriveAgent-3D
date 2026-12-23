@@ -7,8 +7,9 @@ export const roadLists={
  sensitive:'时长敏感',path:'实驶路径内低召回',timely:'通过时间接近',short:'路径内短时失效',outside:'实驶路径外',unavailable:'路径资料不足',
  both:'路径与持续均命中',onlyPath:'仅命中路径',onlyOld:'可评估且仅命中持续',added:'新门槛新增',removed:'新门槛移出',retained:'两门槛共同命中',
  control:'带内成功观测段',recovered:'恢复后进入',initial:'首帧已在带内',apart:'先后通过'};
-export const lists={...roadLists,anchor:'指定锚点回看',ghost:'环境误报网格',sustained:'持续错入环境',severity:'低召回与优先级',events:'归并事件',complete:'连续全漏',motion:'动态目标低召回',common:'跨模型共性',recovery:'疑似遮挡与恢复',raw:'原始诊断片段',any:'任一漏分',pairs:'错分对代表帧',frames:'场景代表帧',joint:'联合分组代表帧'};
-export const definitions={...Object.fromEntries(Object.entries(roadLists).map(([k,n])=>[k,n+" · 路径按实驶记录回看，筛选门槛按原始时间戳，位置邻近不表示发生碰撞。"])),
+export const responseLists={response:'稳定恢复与行程',pending:'恢复未确认',closePass:'时空接近',forecast:'匀速接近候选',inBand:'影响分析 · 带内'};
+export const lists={...responseLists,...roadLists,anchor:'指定锚点回看',ghost:'环境误报网格',sustained:'持续错入环境',severity:'低召回与优先级',events:'归并事件',complete:'连续全漏',motion:'动态目标低召回',common:'跨模型共性',recovery:'疑似遮挡与恢复',raw:'原始诊断片段',any:'任一漏分',pairs:'错分对代表帧',frames:'场景代表帧',joint:'联合分组代表帧'};
+export const definitions={...Object.fromEntries(Object.keys(responseLists).map(k=>[k,'首帧起算，自车轨迹行程按位姿累计。匀速接近只作复核线索。'])),...Object.fromEntries(Object.entries(roadLists).map(([k,n])=>[k,n+" · 路径按实驶记录回看，筛选门槛按原始时间戳，位置邻近不表示发生碰撞。"])),
  anchor:'按指定实例、帧号和未来窗口独立回看，不限制原先是否漏分，不套用速度、点数等事件条件。',
  ghost:'按同类错分及世界坐标 1 m 网格归并连续观测，青色标出本格误报。每帧独立投影，只计点数，不代表真实物体数量。',
  sustained:gate+topGate,severity:'召回率 ≤ 50%。依次优先复核前向持续暴露、过半错入环境、跨类别族及同族混淆。仅作排查顺序。',

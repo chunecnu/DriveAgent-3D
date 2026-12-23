@@ -38,8 +38,8 @@ global.fetch=async(url,options)=>{
  }
  const fields=p.tools[0].parameters.properties,scan=Object.hasOwn(fields,'cut'),joint=Object.hasOwn(fields,'topic');
  if(scan)assert.ok(fields.action.enum.includes('road')&&fields.list.enum.includes('added'));
- if(joint)assert.ok(fields.topic.enum.includes('lost')&&fields.action.enum.includes('track'));
- if(scan)assert.ok(p.tools[0].parameters.properties.dataset.enum.includes('waymo'));
+ if(joint)assert.ok(fields.topic.enum.includes('lost')&&fields.action.enum.includes('track')&&fields.action.enum.includes('trace')&&fields.gate.enum.includes(5)&&fields.topic.enum.includes('isolated'));
+ if(scan)assert.ok(fields.dataset.enum.includes('waymo')&&fields.action.enum.includes('mine')&&fields.action.enum.includes('response')&&fields.list.enum.includes('closePass'));
  const args=joint?{action:'case',topic:'added',v:1,uid:'f9c646dc',frame:34}:scan?{action:'compare',dataset:'multi',category:'pedestrian'}:{action:'neighbors'};
  return Response.json({model:p.model,output:[{type:'function_call',name:'inspect_archive',arguments:JSON.stringify(args)}],usage:{input_tokens:100,output_tokens:5}});
 };
