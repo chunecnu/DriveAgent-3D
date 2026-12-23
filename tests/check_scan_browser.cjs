@@ -31,6 +31,7 @@ async function test(){
  };
  const download=async(sel,n)=>{
   const pr=p.waitForEvent('download');await p.click(sel);const d=await pr;await d.saveAs(out+'/'+n);
+  if(n.endsWith('.html'))await require('./check_scan_paper.cjs')(browser,out+'/'+n);
   console.log(n,fs.statSync(out+'/'+n).size);
  };
  async function report(name){

@@ -124,3 +124,16 @@
  #dvscan :is(#jpaper,#sprint){-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 #dvscan :is(#schatlog,#jlog) .dframefacts{padding:7px 9px;font-size:12px;color:var(--accent);border-left:2px solid currentColor;font-variant-numeric:tabular-nums;background:color-mix(in srgb,var(--accent) 6%,var(--paper))}
+/* The general-purpose comparison table reserves a third of the row for a label.
+   Diagnostics often have two adjacent percentage bars and up to eight columns. */
+#da-study-23 #dvscan .scroll table{table-layout:auto}
+#da-study-23 #dvscan .scroll :is(th,td):first-child{width:auto}
+#da-study-23 #dvscan .scroll td{overflow-wrap:anywhere}
+#da-study-23 #dvscan .scroll .measure{box-sizing:border-box;min-width:62px;width:100%;max-width:98px;white-space:nowrap}
+#da-study-23 #dvscan .rheat .scroll table{table-layout:fixed}
+#da-study-23 #dvscan .rheat .scroll :is(td,th){text-align:center}
+@media print{
+ #da-study-23 #dvscan .scroll :is(th,td){white-space:normal;overflow-wrap:anywhere}
+ #da-study-23 #dvscan .scroll .measure{min-width:54px;max-width:76px}
+ #da-study-23 #dvscan .scroll tbody tr{break-inside:avoid}
+}
