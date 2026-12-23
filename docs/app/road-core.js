@@ -183,16 +183,18 @@ export function analyzeRoad(a,ids,classes,filters,low,input={}){
   if(!routes.has(f))routes.set(f,pathAt(a,f,opts.seconds,chosen));
   return routes.get(f);
  };
- const lists={path:[],timely:[],short:[],outside:[],unavailable:[],both:[],onlyPath:[],onlyOld:[],
+ const lists={sensitive:[],path:[],timely:[],short:[],outside:[],unavailable:[],both:[],onlyPath:[],onlyOld:[],
   added:[],removed:[],retained:[],control:[],recovered:[],initial:[],apart:[]};
  const counts={window:0,stopped:0,unobserved:0,outside:0,inside:0,ambiguous:0,below:0};
- const identities=new Set();
+ const identities=new Set(),trialTimes=[];
  for(const e of low){
   const p=pathFacts(a,e,route(e.a),opts,chosen);
   const {rows,way,focus,end,...detail}=p;
   const trial=gateSpan(a,e,opts.cut,opts.span);
+  trialTimes.push(trial.seconds);
   const old=e.sustained>=.5;
   const entry={...e,path:detail,gate:{trial,baseline:gateSpan(a,e,10,.5)},reviewEnd:end};
+  if(trial.seconds>=.48&&trial.seconds<.52)lists.sensitive.push(entry);
   if(trial.pass||old)lists[trial.pass?(old?'retained':'added'):'removed'].push(entry);
   counts[p.reason]++;
   if(p.reason==='inside'){
@@ -235,7 +237,8 @@ export function analyzeRoad(a,ids,classes,filters,low,input={}){
   }
  }
  const listCounts=Object.fromEntries(Object.entries(lists).map(([name,arr])=>[name,arr.length]));
- const road={opts,counts,all,ids:identities.size,listCounts,low:low.length,eligible:counts.inside+counts.outside,
+ const durations=[.48,.50,.52].map(t=>[t,trialTimes.filter(v=>v>=t).length]);
+ const road={opts,counts,durations,all,ids:identities.size,listCounts,low:low.length,eligible:counts.inside+counts.outside,
   disabledOld:lists.unavailable.filter(e=>e.gate.baseline.pass).length,
   trial:lists.retained.length+lists.added.length,original:lists.retained.length+lists.removed.length};
  return {lists,road};
@@ -248,5 +251,23 @@ export function overlay(a,e,f,chosen,opts){
  const r=a.at(f,e.c,e.id),pos=r&&Number.isFinite(r[13])?aligned(r,here[4],b[4]):null;
  const foot=pos&&project(...pos.slice(0,2),u.way);
  return {way,foot:foot?projectHere(foot.px,foot.py,0):null,offset:foot?.d,
-  elapsed:here[2]-b[2],width:opts.width};
+  elapsed:here[2]-b[2],width:opts.width,anchor:b[1],inside:foot?foot.d<=opts.width:null,
+  delta:foot?.interior?foot.t-(here[2]-b[2]):null,ambiguous:foot?.ambiguous??null};
+}
+// Any associated object can be chosen, including successful controls.
+export function anchored(a,run,{scene,uid,anchor}){
+ const prefix=String(uid||'').trim().toLowerCase();
+ if(!prefix||!Number.isInteger(anchor))throw Error('请填写实例 ID 和起始帧。');
+ const f=run.ids.find(i=>a.frames[i][0]===scene&&a.frames[i][1]===anchor);
+ if(f==null)throw Error('起点不在当前场景帧段内，请扩大选择范围。');
+ const matches=a.byFrame[f]?.filter(r=>String(a.obj.uids[r[2]]).toLowerCase().startsWith(prefix)&&run.summary.scope.categories.includes(a.m.names[r[1]]));
+ if(matches?.length!==1)throw Error('所选真值类别和起始帧内未找到唯一实例，请核对编号。');
+ const [,c,id]=matches[0],opts=run.summary.road.opts,e={a:f,b:f,f,c,id,gt:0,err:0,duration:0};
+ for(let j=f;run.chosen.has(j)&&a.frames[j][2]-a.frames[f][2]<=opts.seconds;j++){
+  if(j>f&&!a.continuous(j-1,j))break;
+  const r=a.at(j,c,id);if(!r)break;
+  e.gt+=r[6];e.err+=r[6]-a.hits(r);e.b=j;e.duration=a.frames[j][2]-a.frames[f][2];
+ }
+ const {rows,way,focus,end,...path}=pathFacts(a,e,pathAt(a,f,opts.seconds,run.chosen),opts,run.chosen);
+ return {...e,path};
 }

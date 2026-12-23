@@ -23,17 +23,18 @@ const tool={type:'function',name:'inspect_archive',strict:false,description:'调
 const studioFields={...catalog,action:strings(...catalog.action.enum,'scan')};
 const studioTool={...tool,description:'只有要求跨数据集对照、分析传感器采样差异、综合全库自动挖掘并生成完整报告或进行全量综合诊断时用 scan。既有单项问题仍按以下工具执行。'+tool.description,parameters:{...tool.parameters,properties:studioFields}};
 const scanFields={
- action:strings('overview','compare','queue','frame','report','out_of_scope'),
+ action:strings('overview','compare','queue','frame','report','road','boundary','replay','out_of_scope'),
  dataset:strings('nuscenes','semantickitti','waymo','multi'),
  category:catalog.category,also:catalog.also,model:catalog.model,scene:catalog.scene,
  scope:strings('all','current'),reset:{type:'boolean'},allClasses:{type:'boolean'},
  first:{...num,type:'integer'},last:{...num,type:'integer'},frame:{...num,type:'integer'},relative:catalog.relative,rank:catalog.rank,open:catalog.open,
- list:strings('sustained','severity','events','complete','common','recovery','raw','any','motion','pairs','frames','joint'),
+ uid:{type:'string'},anchor:{...num,type:'integer'},seconds:{type:'integer',enum:[1,2,3,5]},width:{type:'number',enum:[1.5,2,2.5]},cut:{type:'integer',minimum:1,maximum:10000},span:{type:'number',minimum:0,maximum:60},target:{type:'number',minimum:1,maximum:100},
+ list:strings('sensitive','ghost','path','timely','short','outside','unavailable','both','onlyPath','onlyOld','added','removed','retained','control','recovered','initial','apart','sustained','severity','events','complete','common','recovery','raw','any','motion','pairs','frames','joint'),
  order:strings('errors','time','near','frames','duration','priority'),rule:catalog.rule,
  limit:catalog.limit,near:num,far:num,points:{...num,type:'integer',minimum:1},maxPoints:{...num,type:'integer',minimum:1},minFrames:{...num,type:'integer',minimum:1},minSpeed:num,maxSpeed:num,
  speed:catalog.speed,behavior:catalog.behavior,direction:catalog.direction,front:catalog.front
 };
-const scanTool={...tool,name:'inspect_archive',description:'全量筛查工作区。跨数据集/传感器采样对照 compare (dataset=multi)，单库综合分析 overview，要求导出图文报告 report，排行检索、打开第几条或换一个案例 queue，追问当前目标、切帧、前后帧 frame。只填明确提出的新条件，省略沿用本轮界面。问抽帧复核、采样、分组、测评全面结果且没有指定案例时，用当前模式的 overview 或 compare。对比多库按各库页面当前模型，模型省略。跨库询问某格时填写该格距离下限 near、上限 far、点数下限 points、上限 maxPoints。切帧或追问当前帧时，action=frame，不再填写历史筛选条件。换库填 dataset；仅明确清空条件 reset=true，全部场景帧段 scope=all，全部类 allClasses=true。不要把历史的类别和实例自动加到新查询。类别名英文，第二个类别 also。距离水平米，点数按每帧单目标，minSpeed/maxSpeed 是速度数值 m/s。list: events 重叠区间归并的事件，motion 低于50%，severity 不高于50%，sustained 持续错入环境，complete 完全漏分，any 任一漏分，common 多模型全部判环境，recovery 疑似遮挡恢复，raw 原始规则诊断片段，pairs 全帧错分对，frames 场景排名，joint 距离速度密度。连续 N 帧全漏使用 complete 和 minFrames。打开具体记录用 rank 从1开始，列出排序结果不打开用 limit，切帧 relative=1 或 -1，指定帧用 frame。',parameters:{type:'object',properties:scanFields,required:['action'],additionalProperties:false}};
+const scanTool={...tool,name:'inspect_archive',description:'全量筛查工作区。指定实例用 uid（前缀），按指定帧重建路径用 anchor=起始帧、frame=定位帧，明确要求时间窗口时不要截断场景。查清单内实例不填 anchor。路径带分析 road，未来 seconds 秒、半宽 width 米；能力边界或门槛敏感性 boundary，目标点级召回百分数 target，试验门槛每帧最少点数 cut、持续秒 span，不作 points 筛选。连续点云回放 replay。打开清单仍用 queue，时长敏感 sensitive、环境误报网格 ghost，路径内 path、时差接近 timely、短时 short、外 outside、投影不可用 unavailable、仅路径 onlyPath、同时持续 both、仅持续且可投影 onlyOld、带内成功 control、恢复后进入 recovered、首次在带内 initial、先后通过 apart、调整门槛新增 added 移出 removed 保留 retained。跨数据集/传感器采样对照 compare (dataset=multi)，单库综合分析 overview，要求导出图文报告 report，排行检索、打开第几条或换一个案例 queue，追问当前目标、切帧、前后帧 frame。只填明确提出的新条件，省略沿用本轮界面。问抽帧复核、采样、分组、测评全面结果且没有指定案例时，用当前模式的 overview 或 compare。对比多库按各库页面当前模型，模型省略。跨库询问某格时填写该格距离下限 near、上限 far、点数下限 points、上限 maxPoints。切帧或追问当前帧时，action=frame，不再填写历史筛选条件。换库填 dataset；仅明确清空条件 reset=true，全部场景帧段 scope=all，全部类 allClasses=true。不要把历史的类别和实例自动加到新查询。类别名英文，第二个类别 also。距离水平米，点数按每帧单目标，minSpeed/maxSpeed 是速度数值 m/s。list: events 重叠区间归并的事件，motion 低于50%，severity 不高于50%，sustained 持续错入环境，complete 完全漏分，any 任一漏分，common 多模型全部判环境，recovery 疑似遮挡恢复，raw 原始规则诊断片段，pairs 全帧错分对，frames 场景排名，joint 距离速度密度。连续 N 帧全漏使用 complete 和 minFrames。打开具体记录用 rank 从1开始，列出排序结果不打开用 limit，切帧 relative=1 或 -1，指定帧用 frame。',parameters:{type:'object',properties:scanFields,required:['action'],additionalProperties:false}};
 export const month=(now=Date.now())=>new Date(now+8*3600000).toISOString().slice(0,7);
 const enc=new TextEncoder();
 function status(message,code=400){return Object.assign(new Error(message),{status:code})}
@@ -74,7 +75,7 @@ async function ask(env,user,body){
  const question=textField(body.question,900),context=textField(body.context,3800);
  const history=typeof body.history==='string'?body.history.slice(-1500):'';
  const payload={model:MODEL,store:false,service_tier:'default',truncation:'disabled',reasoning:{effort:'low'},max_output_tokens:phase==='plan'?650:1500,
- instructions:instructions+(scanMode?'全量筛查根据已载入的归档计算，完整范围数值不由展示的案例外推。单独说明全帧与实例筛选口径。跨库采样间隔为标注帧间隔，绝不是雷达原生扫描频率。禁止以相关性证明传感器因果、以真值点稀少证明遮挡、或跨库平均mIoU。对比先列各库实际数据，再给可验证假设。使用工具返回的匹配范围和样本量，无共同支撑则说明不足。':'')+(phase==='plan'?'本轮只调用一次工具。使用给定档案可用的英文类别与模型。':'本轮只解释已返回结果。先说直接结论，若证据含 grid，网页将在回答下方附上全部分组并单列低样本量组，只需概述观测数、命中、总体全漏率、点级召回率、非空及小样本组数并举两三个例子，禁止重复整个表。其他逐项要求应完整列举，其他情况最多列三条量化证据，必要时给出验证方法。可靠性不足就说明，不编造结果。不声称已经执行工具以外的操作。'),
+ instructions:instructions+(scanMode?'实驶路径只表示回顾性的空间和时间接近，禁止宣称实际碰撞。能力边界只针对当前支持的样本。全量筛查根据已载入的归档计算，完整范围数值不由展示的案例外推。单独说明全帧与实例筛选口径。跨库采样间隔为标注帧间隔，绝不是雷达原生扫描频率。禁止以相关性证明传感器因果、以真值点稀少证明遮挡、或跨库平均mIoU。对比先列各库实际数据，再给可验证假设。使用工具返回的匹配范围和样本量，无共同支撑则说明不足。':'')+(phase==='plan'?'本轮只调用一次工具。使用给定档案可用的英文类别与模型。':'本轮只解释已返回结果。先说直接结论，若证据含 grid，网页将在回答下方附上全部分组并单列低样本量组，只需概述观测数、命中、总体全漏率、点级召回率、非空及小样本组数并举两三个例子，禁止重复整个表。其他逐项要求应完整列举，其他情况最多列三条量化证据，必要时给出验证方法。可靠性不足就说明，不编造结果。不声称已经执行工具以外的操作。'),
  input:JSON.stringify({question,context,history,...(phase==='answer'?{archiveEvidence:textField(body.evidence,19500)}:{})})};
  if(phase==='plan')Object.assign(payload,{tools:[selectedTool],tool_choice:'required',parallel_tool_calls:false});
  // Input-byte ceiling is intentionally conservative and includes schema and framing overhead.

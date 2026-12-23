@@ -269,7 +269,7 @@ async function change(ds,mi,settings={}){
   $('toolbar').querySelectorAll('button,select:not(#dataset)').forEach(el=>el.hidden=true);
   const update=k=>{
    const v=data[k].models;
-   $('way').innerHTML='<div class="dline dwide"><h2>Waymo · 已公开的模型评测</h2><a href="#scan/waymo" class="daction">导入本机全量归档</a></div><p>此处只提供公开的汇总。完整回放和逐点标注保留在配对设备上。</p>'+select('wayscope',Object.fromEntries(Object.entries(data).map(([k,t])=>[k,t.zh])),k,'评估范围')+table(['类别',...Object.keys(v)],['mIoU',...Object.keys(v.Baseline.per_class)].map(name=>[name,...Object.values(v).map(x=>bar(name==='mIoU'?x.miou:x.per_class[name]))]));
+   $('way').innerHTML='<div class="dline dwide"><h2>Waymo · 已公开的模型评测</h2><a href="#scan/waymo-play" class="daction dprimary">Waymo 点云回放</a><a href="#scan/waymo" class="daction">导入本机全量归档</a></div><p>此处只提供公开的汇总。完整回放和逐点标注保留在配对设备上。</p>'+select('wayscope',Object.fromEntries(Object.entries(data).map(([k,t])=>[k,t.zh])),k,'评估范围')+table(['类别',...Object.keys(v)],['mIoU',...Object.keys(v.Baseline.per_class)].map(name=>[name,...Object.values(v).map(x=>bar(name==='mIoU'?x.miou:x.per_class[name]))]));
    summaryAgent($('way'),data[k]);
    $('wayscope').onchange=e=>update(e.target.value);lang();
   };

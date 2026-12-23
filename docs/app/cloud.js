@@ -69,7 +69,7 @@ export function controls(canvas,cam,paint){
  canvas.onwheel=e=>{e.preventDefault();cam.zoom=Math.max(.3,Math.min(40,cam.zoom*Math.exp(-.001*e.deltaY)));paint()};
  const ro=new ResizeObserver(paint);ro.observe(canvas);return ro;
 }
-export function draw(canvas,cam,{a,f,c,id,cloud,mode='diff',track=true,align=false,rawBoxes,layer='off',threshold=.3,classes=[],mi=a.mi,ref=-1,voxel=false,follow=null,mark=null}){
+export function draw(canvas,cam,{a,f,c,id,cloud,mode='diff',track=true,align=false,rawBoxes,layer='off',threshold=.3,classes=[],mi=a.mi,ref=-1,voxel=false,follow=null,mark=null,road=null}){
  const w=canvas.clientWidth||600,h=canvas.clientHeight||300,dpr=Math.min(devicePixelRatio||1,1.5);
  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
  const ctx=canvas.getContext('2d',{alpha:false});
@@ -108,7 +108,11 @@ export function draw(canvas,cam,{a,f,c,id,cloud,mode='diff',track=true,align=fal
   let col;
   if(follow||mark){
    const active=follow?ordinal>0&&ids[i]===ordinal:mark.source==='pred'?gt[i]>=0&&p[i]===mark.cls:gt[i]===mark.cls&&(mark.to==null||p[i]===mark.to);
-   if(active){hot.push([u,v,follow?.get(f)?.color||'#55eaca']);continue}
+   const inCell=()=>{
+    const m=mark.pose;
+    return mark.cell.every((k,j)=>{const l=j*4;return k===Math.floor(m[l]*(x[i]/100)+m[l+1]*(y[i]/100)+m[l+2]*(z[i]/100)+m[l+3])});
+   };
+   if(active&&(!mark?.cell||inCell())){hot.push([u,v,follow?.get(f)?.color||'#55eaca']);continue}
    col='#71848a';
   }else if(voxel&&mode==='all')col='#617379';
   else if(mode==='gt'||mode==='pred')col=colors[mode==='gt'?gt[i]:p[i]]||'#45565e';
@@ -127,6 +131,24 @@ export function draw(canvas,cam,{a,f,c,id,cloud,mode='diff',track=true,align=fal
  const spot=mode==='diff'&&row?Math.max(2.8,Math.min(6,r*2.1)):2;
  for(const [u,v,col] of hot){ctx.fillStyle=col;ctx.fillRect(u-spot/2,v-spot/2,spot,spot)}
  ctx.fillStyle='#effbfc';ctx.beginPath();ctx.moveTo(...xy(1.8,0));ctx.lineTo(...xy(-1,.8));ctx.lineTo(...xy(-1,-.8));ctx.fill();
+ if(road){
+  ctx.save();
+  const path=(from,to)=>{
+   ctx.beginPath();for(const pt of road.way.slice(from,to))ctx.lineTo(...xy(...pt));ctx.stroke();
+  };
+  ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='rgba(76,177,237,.21)';
+  ctx.lineWidth=2*scale*road.width;path(0);
+  ctx.strokeStyle='#80d5fa';ctx.lineWidth=2.1;
+  const end=road.way.findIndex(pt=>pt[3]>road.elapsed);
+  path(0,end<0?undefined:end);
+  if(end>=0){ctx.setLineDash([6,5]);path(Math.max(0,end-1))}
+  if(row&&road.foot){
+   ctx.strokeStyle='#fcddb0';ctx.setLineDash([2,3]);ctx.beginPath();ctx.moveTo(...xy(row[4],row[5]));
+   ctx.lineTo(...xy(...road.foot));ctx.stroke();ctx.fillStyle='#fcddb0';ctx.beginPath();
+   ctx.arc(...xy(...road.foot),3,0,Math.PI*2);ctx.fill();
+  }
+  ctx.restore();
+ }
  if(row&&track){
   ctx.beginPath();ctx.strokeStyle='#f6cf7b';ctx.lineWidth=1.4;
   let last=-2;

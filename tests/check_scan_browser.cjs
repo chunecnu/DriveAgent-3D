@@ -41,6 +41,7 @@ async function test(){
   await snap(name);
  }
  try{
+  if(process.argv.includes('--review'))return await require('./review_scenarios.cjs')({p,base,wait,waitForCloud,report,pack,live,snap,errors,download,out});
   await p.goto(base+'#scan');await wait();await snap('main');assert.match(await p.innerText('#sout'),/12,596/);
   await p.selectOption('#sclass','6');await wait();assert.match(await p.innerText('#sout'),/2,937/);
   await p.click('[data-sview="sampling"]');await p.waitForSelector('.scurve');await snap('single-sampling',true);

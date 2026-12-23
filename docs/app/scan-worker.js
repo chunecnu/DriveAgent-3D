@@ -3,8 +3,10 @@ import {scan,evidence,oneCase} from './scan-core.js?v=122312';
 import {equivalents,acquisition,canonical} from './scan-compare.js?v=122306';
 import {openPack} from './scan-pack.js?v=122306';
 
+import {reverse} from './reverse.js?v=122401';
+import {overlay,anchored} from './road-core.js?v=122401';
 let a,run,source,privatePack;
-const exportFields=['scene','category','uid','first','last','frames','duration_s','points','errors','worst','focusGT','focusHits','focusFN','focusRecall','wrong','rules','priority','static','sustained_s','distance','speed','closing','behavior','recovery','pair','kind'];
+const exportFields=['scene','category','uid','first','last','frames','duration_s','points','errors','worst','focusGT','focusHits','focusFN','focusRecall','wrong','rules','priority','static','sustained_s','distance','speed','closing','behavior','recovery','pair','kind','path','gate','ghost'];
 function exportList(rows,format){
  const csv=format==='csv';
  const field=v=>{
@@ -60,20 +62,62 @@ async function dispatch(p,notify){
   return s;
  }
  if(!run)throw Error('请先运行筛查。');
+ if(p.kind==='anchor'){
+  const e=anchored(a,run,p);
+  run.lists.anchor=[e];
+  return oneCase(a,e);
+ }
+ if(p.kind==='locate'){
+  const rows=queue(p);
+  const hit=rows.findIndex(e=>e.id>=0&&String(a.obj.uids[e.id]).toLowerCase().startsWith(p.uid.toLowerCase())&&(!p.scene||a.frames[e.f][0]===p.scene));
+  if(hit<0)throw Error('所选清单没有该实例。');
+  return hit;
+ }
+ if(p.kind==='reverse'){
+  if(!run.summary.reverse){
+   const {segments,out}=await reverse(a,run,privatePack,notify);
+   run.lists.ghost=segments;
+   run.summary.reverse=out;
+   run.summary.counts.ghost=segments.length;
+   run.summary.examples.ghost=segments.slice(0,3).map(e=>oneCase(a,e));
+  }
+  return {reverse:run.summary.reverse,examples:run.summary.examples.ghost};
+ }
+ if(p.kind==='timeline')return run.ids.map(f=>[f,...a.frames[f].slice(0,4)]);
+ if(p.kind==='play'){
+  const {f,c}=p;
+  if(!run.chosen.has(f)||!a.m.names[c])throw Error('帧越界或类别不可用。');
+  const current=a.one(f,c),frames=[];
+  for(let i=f-2;i<=f+2;i++)if(run.chosen.has(i)&&a.frames[i][0]===current.scene){
+   const r=a.one(i,c);frames.push([r.frame,r.gt,r.tp,r.recall]);
+  }
+  return {playback:true,current,case:{scene:current.scene,category:current.category,first:frames[0][0],last:frames.at(-1)[0],kind:'整帧分类统计'},frames};
+ }
  const rows=queue(p);
  if(p.kind==='export')return exportList(rows,p.format);
  if(p.kind==='page')return {total:rows.length,items:rows.slice(p.offset,p.offset+p.count).map(e=>oneCase(a,e))};
  const e=rows[p.index];if(!e)throw Error('当前清单中没有这条记录');
- const first=Math.max(0,e.a-2),last=Math.min(a.frames.length-1,e.b+2);
+ const first=Math.max(0,e.a-2),last=Math.min(a.frames.length-1,(e.reviewEnd??e.b)+2);
  const lower=run.ids.find(f=>f>=first&&a.frames[f][0]===a.frames[e.f][0]);
  const upper=run.ids.findLast(f=>f<=last&&a.frames[f][0]===a.frames[e.f][0]);
  const f=p.frame==null?e.f:lower+p.frame-a.frames[lower][1];
  if(f<lower||f>upper||!Number.isInteger(f))throw Error('指定帧不在当前案例与前后两帧内。');
  const data=evidence(a,e,f,lower,upper);
+ if(e.gate){
+  data.testFrames=[];
+  for(let i=e.a;i<=e.b;i++){
+   const r=a.at(i,e.c,e.id);
+   if(!r)continue;
+   const env=r[7][a.mi].reduce((n,k)=>n+(a.actors.has(k%a.k)?0:Math.floor(k/a.k)),0);
+   data.testFrames.push([a.frames[i][1],r[6],a.hits(r),env,r[6]>=10&&2*env>r[6],r[6]>=run.summary.road.opts.cut&&2*env>r[6]]);
+  }
+ }
  // Keep the trajectory inside the selected scene and frame interval, even for a single-frame query.
  const track=a.track(f,e.c,e.id).filter(r=>Math.abs(r[0]-f)<=25&&
-  a.frames[r[0]][0]===a.frames[f][0]&&run.ids.includes(r[0])).map(r=>r.slice(0,7));
- return {...data,first:a.frames[lower][1],last:a.frames[upper][1],track,f,c:e.c,id:e.id,
+  a.frames[r[0]][0]===a.frames[f][0]&&run.ids.includes(r[0])).map(r=>[...r.slice(0,7),null,null,null,null,null,null,r[13]]);
+ const road=e.path||e.ghost?overlay(a,e.ghost?{...e,a:f}:e,f,run.chosen,run.summary.road.opts):null;
+ const poses=road?Object.fromEntries(track.map(r=>[r[0],a.frames[r[0]]])):null;
+ return {...data,road,poses,ghost:e.ghost?{...e.ghost,pose:a.frames[f][4]}:null,first:a.frames[lower][1],last:a.frames[upper][1],track,f,c:e.c,id:e.id,
   rawCount:a.frames[f][3],mi:a.mi,meta:{names:a.m.names,models:a.m.models},ds:a.ds};
 }
 let last=Promise.resolve();

@@ -3,7 +3,7 @@
 <link rel="preload" href="app/quick.json?v=122306" as="fetch" crossorigin>
 <title>DriveAgent-3D · 点云语义分割与失效分析</title>
 <meta name="description" content="在真实点云上交互复核自动驾驶感知失效。选择场景、模型、帧段，追溯漏分并生成诊断报告。">
-<link rel="stylesheet" href="app/base.css?v=122306"><link rel="stylesheet" href="app/site.css?v=122306"><link rel="stylesheet" href="app/scan.css?v=122306"></head><body>
+<link rel="stylesheet" href="app/base.css?v=122306"><link rel="stylesheet" href="app/site.css?v=122306"><link rel="stylesheet" href="app/scan.css?v=122306"><link rel="stylesheet" href="app/review.css?v=122401"></head><body>
 <div id="da-study-23" lang="zh-CN" aria-label="DriveAgent-3D 桌面工作台" data-mode="light">
 <header class="dtop">
 <button class="dlogo" data-nav="home" aria-label="DriveAgent-3D 首页"><svg viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="5" fill="#14363c"/><path d="M6 11l4-2v11l-4 2zM13 7l4-2v18l-4 2zM20 10l4-2v11l-4 2z" fill="#fff"/></svg>DriveAgent-3D</button>
@@ -19,7 +19,7 @@
 <div class="dkicker">点云分割 Bad Case 分析 · nuScenes</div>
 <h1>五个模型都漏掉了<br>同一名行人</h1>
 <p>连续 18 帧，行人被分成了人造物或植被。<br>从原始点云开始，逐帧核对五份预测。</p>
-<div class="dline dcta"><button class="daction" data-nav="scan">全量分析</button><button class="daction" data-open="compare">进入分析工作台 <i data-ico="arrow"></i></button><button class="daction" data-show="compare">查看报告</button></div>
+<div class="dline dcta"><button class="daction" data-nav="scan">全量分析</button><a href="#scan/joint" class="daction">联合诊断</a><button class="daction" data-open="compare">进入分析工作台 <i data-ico="arrow"></i></button><button class="daction" data-show="compare">查看报告</button></div>
 </div>
 <div class="dhero-caption"><span class="dmono">nuScenes / scene-0931 / 020</span><span>拖动旋转</span></div>
 </div>

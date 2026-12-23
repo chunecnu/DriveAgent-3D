@@ -8,13 +8,16 @@ import {camera} from './cloud.js?v=122306';
 import {connect} from './scan-agent.js?v=122306';
 import {makeReport} from './scan-report.js?v=122306';
 
+import {routePage,boundaryPage,cellDetail} from './road-view.js?v=122401';
+import {settings} from './road-core.js?v=122401';
 const $=id=>document.getElementById(id);
-const pages={overview:'自动诊断',slices:'错误分布',sampling:'采样分析',temporal:'时序与动态',queue:'案例复核',report:'诊断报告'};
+const pages={overview:'自动诊断',slices:'错误分布',sampling:'采样分析',temporal:'时序与动态',road:'驾驶路径',boundary:'能力边界',replay:'点云回放',queue:'案例复核',report:'诊断报告'};
 const numbers={near:'水平距离 ≥ m',far:'水平距离 < m',minSpeed:'目标速度 ≥ m/s',maxSpeed:'目标速度 < m/s',points:'实例点数 ≥',maxPoints:'实例点数 ≤',minFrames:'最短片段帧数'};
 export function workbench(root,lang){
  const dict={},models={},privateData={};
  let ds='nuscenes',cat='pedestrian',multi=false,minimum=30,worker,rpc=0,seq=0,drawSeq=0,rev=0,loaded=false;
  let tab='overview',config={},current,result,query=listQuery('events'),index=0,frameData,paint,packID=0,mode='diff',cam=camera();
+ let player,diag,openPlayer=false;
  let locks=false,waiting=new Map();
  const available=()=>Object.keys(dict);
  const manifest=key=>privateData[key]?.m||dict[key];
@@ -24,7 +27,7 @@ export function workbench(root,lang){
  };
  const fail=e=>{status(e.message||'分析失败，请刷新重试。');return null};
  const resetView=()=>{
-  drawSeq++;frameData=null;paint?.observer?.disconnect();paint=null;
+  player?.destroy();player=null;drawSeq++;frameData=null;paint?.observer?.disconnect();paint=null;
  };
  const stop=()=>{
   resetView();seq++;worker?.terminate();worker=null;
@@ -52,8 +55,8 @@ export function workbench(root,lang){
   $('scancel').hidden=!value;
   $('sagent').inert=value;
  };
- root.innerHTML=`<div class="srow shead"><div><h1>全量分析</h1><p id="sscope"></p></div>
- <div class="srow spush"><button id="sclose" hidden>关闭本机归档</button><label class="sfile">打开本机归档<input type="file" id="slocal" hidden accept=".dascan"></label>
+ root.innerHTML=`<div id="sjroot" hidden></div><div id="snormal"><div class="srow shead"><div><h1>全量分析</h1><p id="sscope"></p></div>
+ <div class="srow spush"><a class="slink" href="#scan/joint">检测 · 分割 · 跟踪联合诊断 ↗</a><button id="sclose" hidden>关闭本机归档</button><label class="sfile">打开本机归档<input type="file" id="slocal" hidden accept=".dascan"></label>
  <button data-doc="1" class="daction dprimary" id="sreport">生成报告</button></div></div>
  <fieldset id="scontrols" class="srow"></fieldset>
  <div class="srow sprogress"><span hidden role="status" id="sstatus"></span><progress id="sprogress" hidden max="100"></progress><button hidden id="scancel">取消</button></div>
@@ -61,9 +64,9 @@ export function workbench(root,lang){
  <aside class="sblock" id="sagent"><div class="srow"><h2>诊断 Agent</h2><small class="spush" id="smodelgpt">GPT-6.3 Astra</small></div><div id="schatlog" aria-live="polite"></div>
  <div id="ssuggest"></div><form id="sask"><textarea maxlength="900" aria-label="询问全量归档" id="squestion" placeholder="输入分析需求，或追问刚才的发现…"></textarea>
  <div class="srow"><small id="sbound"></small><button class="daction dprimary spush" id="ssend">发送</button></div></form></aside></div>
- <dialog id="sfilters"></dialog>`;
+ <dialog id="sfilters"></dialog></div>`;
  const context=()=>({ds,multi,cat,available:available(),models,manifest,config,tab,query,index,frameData,current,result,rev,minimum,local:!!privateData[ds]});
- const agent=connect(context,{apply:applyPlan,queue:showQueue,show,seek,call,fail});
+ const agent=connect(context,{anchor:anchorCase,reverse:reverseCells,pause:()=>player?.pause(),apply:applyPlan,queue:showQueue,show,seek,call,fail});
  const modelOptions=d=>options(Object.fromEntries(manifest(d).models.map((v,i)=>[i,short(v)])),models[d]);
  function toolbar(){
   $('scontrols').hidden=false;$('sreport').disabled=false;$('sagent').hidden=false;
@@ -117,7 +120,7 @@ export function workbench(root,lang){
     if(val!=='')(k==='lo'||k==='hi'?range:filters)[k]=['speed','direction','behavior'].includes(k)?val:Number(val);
    }
    if(!scenes.length||(range.lo??0)>(range.hi??Infinity)){$('sferror').textContent='请勾选场景，并核对帧段。';return}
-   form.close();config={range,filters,categories};start(['sampling','temporal','slices'].includes(tab)?tab:'overview').catch(fail);
+   form.close();config={road:config.road,range,filters,categories};start(['sampling','temporal','slices','road','boundary','replay'].includes(tab)?tab:'overview').catch(fail);
   };
   form.showModal();
  }
@@ -136,7 +139,7 @@ export function workbench(root,lang){
     const rows=[],keys=available();
     for(const [i,d] of keys.entries()){
      if(t!==seq)return;
-     rows.push(await calculate(d,{},(label,v)=>status(names[d]+'　'+label,(i*100+v)/keys.length)));
+     rows.push(await calculate(d,{road:config.road},(label,v)=>status(names[d]+'　'+label,(i*100+v)/keys.length)));
     }
     if(t!==seq)return;
     result={...compare(rows,cat,minimum),rows};
@@ -163,8 +166,15 @@ export function workbench(root,lang){
    const token=rev;await makeReport(body,current,result,call,privateData[ds],()=>token===rev,active);
   }else if(multi){
    body.innerHTML=compareCharts(result);
+   }else if(tab==='replay'){
+   const token=rev;
+   body.innerHTML='<p class="sempty">准备回放…</p>';
+   const [{replay},frames]=await Promise.all([import('./scan-player.js?v=122401'),call({kind:'timeline'})]);
+   if(token!==rev)return;
+   player=replay(body,current,frames,manifest(ds),models[ds],privateData[ds],call,ev=>{frameData=ev;rev++;agent.refresh()});
+   await player.ready;
   }else if(tab==='queue')return showQueue(query,index);
-  else body.innerHTML=({overview,slices,temporal,sampling})[tab](current);
+  else body.innerHTML=({overview,slices,temporal,sampling,road:routePage,boundary:boundaryPage})[tab](current);
   lang();agent.refresh();
  }
  async function showQueue(q,i=0){
@@ -181,11 +191,17 @@ export function workbench(root,lang){
   lang();agent.refresh();
  }
  async function seek(frame){
+  if(player)return player.seek(frame);
   const draw=++drawSeq;rev++;
   const ev=await call({kind:'frame',...query,index,frame});
   if(draw!==drawSeq||!$('sdetail'))return;
+  if(ev.road&&!frameData)Object.assign(cam,{top:true,yaw:0});
   frameData=ev;paint?.observer?.disconnect();paint=null;
   $('sdetail').innerHTML=view(ev,mode,!!privateData[ds]);agent.refresh();lang();
+  if($('salign')){
+   $('salign').setAttribute('aria-pressed',String(cam.align!==false));
+   $('salign').onclick=()=>{cam.align=cam.align===false;$('salign').setAttribute('aria-pressed',String(cam.align));paint?.draw()};
+  }
   $('sfocus').onclick=()=>{cam.focus=!cam.focus;cam.px=cam.py=0;cam.zoom=1;paint?.draw()};
   $('sbev').onclick=()=>{cam.top=!cam.top;cam.yaw=cam.top?0:.23;paint?.draw()};
   paintProof($('spoints'),ev,privateData[ds],cam,mode,true).then(v=>{
@@ -198,15 +214,15 @@ export function workbench(root,lang){
   const pack=await openPack(file),key=pack.m.dataset;
   stop();privateData[key]={...pack,file,id:++packID};
   if(key==='waymo')dict.waymo=pack.m;
-  ds=key;models[key]=pack.m.default;config={};agent.clear();
-  await start();
+  ds=key;models[key]=pack.m.default;config={};agent.clear();if(openPlayer)multi=false;loaded=true;
+  const auto=openPlayer&&pack.geometry;openPlayer=false;await start(auto?'replay':'overview');
  }
  function needPrivate(){
   $('sds').value=ds;status('Waymo 完整数据保留在本机。请在文件选择器打开 .dascan。');
   $('slocal').click();
  }
- async function drill(d,g){
-  const j=multi?available()[d]:ds,c=manifest(j).names.indexOf(multi?canonical(j,cat):current.sampling.category);
+ async function drill(d,g,forced){
+  const j=multi?available()[d]:ds,c=forced??manifest(j).names.indexOf(multi?canonical(j,cat):current.sampling.category);
   const prior=multi?{}:config;
   const i=g<0?-1-g:Math.floor(g/6),z=g%6;
   const cuts=[0,10,20,30,40,50,70],bins=[0,5,10,20,50,100],filters={};
@@ -217,7 +233,7 @@ export function workbench(root,lang){
   const old=prior.filters||{};
   for(const k of ['near','points'])if(old[k]!=null)filters[k]=Math.max(filters[k]??0,old[k]);
   for(const k of ['far','maxPoints'])if(old[k]!=null)filters[k]=Math.min(filters[k]??Infinity,old[k]);
-  multi=false;ds=j;config={range:prior.range||{},categories:[c],filters:{...old,...filters}};await start();
+  multi=false;ds=j;config={road:prior.road,range:prior.range||{},categories:[c],filters:{...old,...filters}};await start();
   if(current&&g!==99){
    await showQueue(listQuery(current.counts.complete?'complete':'any'));
    status('当前格 '+fmt(current.cohort.observations)+' 次观测，'+fmt(current.cohort.allMissed)+' 次全漏。'+(!current.counts.complete?'没有符合片段长度的全漏，已切到任一漏分清单。':'连续全漏观测按实例合并为片段，遵循所选最短帧数。'));
@@ -231,18 +247,50 @@ export function workbench(root,lang){
   multi=next.multi;cat=next.cat||cat;config=next.config||{};
   await start();
  }
+ async function anchorCase(p){
+  const sample=await call({kind:'anchor',...p});
+  current.counts.anchor=1;current.examples.anchor=[sample];
+  await showQueue(listQuery('anchor'));if(p.frame!=null)await seek(p.frame);
+ }
+ async function reverseCells(){
+  if(current.reverse)return;
+  const t=seq;busy(true);status('核对全帧环境误报点和路径…',1);
+  try{
+   const r=await call({kind:'reverse'});
+   if(t!==seq)return;
+   current.reverse=r.reverse;current.counts.ghost=r.reverse.groups;current.examples.ghost=r.examples;
+   status();
+  }finally{if(t===seq)busy(false)}
+ }
  async function handle(e){
-  const b=e.target.closest('button');if(!b||locks||b.closest('#sagent,#sfilters'))return;
+  const b=e.target.closest('button');if(!b||locks||b.closest('#sagent,#sfilters,#sjroot'))return;
   const d=b.dataset,k=b.id;
   if(d.doc||d.sview){
    await show(d.doc?'report':d.sview);return;
   }
+  if(k==='rapply'||k==='rapply2'){
+   const o={...current.road.opts};
+   for(const name of (k==='rapply2'?['cut','span']:['seconds','width','target'])){
+    const el=$('r'+name);if(el)o[name]=Number(el.value);
+   }
+   config.road=settings(o);return start(tab);
+  }
+  if(k==='ropen')return anchorCase({scene:$('rascene').value.trim(),uid:$('rauid').value.trim(),anchor:$('rastart').valueAsNumber});
+  if(d.anchor){
+   const [scene,uid,first,frame]=d.anchor.split('/');
+   config={road:current.road.opts,range:{scenes:[scene]}};
+   await start('road');return anchorCase({scene,uid,anchor:+first,frame:+frame});
+  }
+  if(k==='rreverse'){await reverseCells();return show('road')}
+  if(d.brange!=null){$('rcell').innerHTML=cellDetail(current,+d.brange);return}
+  if(d.bcase!=null)return drill(null,+d.bcase,current.boundary.c);
   if(d.cell!=null)return drill(null,+d.cell);
   if(d.drill!=null)return drill(+d.drill,+d.bin);
   if(d.queue||d.rule){
    await showQueue(d.rule?listQuery(+d.rule===17?'any':'raw',+d.rule):listQuery(d.queue),+d.index||0);
    $('snav').scrollIntoView();return;
   }
+  if(k==='sfindid'){const uid=$('suid').value.trim();if(!uid)throw Error('请输入实例编号。');return showQueue(query,await call({kind:'locate',...query,uid}))}
   if(d.pick!=null)return showQueue(query,+d.pick);
   if(d.seek!=null||k==='sprev'||k==='snext')return seek(d.seek!=null?+d.seek:frameData.current.frame+(k==='sprev'?-1:1));
   if(d.save){
@@ -255,7 +303,7 @@ export function workbench(root,lang){
   if(k==='sscenes'||k==='sfilter')return filters();
   if(k==='ssingle'||k==='smulti'){multi=k==='smulti';return start()}
   if(k==='sreset'){config={};return start()}
-  if(k==='sgo')return start(['sampling','temporal','slices'].includes(tab)?tab:'overview');
+  if(k==='sgo')return start(['sampling','temporal','slices','road','boundary','replay'].includes(tab)?tab:'overview');
   if(k==='sclose'){
    stop();for(const d of Object.keys(privateData)){delete privateData[d];models[d]=dict[d].default}
    delete dict.waymo;ds='nuscenes';config={};multi=false;agent.clear();return start();
@@ -265,7 +313,7 @@ export function workbench(root,lang){
   const el=e.target,k=el.id;
   if(k==='slocal'&&el.files[0]){const f=el.files[0];el.value='';return archiveImport(f)}
   if(k==='sds'){if(!dict[el.value])return needPrivate();ds=el.value;config={};return start()}
-  const steady=()=>['slices','sampling','temporal'].includes(tab)&&!multi?tab:'overview';
+  const steady=()=>['slices','sampling','temporal','road','boundary','replay'].includes(tab)&&!multi?tab:'overview';
   if(k==='smodel'||el.dataset.model){models[el.dataset.model||ds]=+el.value;return start(steady())}
   if(k==='sclass'){if(+el.value!==-2)config.categories=+el.value>=0?[+el.value]:[];return start(steady())}
   if(k==='scommon'||k==='sminimum'){
@@ -281,8 +329,16 @@ export function workbench(root,lang){
  root.addEventListener('click',e=>handle(e).catch(fail));
  root.addEventListener('change',e=>onChange(e).catch(fail));
  $('scancel').onclick=()=>{stop();busy(false);rev++;status('已取消，可重新选择归档。')};
- return {pause(){if(locks){stop();busy(false);loaded=false}rev++;resetView()},
+ return {pause(){diag?.pause();if(locks){stop();busy(false);loaded=false}rev++;resetView()},
  async open(key,pending){
+  const joint=key==='joint';
+  $('snormal').hidden=joint;$('sjroot').hidden=!joint;
+  if(joint){
+   const {jointPage}=await import('./joint-page.js?v=122401');
+   diag??=jointPage($('sjroot'));if(!$('sjroot').hidden)await diag.open();return;
+  }
+  openPlayer=key==='waymo-play';
+  if(openPlayer)key='waymo';
   if(!loaded){
    for(const k of ['nuscenes','semantickitti']){
     dict[k]=await cached('./archive/'+k+'/index.json');models[k]??=dict[k].default;
@@ -297,8 +353,8 @@ export function workbench(root,lang){
    $('snav').replaceChildren();$('sgrid').classList.remove('reporting');status();
    toolbar();agent.refresh();$('sscope').textContent='Waymo · 等待打开本机归档';
    $('scontrols').hidden=true;$('sreport').disabled=true;$('sagent').hidden=true;
-   $('sout').innerHTML=block('在浏览器读取本机 Waymo 归档',hint('使用右上角「打开本机归档」选择 .dascan。计数包可运行筛查，3D 包还可逐帧复核。文件不上传。')+'<a class="slink" href="#scan/nuscenes">查看公开验证归档 →</a>');return;
+   $('sout').innerHTML=block(openPlayer?'Waymo · 直接回放点云':'在浏览器读取本机 Waymo 归档',hint('用右上角「打开本机归档」选择 Waymo-5976-3D.dascan。可按场景及帧段连续播放和分析。只含计数的归档可筛查，无法显示点云。文件不上传。')+'<a class="slink" href="#scan/nuscenes">查看公开验证归档 →</a>');return;
   }
-  loaded=true;await start();if(pending)await agent.ask(pending.question);
+  loaded=true;await start(openPlayer?'replay':'overview');openPlayer=false;if(pending)await agent.ask(pending.question);
  }};
 }

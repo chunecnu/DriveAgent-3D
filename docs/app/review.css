@@ -1,0 +1,39 @@
+#dvscan :is(#snormal,#sjroot)[hidden],#dvscan #rpRef[hidden]{display:none!important}
+#dvscan .rjumps{margin:12px 0}
+#dvscan .rjumps>select{max-width:min(460px,100%)}
+#dvscan .rband{height:11px;display:flex;overflow:hidden;border-radius:3px;margin-top:15px}
+#dvscan .rkey{display:flex;gap:4px 14px;flex-wrap:wrap;font-size:12px;color:var(--da-mid);margin:10px 0}
+#dvscan .rkey b{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+#dvscan .rb0{background:#32887f}
+#dvscan .rb1{background:#7b98b0}
+#dvscan .rb2{background:#d2ac7d}
+#dvscan .rb3{background:#b2babc}
+#dvscan .rheat table{width:100%;min-width:565px;text-align:center;table-layout:fixed}
+#dvscan .rheat :is(th,td){padding:3px;text-align:center;border:0}
+#dvscan .rheat .rcell{display:block;width:100%;font-weight:650;font-variant-numeric:tabular-nums;background:color-mix(in srgb,#2f9086 var(--mix),var(--paper));border:1px solid transparent;color:var(--ink);border-radius:3px;padding:6px 0}
+#dvscan .rheat .rcell:hover{border-color:var(--accent)}
+#dvscan .rheat .rcell small{display:block;color:var(--ink);font-weight:400;font-size:11px}
+#dvscan .rnote{margin:12px 0;padding:10px 14px;border-left:3px solid #458d86;background:color-mix(in srgb,#458d86 6%,var(--paper));font-size:13px}
+#dvscan .rnote .srow{margin-top:7px}
+#dvscan .srow label :is(input,select){margin-left:6px}
+#dvscan .srow input[type=number]{max-width:100px}
+#dvscan #rpSlider{flex:1;min-width:130px;accent-color:var(--accent)}
+#dvscan .rplayer{height:clamp(360px,48vh,735px)}
+#dvscan .rplayer canvas{display:block;width:100%;height:100%;touch-action:none}
+#dvscan .rplayer #rpReset{background:#16333a;color:white}
+#dvscan #rpStatus{font-size:13px;color:var(--da-mid);overflow-wrap:anywhere}
+#dvscan #snav span{flex-basis:100%;padding:0 0 6px 8px}
+#dvscan :is(.splate,.scloud) canvas{touch-action:none}
+@media print{
+ #dvscan #sprint .rheat table{min-width:0}
+ #dvscan #sprint .rheat td{padding:1px}
+ #dvscan #sprint .rheat .rcell{padding:3px 0}
+ #dvscan #sprint .rnote{font-size:11px}
+}
+#dvscan .rwide{grid-column:1/-1}
+#dvscan .rwide:empty{display:none}
+#dvscan .rtriptych{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}
+#dvscan .rnote :is(input,select){border-radius:5px;background:var(--paper);padding:5px 8px;border:1px solid var(--line);max-width:100%}
+#dvscan .rnote summary{cursor:pointer}
+#dvscan .rnote .srow{margin-top:12px}
+@media print{@page{margin:14mm 13mm 17mm;@bottom-right{content:counter(page) " / " counter(pages);font:10px Arial;color:#4e636b}}}

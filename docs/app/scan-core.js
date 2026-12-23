@@ -27,7 +27,7 @@ export function oneCase(a,e){
  return {...d,...(e.path?{path:e.path,gate:e.gate}:{}),focusGT:v.gt,focusHits:v.tp,focusFN:v.fn,focusRecall:v.recall,
   wrong:pred.slice(0,4),speed:r?.[8]??null,distance:r?+Math.hypot(r[4],r[5]).toFixed(3):null,
   closing:r?.[9]??null,behavior:r?a.tags(r).map(k=>tagName[k]||k):[],
-  ...(e.recovery?{recovery:e.recovery}:{}),...(e.pair?{pair:e.pair}:{}),
+  ...(e.recovery?{recovery:e.recovery}:{}),...(e.pair?{pair:e.pair}:{}),...(e.ghost?{ghost:e.ghost}:{}),
   ...(e.sustained!=null?{priority:levels[e.priority],exposure_s:e.exposure>=0?+e.exposure.toFixed(4):null}:{})};
 }
 function globalCounts(a,ids,categories,stat){
