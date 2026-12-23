@@ -37,3 +37,62 @@
 #dvscan .rnote summary{cursor:pointer}
 #dvscan .rnote .srow{margin-top:12px}
 @media print{@page{margin:14mm 13mm 17mm;@bottom-right{content:counter(page) " / " counter(pages);font:10px Arial;color:#4e636b}}}
+#dvscan .jgrid{display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,24%,410px);gap:16px;align-items:start}
+#dvscan .jgrid>div{min-width:0}
+#dvscan #jform{padding:12px 16px 8px;margin-bottom:10px}
+#dvscan #jform .jshort{margin-top:9px;gap:14px;font-size:13px;border-top:1px solid var(--line);padding-top:7px}
+#dvscan .jshort p{margin:0}
+#dvscan #jadvanced{padding:10px 0}
+#dvscan :is(#suid,#juid,#jnum,#rascene,#rauid,#rastart){background:var(--paper);color:var(--ink);padding:6px 10px;border:1px solid var(--line);border-radius:5px}
+#dvscan #jstatus{font-size:13px;color:var(--accent);margin:6px 0}
+#dvscan #jnav{border-bottom:1px solid var(--line);gap:5px;margin:0 0 12px}
+#dvscan #jnav button{border-radius:0;border-bottom:2px solid transparent;background:transparent}
+#dvscan #jnav button[aria-pressed=true]{border-color:var(--accent)}
+#dvscan #jagent{position:sticky;top:10px;height:clamp(460px,calc(100vh - 245px),775px);display:flex;flex-direction:column;gap:10px;padding:16px}
+#dvscan #jagent p{font-size:11px;margin:0}
+#dvscan #jlog{flex:1;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;border-top:1px solid var(--line);padding:6px 0;overscroll-behavior:contain}
+#dvscan #jlog>div{padding:10px 5px}
+#dvscan #jlog .jme{margin-left:24px;background:var(--da-bg);border-radius:7px;padding:9px 12px}
+#dvscan #jlog pre{font-size:11px;white-space:pre-wrap}
+#dvscan #jasktips button{display:block;font-size:13px;width:100%;padding:6px 0;border-top:1px solid var(--line)}
+#dvscan #jprompt{resize:vertical;width:100%;margin-bottom:5px;background:var(--da-bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:9px}
+#dvscan .jbars{display:grid;gap:10px 22px;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));margin:20px 0}
+#dvscan .jbars>div>b{display:block;margin-bottom:8px}
+#dvscan .jbar{font-variant-numeric:tabular-nums;display:grid;grid-template-columns:28px minmax(40px,1fr) 55px;align-items:center;gap:8px;margin:5px 0;font-size:12px}
+#dvscan .jbar i{display:block;background:var(--da-bg);height:10px;border-radius:2px;overflow:hidden}
+#dvscan .jbar u{display:block;height:100%;background:#7f94ac}
+#dvscan .jbar+.jbar u{background:#36877e}
+#dvscan .jbar b{text-align:right}
+#dvscan .jmatrix{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#dvscan .jmatrix span{flex:1;min-width:105px;background:var(--da-bg);padding:7px 12px;border-radius:5px;font-size:13px}
+#dvscan .jmatrix span:nth-child(3){background:color-mix(in srgb,#cd8850 16%,var(--paper))}
+#dvscan .jmatrix b{display:block;font-size:18px}
+#dvscan .jpics{display:flex;gap:8px;width:100%;margin:10px 0}
+#dvscan .jpics>*{width:0;min-width:0;flex:1;aspect-ratio:1.45;object-fit:contain;display:block;background:#11242b;border-radius:5px}
+#dvscan .jpics>*:only-child{max-height:430px}
+#dvscan .jtrace{display:flex;gap:6px;overflow:auto;padding:7px 0;margin-top:6px}
+#dvscan .jtrace>*{display:flex;flex-direction:column;align-items:center;min-width:max-content;white-space:nowrap;gap:2px;font-variant-numeric:tabular-nums;font-size:12px}
+#dvscan .jtrace button[aria-pressed=true]{border:1px solid var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--paper))}
+#dvscan .jgrid.jreporting{display:block}
+#dvscan .jreporting #jagent{display:none}
+#dvscan .jrtools{justify-content:end;margin-bottom:10px}
+#dvscan #jpaper{max-width:1090px;margin:auto;padding:clamp(15px,3vw,48px);background:var(--paper);border:1px solid var(--line)}
+#dvscan #jpaper .sblock{padding:16px 0;border:0;border-top:1px solid var(--line);border-radius:0}
+#dvscan #jpaper .jtrace{flex-wrap:wrap;overflow:visible}
+#dvscan #jpaper .jtrace span{padding:4px 7px;background:var(--da-bg)}
+#dvscan #jpaper p{overflow-wrap:anywhere}
+#dvscan #jtoc{display:flex;flex-wrap:wrap;gap:16px;margin:18px 0}
+#dvscan #jpaper :is(a,footer){font-size:13px;color:var(--accent)}
+#dvscan #jpaper footer{text-align:right}
+@container(max-width:1080px){#dvscan .jgrid{grid-template-columns:minmax(0,1fr)}#dvscan #jagent{height:500px;position:static}}
+@media print{
+ #dvscan :is(#jform,#jnav,.jrtools,#jagent,#jstatus){display:none!important}
+ #dvscan #jpaper{padding:0;margin:0;border:none;font-size:12px}
+ #dvscan #jpaper :is(.jbars,.jpics,.sblock,.jtrace,.jmatrix){break-inside:avoid}
+ #dvscan #jpaper .schapter{break-before:auto}
+ #dvscan #jpaper .sblock{margin:0;padding:10px 0}
+ #dvscan #jpaper :is(td,th){padding:5px 4px;font-size:10px}
+ #dvscan #jpaper .jbars{grid-template-columns:1fr 1fr 1fr}
+ #dvscan #jpaper .snote{font-size:11px}
+ #dvscan #jpaper .skpis{margin:9px 0;padding:10px}
+}

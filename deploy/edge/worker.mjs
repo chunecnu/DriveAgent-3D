@@ -35,6 +35,14 @@ const scanFields={
  speed:catalog.speed,behavior:catalog.behavior,direction:catalog.direction,front:catalog.front
 };
 const scanTool={...tool,name:'inspect_archive',description:'全量筛查工作区。指定实例用 uid（前缀），按指定帧重建路径用 anchor=起始帧、frame=定位帧，明确要求时间窗口时不要截断场景。查清单内实例不填 anchor。路径带分析 road，未来 seconds 秒、半宽 width 米；能力边界或门槛敏感性 boundary，目标点级召回百分数 target，试验门槛每帧最少点数 cut、持续秒 span，不作 points 筛选。连续点云回放 replay。打开清单仍用 queue，时长敏感 sensitive、环境误报网格 ghost，路径内 path、时差接近 timely、短时 short、外 outside、投影不可用 unavailable、仅路径 onlyPath、同时持续 both、仅持续且可投影 onlyOld、带内成功 control、恢复后进入 recovered、首次在带内 initial、先后通过 apart、调整门槛新增 added 移出 removed 保留 retained。跨数据集/传感器采样对照 compare (dataset=multi)，单库综合分析 overview，要求导出图文报告 report，排行检索、打开第几条或换一个案例 queue，追问当前目标、切帧、前后帧 frame。只填明确提出的新条件，省略沿用本轮界面。问抽帧复核、采样、分组、测评全面结果且没有指定案例时，用当前模式的 overview 或 compare。对比多库按各库页面当前模型，模型省略。跨库询问某格时填写该格距离下限 near、上限 far、点数下限 points、上限 maxPoints。切帧或追问当前帧时，action=frame，不再填写历史筛选条件。换库填 dataset；仅明确清空条件 reset=true，全部场景帧段 scope=all，全部类 allClasses=true。不要把历史的类别和实例自动加到新查询。类别名英文，第二个类别 also。距离水平米，点数按每帧单目标，minSpeed/maxSpeed 是速度数值 m/s。list: events 重叠区间归并的事件，motion 低于50%，severity 不高于50%，sustained 持续错入环境，complete 完全漏分，any 任一漏分，common 多模型全部判环境，recovery 疑似遮挡恢复，raw 原始规则诊断片段，pairs 全帧错分对，frames 场景排名，joint 距离速度密度。连续 N 帧全漏使用 complete 和 minFrames。打开具体记录用 rank 从1开始，列出排序结果不打开用 limit，切帧 relative=1 或 -1，指定帧用 frame。',parameters:{type:'object',properties:scanFields,required:['action'],additionalProperties:false}};
+const jointFields={
+ action:strings('summary','track','tail','case','frame','report','out_of_scope'),scene:catalog.scene,category:catalog.category,uid:catalog.uid,
+ topic:strings('added','fixed','persistent','pair','failure','miss','wrong','fp','dup','position','yaw','confused','blind','segOnly','segDrop','lost','gain','switch','gap','late','confirm','absent','all'),
+ frame:scanFields.frame,rank:catalog.rank,relative:catalog.relative,lo:scanFields.first,hi:scanFields.last,order:strings('risk','time'),
+ reset:{type:'boolean'},v:{type:'integer',enum:[0,1]},history:strings('cold','full'),neighbor:strings('near','far'),
+ near:num,far:num,minSpeed:num,maxSpeed:num,points:scanFields.points,maxPoints:scanFields.maxPoints
+};
+const jointTool={...tool,description:'仅 nuScenes LitePT-S 联合诊断。summary 比较整体，track 冻结单帧检测只比较关联，tail 长尾组合，case 查找定位，frame 当前案例及相邻帧追问，report 出报告。只填新条件，清空 reset。v 单帧0 多帧1。category 英文检测类，uid 前缀，scene 如 scene-0524，frame 要查看的帧，切相邻帧 relative=±1，lo/hi 帧段，rank 从1。near/far 水平距离，neighbor=near 同类6米内，far 更远。history 冷启动 cold/满历史 full。topic 固定检测换号 added新增 fixed消除 persistent持续 pair全对，常规 failure漏框或低召回 miss漏框 wrong异类 fp误报 dup重复 position定位误差 yaw朝向 confused有框但低召回 blind漏框且低召回 segOnly语义好漏框 segDrop多帧语义退化 lost多帧新增漏框 gain恢复检出 switch相邻换号 gap断裂恢复 late建轨延迟 confirm未确认 absent未建轨 all全部真值。',parameters:{type:'object',properties:jointFields,required:['action'],additionalProperties:false}};
 export const month=(now=Date.now())=>new Date(now+8*3600000).toISOString().slice(0,7);
 const enc=new TextEncoder();
 function status(message,code=400){return Object.assign(new Error(message),{status:code})}
@@ -69,13 +77,13 @@ function textField(v,cap){if(typeof v!=='string'||!v.trim()||v.length>cap)throw 
 async function ask(env,user,body){
  if(!env.OPENAI_API_KEY)throw status('offline',503);
  const phase=body.phase,scanMode=body.workspace==='scan';
- const selectedTool=scanMode?scanTool:body.workspace==='studio'?studioTool:tool;
+ const selectedTool=body.workspace==='joint'?jointTool:scanMode?scanTool:body.workspace==='studio'?studioTool:tool;
  const fields=selectedTool.parameters.properties;
  if(!['plan','answer'].includes(phase))throw status('phase');
  const question=textField(body.question,900),context=textField(body.context,3800);
  const history=typeof body.history==='string'?body.history.slice(-1500):'';
  const payload={model:MODEL,store:false,service_tier:'default',truncation:'disabled',reasoning:{effort:'low'},max_output_tokens:phase==='plan'?650:1500,
- instructions:instructions+(scanMode?'实驶路径只表示回顾性的空间和时间接近，禁止宣称实际碰撞。能力边界只针对当前支持的样本。全量筛查根据已载入的归档计算，完整范围数值不由展示的案例外推。单独说明全帧与实例筛选口径。跨库采样间隔为标注帧间隔，绝不是雷达原生扫描频率。禁止以相关性证明传感器因果、以真值点稀少证明遮挡、或跨库平均mIoU。对比先列各库实际数据，再给可验证假设。使用工具返回的匹配范围和样本量，无共同支撑则说明不足。':'')+(phase==='plan'?'本轮只调用一次工具。使用给定档案可用的英文类别与模型。':'本轮只解释已返回结果。先说直接结论，若证据含 grid，网页将在回答下方附上全部分组并单列低样本量组，只需概述观测数、命中、总体全漏率、点级召回率、非空及小样本组数并举两三个例子，禁止重复整个表。其他逐项要求应完整列举，其他情况最多列三条量化证据，必要时给出验证方法。可靠性不足就说明，不编造结果。不声称已经执行工具以外的操作。'),
+ instructions:instructions+(body.workspace==='joint'?'严格区分官方验证摘要、2米诊断匹配和1米冻结检测汽车配对；关联对照不归因于多帧输入，检测语义差异不可单归因历史，ID只在同列跨帧比较。':'')+(scanMode?'实驶路径只表示回顾性的空间和时间接近，禁止宣称实际碰撞。能力边界只针对当前支持的样本。全量筛查根据已载入的归档计算，完整范围数值不由展示的案例外推。单独说明全帧与实例筛选口径。跨库采样间隔为标注帧间隔，绝不是雷达原生扫描频率。禁止以相关性证明传感器因果、以真值点稀少证明遮挡、或跨库平均mIoU。对比先列各库实际数据，再给可验证假设。使用工具返回的匹配范围和样本量，无共同支撑则说明不足。':'')+(phase==='plan'?'本轮只调用一次工具。使用给定档案可用的英文类别与模型。':'本轮只解释已返回结果。先说直接结论，若证据含 grid，网页将在回答下方附上全部分组并单列低样本量组，只需概述观测数、命中、总体全漏率、点级召回率、非空及小样本组数并举两三个例子，禁止重复整个表。其他逐项要求应完整列举，其他情况最多列三条量化证据，必要时给出验证方法。可靠性不足就说明，不编造结果。不声称已经执行工具以外的操作。'),
  input:JSON.stringify({question,context,history,...(phase==='answer'?{archiveEvidence:textField(body.evidence,19500)}:{})})};
  if(phase==='plan')Object.assign(payload,{tools:[selectedTool],tool_choice:'required',parallel_tool_calls:false});
  // Input-byte ceiling is intentionally conservative and includes schema and framing overhead.

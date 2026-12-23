@@ -29,9 +29,11 @@ global.fetch=async(url,options)=>{
  assert.equal(url,'https://api.openai.com/v1/responses');
  const p=JSON.parse(options.body);sent++;
  assert.equal(p.model,'gpt-6.3-astra');assert.equal(p.store,false);
- const scan=Object.hasOwn(p.tools[0].parameters.properties,'minSpeed');
+ const fields=p.tools[0].parameters.properties,scan=Object.hasOwn(fields,'cut'),joint=Object.hasOwn(fields,'topic');
+ if(scan)assert.ok(fields.action.enum.includes('road')&&fields.list.enum.includes('added'));
+ if(joint)assert.ok(fields.topic.enum.includes('lost')&&fields.action.enum.includes('track'));
  if(scan)assert.ok(p.tools[0].parameters.properties.dataset.enum.includes('waymo'));
- const args=scan?{action:'compare',dataset:'multi',category:'pedestrian'}:{action:'neighbors'};
+ const args=joint?{action:'case',topic:'added',v:1,uid:'f9c646dc',frame:34}:scan?{action:'compare',dataset:'multi',category:'pedestrian'}:{action:'neighbors'};
  return Response.json({model:p.model,output:[{type:'function_call',name:'inspect_archive',arguments:JSON.stringify(args)}],usage:{input_tokens:100,output_tokens:5}});
 };
 const body={phase:'plan',question:'Which frame?',context:'{}',model:'not_allowed',url:'https://example.com/'};
@@ -40,7 +42,9 @@ assert.equal(res.status,200);assert.equal((await res.json()).plan.action,'neighb
 assert.equal(db.prepare('select used from balance').get().used,1001500);
 const scanReply=await request('agent',{...body,workspace:'scan'});
 assert.equal((await scanReply.json()).plan.dataset,'multi');
-for(let i=0;i<14;i++)assert.equal((await request('agent',body)).status,200);
+const jointReply=await request('agent',{...body,workspace:'joint'});
+assert.equal((await jointReply.json()).plan.topic,'added');
+for(let i=0;i<13;i++)assert.equal((await request('agent',body)).status,200);
 assert.equal((await request('agent',body)).status,429);
 assert.equal(sent,16);
 console.log('PASS origin / authenticated ledger / input caps / model / monthly cap / per-minute limits / accounting / month rollover');
