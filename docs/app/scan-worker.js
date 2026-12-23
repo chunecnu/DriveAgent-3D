@@ -1,5 +1,5 @@
 import {load} from './archive.js?v=122306';
-import {scan,evidence,oneCase} from './scan-core.js?v=122306';
+import {scan,evidence,oneCase} from './scan-core.js?v=122312';
 import {equivalents,acquisition,canonical} from './scan-compare.js?v=122306';
 import {openPack} from './scan-pack.js?v=122306';
 
@@ -69,8 +69,10 @@ async function dispatch(p,notify){
  const upper=run.ids.findLast(f=>f<=last&&a.frames[f][0]===a.frames[e.f][0]);
  const f=p.frame==null?e.f:lower+p.frame-a.frames[lower][1];
  if(f<lower||f>upper||!Number.isInteger(f))throw Error('指定帧不在当前案例与前后两帧内。');
- const data=evidence(a,e,f);
- const track=a.track(f,e.c,e.id).filter(r=>Math.abs(r[0]-f)<=25).map(r=>r.slice(0,7));
+ const data=evidence(a,e,f,lower,upper);
+ // Keep the trajectory inside the selected scene and frame interval, even for a single-frame query.
+ const track=a.track(f,e.c,e.id).filter(r=>Math.abs(r[0]-f)<=25&&
+  a.frames[r[0]][0]===a.frames[f][0]&&run.ids.includes(r[0])).map(r=>r.slice(0,7));
  return {...data,first:a.frames[lower][1],last:a.frames[upper][1],track,f,c:e.c,id:e.id,
   rawCount:a.frames[f][3],mi:a.mi,meta:{names:a.m.names,models:a.m.models},ds:a.ds};
 }

@@ -33,7 +33,7 @@ export function workbench(root,lang){
  };
  const call=(p,progress=status)=>{
   if(!worker){
-   worker=new Worker(new URL('./scan-worker.js?v=122306',import.meta.url),{type:'module'});
+   worker=new Worker(new URL('./scan-worker.js?v=122312',import.meta.url),{type:'module'});
    worker.onmessage=({data:{id,label,value,data,error}})=>{
     const job=waiting.get(id);if(!job)return;
     if(label)return job.progress(label,value);

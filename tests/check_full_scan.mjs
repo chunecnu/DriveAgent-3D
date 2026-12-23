@@ -59,6 +59,10 @@ for(const ds of Object.keys(expected)){
   assert.throws(()=>scan(a,{range:{scenes:['missing']}}));
   assert.throws(()=>scan(a,{filters:{near:30,far:20}}));
   const filtered=scan(a,{categories:[c],filters:{near:20,far:30,points:11,maxPoints:20}});
+  const item=lists.complete.find(e=>e.b-e.a>=3&&e.c===c);
+  const f=item.a+1;
+  assert.ok(evidence(a,item,f).frames.length>1);
+  assert.deepEqual(evidence(a,item,f,f,f).frames.map(row=>row[0]),[a.frames[f][1]]);
   const bin=s.acquisition.pedestrian.cells[14];
   assert.equal(filtered.summary.cohort.observations,bin.n);
   assert.equal(filtered.summary.cohort.allMissed,bin.miss);

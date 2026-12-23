@@ -176,10 +176,10 @@ export function scan(a,input,notify=()=>{}){
   counts:Object.fromEntries(Object.entries(lists).map(([k,v])=>[k,v.length]))};
  return {summary,lists,ids};
 }
-export function evidence(a,e,f=e.f){
+export function evidence(a,e,f=e.f,lower=0,upper=a.m.count-1){
  const v=a.one(f,e.c,e.id);
  const frames=[];
- for(let i=Math.max(e.a-2,f-8,0);i<=Math.min(a.m.count-1,Math.min(e.b+2,f+8));i++){
+ for(let i=Math.max(e.a-2,f-8,lower);i<=Math.min(upper,e.b+2,f+8);i++){
   if(a.frames[i][0]!==a.frames[f][0])continue;
   const r=a.one(i,e.c,e.id);frames.push([r.frame,r.gt??null,r.tp??null,r.recall??null]);
  }
