@@ -71,7 +71,8 @@ def bake(ds,dest):
                 # Class switches depend on model, never reuse default-model tags.
                 mask=sum(1<<tags.setdefault(tag,len(tags)) for tag in sorted(v['tags']-{'confusion'}))
                 idx=refs[lookup[v['scene'],v['n']],c,v['uid']]
-                objects[idx][8:]=[rounded(v['speed']),rounded(v['closing']),mask,v['state'],v['ego']]
+                objects[idx][8:]=[rounded(v['speed']),rounded(v['closing']),mask,v['state'],v['ego'],
+                                 rounded(v['z']),rounded(v['longitudinal']),rounded(v['lateral']),v['quality']]
     assert len(tags)<31
     save(out/'objects.dap',dict(uids=list(uids),tags=list(tags),rows=objects))
     del refs,objects,ctx,neighbors

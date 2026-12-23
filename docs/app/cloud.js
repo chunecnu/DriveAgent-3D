@@ -1,5 +1,6 @@
 function disagree(cloud,i,value){for(let j=5;j<cloud.length;j++)if(cloud[j][i]!==value)return true;return false}
-import {get,fmt} from './archive.js';
+import {aligned} from './analysis.js?v=122301';
+import {get,fmt} from './archive.js?v=122301';
 const host='https://driveagent-lidar.driveagent-3d.workers.dev/';
 const lru=new Map();
 function fetchPack(url,binary){
@@ -33,24 +34,27 @@ export async function points(a,f,full){
  if(full&&pts[0].length!==a.frames[f][3])throw Error('点数校验失败');
  return pts;
 }
-const colors=['#53cbbb','#ffb37d','#66bfea','#f5958e','#e1c258','#c9abea','#e589b3','#a5d5ed','#c1a2e7','#7d9af1','#659795','#778a9a','#9baca6','#bda78b','#7798ae','#92bc84','#9abf82','#c4ab74','#ffdb93'];
-const cls=['car','truck','bus','pedestrian','bicycle','motorcycle','construction_vehicle','traffic_cone','barrier','trailer'];
+export const colors=['#53cbbb','#ffb37d','#66bfea','#f5958e','#e1c258','#c9abea','#e589b3','#a5d5ed','#c1a2e7','#7d9af1','#659795','#778a9a','#9baca6','#bda78b','#7798ae','#92bc84','#9abf82','#c4ab74','#ffdb93'];
+export const cls=['car','truck','bus','pedestrian','bicycle','motorcycle','construction_vehicle','traffic_cone','barrier','trailer'];
 export function camera(){return {yaw:.23,tilt:.64,zoom:1,px:0,py:0,focus:false,top:false}}
 export function controls(canvas,cam,paint){
  let down;
  canvas.oncontextmenu=e=>e.preventDefault();
- canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);down={x:e.clientX,y:e.clientY,p:e.button===2||e.shiftKey,...cam}};
+ canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);
+ if(cam.select){cam.box=[e.offsetX,e.offsetY,e.offsetX,e.offsetY];down={box:true};paint();return}
+ down={x:e.clientX,y:e.clientY,p:e.button===2||e.shiftKey,...cam}};
  canvas.onpointermove=e=>{
-  if(!down)return;
+  if(!down||down.box&&!cam.box)return;
+  if(down.box&&cam.box){cam.box[2]=e.offsetX;cam.box[3]=e.offsetY;paint();return}
   if(down.p){cam.px=down.px+e.clientX-down.x;cam.py=down.py+e.clientY-down.y}
   else{cam.yaw=down.yaw+(e.clientX-down.x)*.008;cam.tilt=Math.max(.08,Math.min(1.57,down.tilt+(e.clientY-down.y)*.006))}
   paint();
  };
  canvas.onlostpointercapture=()=>down=null;
  canvas.onwheel=e=>{e.preventDefault();cam.zoom=Math.max(.3,Math.min(40,cam.zoom*Math.exp(-.001*e.deltaY)));paint()};
- new ResizeObserver(paint).observe(canvas);
+ const ro=new ResizeObserver(paint);ro.observe(canvas);return ro;
 }
-export function draw(canvas,cam,{a,f,c,id,cloud,mode='diff',track=true,rawBoxes,layer='off',threshold=.3,classes=[],mi=a.mi,ref=-1}){
+export function draw(canvas,cam,{a,f,c,id,cloud,mode='diff',track=true,align=false,rawBoxes,layer='off',threshold=.3,classes=[],mi=a.mi,ref=-1,voxel=false}){
  const w=canvas.clientWidth||600,h=canvas.clientHeight||300,dpr=Math.min(devicePixelRatio||1,1.5);
  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
  const ctx=canvas.getContext('2d',{alpha:false});
@@ -67,12 +71,28 @@ export function draw(canvas,cam,{a,f,c,id,cloud,mode='diff',track=true,rawBoxes,
  if(!cloud){ctx.fillStyle='#cee3e3';ctx.textAlign='center';ctx.font='14px sans-serif';ctx.fillText('正在加载点云…',w/2,h/2);return}
  const [x,y,z,ids,gt]=cloud,p=cloud[5+mi],r=Math.min(2.2,1.15+scale/30),ordinal=row?.[3];
  const hot=[];
+ const rect=cam.box,stats={total:0,errors:0,pairs:{}};
+ const [x1,y1,x2,y2]=rect||[0,0,0,0];
  let color='';
  for(let i=0;i<x.length;i++){
   const u=ox+(A*x[i]+B*y[i])/100,v=oy+(C*x[i]+D*y[i]+E*z[i])/100+level*E;
   if(u<0||v<0||u>w||v>h)continue;
+  if(voxel){
+   if(mode==='all'){
+    if(gt[i]!==p[i]){hot.push([u,v,gt[i]===-1?'#f4ca63':'#ff805e']);continue}
+   }else if((mode==='gt'?gt[i]:p[i])<0)continue;
+  }
+  if(rect&&gt[i]>=0&&u>=Math.min(x1,x2)&&u<=Math.max(x1,x2)&&v>=Math.min(y1,y2)&&v<=Math.max(y1,y2)){
+   stats.total++;
+   if(p&&gt[i]!==p[i]){
+    stats.errors++;
+    const label=a.m.names[gt[i]]+' → '+a.m.names[p[i]];
+    stats.pairs[label]=(stats.pairs[label]||0)+1;
+   }
+  }
   let col;
-  if(mode==='gt'||mode==='pred')col=colors[mode==='gt'?gt[i]:p[i]]||'#45565e';
+  if(voxel&&mode==='all')col='#617379';
+  else if(mode==='gt'||mode==='pred')col=colors[mode==='gt'?gt[i]:p[i]]||'#45565e';
   else if(mode==='changed'){
    if(gt[i]>=0&&(ref>=0?p[i]!==cloud[5+ref][i]:disagree(cloud,i,p[i]))){
     hot.push([u,v,p[i]===gt[i]?'#53dbbd':'#f49c60']);continue;
@@ -93,7 +113,9 @@ export function draw(canvas,cam,{a,f,c,id,cloud,mode='diff',track=true,rawBoxes,
   let last=-2;
   for(const b of a.track(f,c,id)){
    if(Math.abs(b[0]-f)>25)continue;
-   ctx[last===b[0]-1?'lineTo':'moveTo'](...xy(b[4],b[5],.25));last=b[0];
+   const pt=align?aligned(b,a.frames[b[0]][4],a.frames[f][4]):[b[4],b[5],.25];
+   if(!pt)continue;
+   ctx[last>=0&&a.continuous(last,b[0])?'lineTo':'moveTo'](...xy(...pt));last=b[0];
   }ctx.stroke();
  }
  if(row&&!focus){
@@ -121,4 +143,8 @@ export function draw(canvas,cam,{a,f,c,id,cloud,mode='diff',track=true,rawBoxes,
  }
  ctx.fillStyle='#d6e5e7';ctx.font='11px sans-serif';ctx.textAlign='left';
  const m=scale>35?1:scale>8?5:10;ctx.fillText(m+' m',14,h-51);ctx.fillRect(14,h-45,scale*m,1);
+ if(rect){
+  ctx.strokeStyle='#c7f5eb';ctx.fillStyle='rgba(112,210,195,.12)';ctx.strokeRect(x1,y1,x2-x1,y2-y1);ctx.fillRect(x1,y1,x2-x1,y2-y1);
+  return stats;
+ }
 }

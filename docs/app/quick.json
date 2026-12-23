@@ -1,1 +1,290 @@
-[{"key": "compare", "ds": "nuscenes", "scene": "scene-0931", "cls": "pedestrian", "uid": "5cc27ac5ca6246f69a2f7512a68f8eca", "focus": 20, "lo": 9, "hi": 27, "title": "五组预测都漏掉了这名行人吗？", "spark": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 88]}, {"key": "rider", "ds": "semantickitti", "scene": "08", "cls": "bicyclist", "uid": "35", "focus": 3120, "lo": 3116, "hi": 3124, "title": "骑行者为何被错分为摩托车骑手？", "spark": [100, 100, 100, 100, 2, 100, 100, 100, 100]}, {"key": "recovery", "ds": "semantickitti", "scene": "08", "cls": "person", "uid": "38", "focus": 2341, "lo": 2333, "hi": 2349, "title": "疑似遮挡后，识别何时恢复？", "spark": [0, 0, 0, 0, 72, 0, 97, 31, 0, 0, 94, 100, 15, 0, 69, 100, 99]}, {"key": "crossing", "ds": "nuscenes", "scene": "scene-0016", "cls": "pedestrian", "uid": "86d5470233924662840e72e6925b554d", "focus": 14, "lo": 10, "hi": 18, "title": "只看到两个点，能确认行人横穿吗？", "spark": [0, 0, 0, 100, 0, 100, 100, 100, 100]}, {"key": "approach", "ds": "nuscenes", "scene": "scene-1066", "cls": "car", "uid": "25ed5ef5e9774cfc8748c60d8723b694", "focus": 38, "lo": 32, "hi": 40, "title": "接近自车时，轿车被分成了什么？", "spark": [100, 62, 100, 100, 0, 0, 0, 0, 0]}, {"key": "impact", "ds": "nuscenes", "scene": "scene-0564", "cls": "truck", "uid": "2cdff182c9d145be89dae4a14a8afe77", "focus": 29, "lo": 28, "hi": 30, "title": "哪些动静态错分应优先复核？", "spark": [0, 0, 0]}, {"key": "dedup", "ds": "semantickitti", "scene": "08", "cls": "person", "uid": "33", "focus": 3949, "lo": 3948, "hi": 3950, "title": "把重复片段归并为行人事件", "spark": [0, 0, 0]}, {"key": "pedestrian", "ds": "nuscenes", "scene": "scene-0931", "cls": "pedestrian", "uid": "5cc27ac5ca6246f69a2f7512a68f8eca", "focus": 24, "lo": 9, "hi": 27, "title": "同一行人连续 18 帧漏分", "spark": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 88]}]
+[
+ {
+  "key": "compare",
+  "ds": "nuscenes",
+  "scene": "scene-0931",
+  "cls": "pedestrian",
+  "uid": "5cc27ac5ca6246f69a2f7512a68f8eca",
+  "focus": 20,
+  "lo": 9,
+  "hi": 27,
+  "title": "五组预测都漏掉了这名行人吗？",
+  "spark": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   88
+  ],
+  "prompts": [
+   [
+    "对比当前同一行人在所有模型中的命中数，多久后恢复？",
+    "全验证集有多少行人片段在所有模型中都被分成环境？",
+    "导出图文分析报告"
+   ],
+   [
+    "Compare the hit counts for this pedestrian across every model. When do hits return?",
+    "Find all pedestrian spans mistaken for background by all models.",
+    "Prepare the report"
+   ]
+  ]
+ },
+ {
+  "key": "rider",
+  "ds": "semantickitti",
+  "scene": "08",
+  "cls": "bicyclist",
+  "uid": "35",
+  "focus": 3120,
+  "lo": 3116,
+  "hi": 3124,
+  "title": "骑行者为何被错分为摩托车骑手？",
+  "spark": [
+   100,
+   100,
+   100,
+   100,
+   2,
+   100,
+   100,
+   100,
+   100
+  ],
+  "prompts": [
+   [
+    "这名骑行者在当前帧错成了什么？请查一下前后各一帧，简短列出命中点数和结论。",
+    "把当前帧这名骑行者的漏分点按上、中、下分区统计。错误集中在局部，还是遍布整个目标？",
+    "保持当前案例，比较同类目标各速度档。哪档漏分比例最高，哪档漏点最多？"
+   ],
+   [
+    "What was this rider mistaken for? Compare the hit counts with the previous and next scans.",
+    "Compare upper, middle and lower misses. Is the error local or spread across the rider?",
+    "Compare all speed bands for this class. Which has the most misses and which the highest miss rate?"
+   ]
+  ]
+ },
+ {
+  "key": "recovery",
+  "ds": "semantickitti",
+  "scene": "08",
+  "cls": "person",
+  "uid": "38",
+  "focus": 2341,
+  "lo": 2333,
+  "hi": 2349,
+  "title": "疑似遮挡后，识别何时恢复？",
+  "spark": [
+   0,
+   0,
+   0,
+   0,
+   72,
+   0,
+   97,
+   31,
+   0,
+   0,
+   94,
+   100,
+   15,
+   0,
+   69,
+   100,
+   99
+  ],
+  "prompts": [
+   [
+    "请只查当前行人。疑似遮挡发生在哪一帧？真值点数由多少降到多少？点数恢复和模型稳定恢复之间相差多少秒？",
+    "请逐帧列出点数恢复后六帧的真值、命中和召回率。哪一帧才能确认恢复稳定？",
+    "保持当前案例，比较同类目标各速度档。哪档漏分比例最高，哪档漏点最多？"
+   ],
+   [
+    "For this pedestrian, when did the point count drop, by how much, and how long after it returned did stable recognition resume?",
+    "Show GT, hits and recall for six scans from point recovery. When is stable recovery confirmed?",
+    "Compare all speed bands for this class. Which has the most misses and which the highest miss rate?"
+   ]
+  ]
+ },
+ {
+  "key": "crossing",
+  "ds": "nuscenes",
+  "scene": "scene-0016",
+  "cls": "pedestrian",
+  "uid": "86d5470233924662840e72e6925b554d",
+  "focus": 14,
+  "lo": 10,
+  "hi": 18,
+  "title": "只看到两个点，能确认行人横穿吗？",
+  "spark": [
+   0,
+   0,
+   0,
+   100,
+   0,
+   100,
+   100,
+   100,
+   100
+  ],
+  "prompts": [
+   [
+    "结合当前目标的左右位置和连续轨迹，说明为什么入选横穿候选。列出当前帧目标速度、接近速度和错分去向，区分证据与推测。",
+    "前后各一帧的行人召回率如何？仅凭这一帧能确认横穿吗？",
+    "保持当前案例，比较同类目标各速度档。哪档漏分比例最高，哪档漏点最多？"
+   ],
+   [
+    "What lateral positions and track evidence suggest a crossing? Give speed, closing speed and confusion. Separate observations from hypotheses.",
+    "Compare recall with adjacent scans. Can one scan prove a crossing?",
+    "Compare all speed bands for this class. Which has the most misses and which the highest miss rate?"
+   ]
+  ]
+ },
+ {
+  "key": "approach",
+  "ds": "nuscenes",
+  "scene": "scene-1066",
+  "cls": "car",
+  "uid": "25ed5ef5e9774cfc8748c60d8723b694",
+  "focus": 38,
+  "lo": 32,
+  "hi": 40,
+  "title": "接近自车时，轿车被分成了什么？",
+  "spark": [
+   100,
+   62,
+   100,
+   100,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "prompts": [
+   [
+    "这辆车的运动速度和相对接近速度各是多少？当前帧主要错成了什么，能据此认定漏检了整辆车吗？",
+    "看相邻三帧，类别混淆持续了吗？哪一帧漏点最多？",
+    "保持当前案例，比较同类目标各速度档。哪档漏分比例最高，哪档漏点最多？"
+   ],
+   [
+    "Distinguish the car's speed from closing speed. Where did its missed points go? Does this establish that the obstacle disappeared?",
+    "Compare the three adjacent scans. Does the confusion persist?",
+    "Compare all speed bands for this class. Which has the most misses and which the highest miss rate?"
+   ]
+  ]
+ },
+ {
+  "key": "impact",
+  "ds": "nuscenes",
+  "scene": "scene-0564",
+  "cls": "truck",
+  "uid": "2cdff182c9d145be89dae4a14a8afe77",
+  "focus": 29,
+  "lo": 28,
+  "hi": 30,
+  "title": "哪些动静态错分应优先复核？",
+  "spark": [
+   0,
+   0,
+   0
+  ],
+  "prompts": [
+   [
+    "当前归档有多少低召回片段，其中多少持续错入环境？说明筛选门槛和复核优先级，给出最值得看的专题。",
+    "打开第 1 个专题",
+    "导出错分影响报告 PDF"
+   ],
+   [
+    "How many low-recall episodes became sustained background losses? Explain the thresholds and suggest a topic to review.",
+    "Open topic 1",
+    "Export impact report PDF"
+   ]
+  ]
+ },
+ {
+  "key": "dedup",
+  "ds": "semantickitti",
+  "scene": "08",
+  "cls": "person",
+  "uid": "33",
+  "focus": 3949,
+  "lo": 3948,
+  "hi": 3950,
+  "title": "把重复片段归并为行人事件",
+  "spark": [
+   0,
+   0,
+   0
+  ],
+  "prompts": [
+   [
+    "按当前事件统计，归并前有多少片段，归并后有多少事件？涉及多少行人、覆盖多少漏分点？说明分母和单序列的局限。",
+    "打开第 1 个事件的最差帧",
+    "导出图文分析报告"
+   ],
+   [
+    "Use the current incident summary. Compare source clips, merged events, distinct targets and missed-point coverage. Explain the denominator and the single-sequence limit.",
+    "Open event 1",
+    "Export PDF"
+   ]
+  ]
+ },
+ {
+  "key": "pedestrian",
+  "ds": "nuscenes",
+  "scene": "scene-0931",
+  "cls": "pedestrian",
+  "uid": "5cc27ac5ca6246f69a2f7512a68f8eca",
+  "focus": 24,
+  "lo": 9,
+  "hi": 27,
+  "title": "同一行人连续 18 帧漏分",
+  "spark": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   88
+  ],
+  "prompts": [
+   [
+    "只看当前模型和这名行人。最长连续全漏从哪帧到哪帧？持续多久？当前帧错成了什么，后续是否恢复？",
+    "对照上一帧、当前帧和下一帧，列出命中、漏分和召回率，判断是短时跳变还是持续失效。",
+    "保持当前案例，比较同类目标各速度档。哪档漏分比例最高，哪档漏点最多？"
+   ],
+   [
+    "For this model and pedestrian, give the longest full miss, its duration, the current wrong labels and any recovery.",
+    "Compare hits, missed points and recall across three scans. Is the failure persistent?",
+    "Compare all speed bands for this class. Which has the most misses and which the highest miss rate?"
+   ]
+  ]
+ }
+]

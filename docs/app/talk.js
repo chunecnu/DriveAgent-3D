@@ -1,8 +1,10 @@
-import {names,short,pct,pc,fmt,bands,bandName,tagName} from './archive.js';
-import {boxes} from './cloud.js';
+import {names,short,pct,pc,fmt,bands,bandName,tagName} from './archive.js?v=122301';
+import {incidentSummary,severitySummary,evidenceSummary,longestMiss,frameComparison} from './analysis.js?v=122301';
+import {spatial,lifecycle} from './insight.js?v=122301';
+import {boxes} from './cloud.js?v=122301';
 const $=id=>document.getElementById(id);
 const host='https://driveagent-gpt.driveagent-3d.workers.dev';
-const post=async path=>{
+export const post=async path=>{
  const r=await fetch(host+'/agent',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify(path),signal:AbortSignal.timeout(84000)});
  const body=await r.json();if(!r.ok)throw Error(body.error);
  if(!body.model?.startsWith('gpt-6.3-astra'))throw Error('model_mismatch');
@@ -72,7 +74,22 @@ export async function execute(plan,S,ops,stamp){
  const filters={};
  for(const key of ['order','near','far','points','maxPoints','minFrames','behavior','rule','speed','front','sustained','uid'])if(plan[key]!=null)filters[key]=plan[key];
  if(plan.to){filters.to=category(a,plan.to);if(filters.to<0||filters.to===c)return {issue:'错分类别不可用或与真值相同。'}}
- if(action==='search'){
+ if(action==='incidents'||action==='impact'){
+  const severity=action==='impact',tab=severity?'severity':'events';
+  const areas=severity?severitySummary(a,ids,filters):null;
+  const rows=severity?areas.topics.map(t=>t.example):a.search(ids,{...filters,c,tab});
+  evidence.overview=severity?evidenceSummary(a,areas):incidentSummary(a,ids,rows,c);
+  evidence.scopeDescription=severity?'全交通参与者，专题按不同实例数及事件数降序，计数门槛见 thresholds':'行人或当前选中类别，重叠片段先归并，按实例实际观测去重';
+  evidence.category=severity?'all traffic participants':a.m.names[c];
+  evidence.rows=rows.slice(0,Math.min(15,plan.limit||5)).map(r=>a.describe(r));
+  if(!plan.rank)return evidence;
+  const chosen=rows[plan.rank-1];
+  if(!chosen)return {...evidence,issue:'该序号不存在，未打开'};
+  S.tab=tab;S.range=range;S.c=chosen.c;S.filter=filters;$('category').value=chosen.c;
+  ops.recompute(false);ops.pick(chosen);
+  evidence.opened=a.describe(chosen);evidence.current=a.one(chosen.f,chosen.c,chosen.id);
+  return evidence;
+ }else if(action==='search'){
   const tab=plan.tab||'events';
   if(tab==='common'){filters.far??=30;filters.minFrames??=3}
   Object.assign(S,{c,range,tab,filter:filters});
@@ -80,9 +97,10 @@ export async function execute(plan,S,ops,stamp){
   ops.recompute(false);
   const rows=S.rows;
   Object.assign(evidence,{tab,filters,...listEvidence(a,rows,plan.limit)});
-  if(tab==='events')evidence.deduplicatedFN=rows.reduce((s,x)=>s+x.err,0);
+  if(tab==='events')evidence.overview=incidentSummary(a,ids,rows,c);
   if(!rows.length)return {...evidence,note:'条件下无结果，不引用原先打开的案例。'};
-  const found=rows[0];
+  const found=rows[(plan.rank||1)-1];
+  if(!found)return {...evidence,issue:'该序号没有结果'};
   f=plan.jump==='first'?found.a:plan.jump==='last'?found.b:found.f;
   uid=found.id;ops.pick(found,f);
  }else if(['summary','groups','confusion','speed'].includes(action)){
@@ -94,6 +112,8 @@ export async function execute(plan,S,ops,stamp){
    predictedFromThisGT:a.distribution(Array.from(matrix.slice(c*a.k,(c+1)*a.k))),
    speedBands:speeds,speedEdges_mps:/^(pedestrian|person)$/.test(a.m.names[c])?[.3,1,2,4]:/^(bicycle|bicyclist)$/.test(a.m.names[c])?[.5,2,5,8]:[.5,3,10,20],
    speedFilters:filters,frameTotals:'point metrics include all valid points. Speed uses matched instances only.'});
+  if(action==='summary'&&S.tab==='events')evidence.events=incidentSummary(a,ids,a.search(ids,{tab:'events',c}),c);
+  if(action==='summary'&&S.tab==='severity')evidence.impact=evidenceSummary(a,severitySummary(a,ids));
   if(action==='summary')evidence.classes=Object.fromEntries(rows.map((x,i)=>[a.m.names[i],x]));
   if(action==='groups')evidence.density=Object.fromEntries(Object.entries(groupedObj).filter(([k])=>k.startsWith('density')));
   if(action==='groups')evidence.densityBins=['1–5','6–10','11–20','21–50','51–100','101+'];
@@ -119,8 +139,28 @@ export async function execute(plan,S,ops,stamp){
  }
  evidence.current=a.one(f,c,uid);
  evidence.adjacent=relativeFrames(a,f,c,uid);
- if(uid>=0){
+ if(plan.paint)ops.paint(plan.paint);
+ if(action==='compare'&&uid<0){
+  await ops.ready();evidence.fullFrameComparison=frameComparison(a,f,S.cloud,c);
+ }
+ if(uid>=0){ 
+  await ops.ready();
+  if(a!==S.a||f!==S.frame)return {issue:'用户已切换画面，需重新读取当前帧。'};
+  const life=lifecycle(a,f,c,uid);
+  if(life){
+   life.confirmedRecoveries=life.confirmedRecoveries.slice(-6);
+   life.possibleOcclusion=life.possibleOcclusion.sort((x,y)=>Math.abs(x.drop-evidence.current.frame)-Math.abs(y.drop-evidence.current.frame)).slice(0,3);
+   evidence.contiguousTrack=life;
+   evidence.longestCompleteMissInTrack=longestMiss(a,f,c,uid,a.mi);
+   const part=a.track(f,c,uid).filter(r=>Math.abs(f-r[0])<5);
+   evidence.xyzTrackFields=['frame','x_m','y_m','speed_mps','lateral_mps','tags','gt','hits','time_s'];
+   evidence.localTrack=part.map(r=>[a.frames[r[0]][1],r[4],r[5],r[8],r[15],a.tags(r),r[6],a.hits(r),a.frames[r[0]][2]]);
+   evidence.provenance=a.ds==='nuscenes'?'GT box centre and identity':'GT instance ID, median labelled point coordinate';
+   evidence.behaviorNote='横穿候选需要前方、非自车转向、横移速度行人至少0.4m/s或其他至少1m/s，中心线两侧坐标相反且穿越标记有至少0.35m的侧向幅度。点数变化不构成遮挡真值。';
+   evidence.spatialParts=spatial(S.cloud,a.at(f,c,uid),a.mi);
+  }
   evidence.comparison=a.m.models.map((m,i)=>{const z=a.one(f,c,uid,i);return [m,z.gt,z.tp,z.predictions]});
+  if(action==='compare')evidence.byModel=a.m.models.map((m,i)=>({model:m,longestFullMiss:longestMiss(a,f,c,uid,i)}));
   evidence.comparisonFields=['model','gt','hits','prediction_histogram'];
   const tr=a.track(f,c,uid).filter(r=>S.view.includes(r[0]));
   const every=tr.map(r=>a.one(r[0],c,uid)),gt=tr.reduce((s,r)=>s+r[6],0),tp=tr.reduce((s,r)=>s+a.hits(r),0);
@@ -138,7 +178,7 @@ export async function execute(plan,S,ops,stamp){
 }
 function fit(result){
  const r=structuredClone(result);
- for(const field of ['adjacent','inReplay','distance3D','classes']){
+ for(const field of ['distance3D','classes','comparison','localTrack','inReplay','adjacent']){
   if(JSON.stringify(r).length<12500)break;
   delete r[field];
  }
@@ -160,12 +200,13 @@ export function agent(S,ops){
   line('duser',question);
   line('dbasis',[names[a.ds],where.scene,where.focus,short(a.model),where.uid?.slice(0,8)].filter(x=>x!=null).join(' / '));
   const progress=line('dreply','① GPT-6.3 正在识别问题与筛选条件…');
-  const body={question,history:JSON.stringify(memory.slice(-3)),context:JSON.stringify({...where,selectedModel:a.model,scope:S.range,filters:S.filter,models:a.m.models,classes:a.m.names,rules:a.m.rules.map((t,i)=>[i+1,t]),sceneFrames:a.frames.filter(x=>x[0]===where.scene).length,respondIn:ops.language()})};
+  const body={question,history:JSON.stringify(memory.slice(-3)),context:JSON.stringify({...where,selectedModel:a.model,scope:{...S.range,scenes:S.range.scenes?.slice(0,20),sceneCount:S.range.scenes?.length||a.m.scenes.length},filters:S.filter,models:a.m.models,classes:a.m.names,rules:a.m.rules.map((t,i)=>[i+1,t]),sceneFrames:a.frames.filter(x=>x[0]===where.scene).length,respondIn:ops.language()})};
   try{
    const first=await post({...body,phase:'plan'});
    if(ops.stamp()!==snap){progress.textContent='画面已切换，已取消上一帧的操作。';return}
    progress.textContent='② 正在检索归档，核对真值与预测…';
    const evidence=await execute(first.plan,S,ops,snap);
+   if(!progress.isConnected)return;
    const view=ops.stamp();
    progress.textContent='③ 正在根据实际统计撰写分析…';
    const answer=await post({...body,phase:'answer',evidence:fit(evidence)});
@@ -187,4 +228,29 @@ export function agent(S,ops){
  $('dvform').onsubmit=e=>{e.preventDefault();submit($('dvtext').value.trim())};
  $('dvtext').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('dvform').requestSubmit()}};
  $('dvquick').onclick=e=>{if(e.target.closest('button'))submit(e.target.closest('button').textContent)};
+}
+
+// Only public aggregate values are ever in this view. No paired data or identifiers.
+export function summaryAgent(node,record){
+ const responses=[];
+ const panel=document.createElement('div');
+ panel.className='daskbox';
+ panel.innerHTML='<h3>Waymo · 汇总问答</h3><div class="dturn" aria-live="polite"></div><form class="dinput"><textarea maxlength="900" rows="2" placeholder="比较当前评估范围的类别表现…"></textarea><button class="daction dprimary">发送</button></form>';
+ node.append(panel);
+ const box=panel.querySelector('.dturn'),input=panel.querySelector('textarea'),send=panel.querySelector('button'),form=panel.querySelector('form');
+ input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey){e.preventDefault();form.requestSubmit()}};
+ form.onsubmit=async e=>{
+  e.preventDefault();const question=input.value.trim();
+  if(!question||send.disabled)return;
+  const add=(k,text)=>{const d=document.createElement('div');d.className=k;d.textContent=text;box.append(d);return d};
+  send.disabled=true;input.value='';add('duser',question);
+  const line=add('dreply','GPT-6.3 正在核对公开的汇总指标…');
+  try{
+   const result=await post({phase:'answer',question,history:JSON.stringify(responses.slice(-2)),
+    context:'Waymo 公开汇总。仅有归档范围内按模型的 mIoU 和单类 IoU 百分数。没有原始帧、实例或点云可供查询，null 是无有效并集。',
+    evidence:JSON.stringify(record)});
+   line.textContent=result.text;responses.push([question.slice(0,150),result.text.slice(0,360)]);
+  }catch(e){line.textContent=errors[e.message]||'云端回答未完成，可以重试。';input.value=question}
+  finally{send.disabled=false}
+ };
 }

@@ -11,7 +11,7 @@ export const tagName={approach:'相对接近',away:'远离',cross:'前方横穿�
 export async function get(url,raw=false){
  const r=await fetch(url,{credentials:'omit',signal:AbortSignal.timeout(45000)});
  if(!r.ok)throw Error('数据载入失败 ('+r.status+')');
- if(url.endsWith('.json'))return r.json();
+ if(url.split('?')[0].endsWith('.json'))return r.json();
  const file=new Response(r.body.pipeThrough(new DecompressionStream('gzip')));
  return raw?file.arrayBuffer():file.json();
 }
@@ -99,7 +99,7 @@ export class Archive{
   if(!r)return {...basic,uid:this.obj.uids[id],absent:true};
   const h=this.hist(r,mi),tp=h[c],gt=r[6];
   return {...basic,uid:this.obj.uids[id],gt,tp,fn:gt-tp,recall:pct(tp,gt),predictions:this.distribution(h),x:r[4],y:r[5],
-   distance_m:+Math.hypot(r[4],r[5]).toFixed(6),speed_mps:r[8],closing_mps:r[9],state:r[11],behavior:this.tags(r),ego:r[12],time:t};
+   distance_m:+Math.hypot(r[4],r[5]).toFixed(6),speed_mps:r[8],closing_mps:r[9],longitudinal_mps:r[14],lateral_mps:r[15],quality:r[16],state:r[11],behavior:this.tags(r),ego:r[12],time:t};
  }
  frameMat(f){const s=this.k*this.k;return this.table.frames.subarray(f*s,(f+1)*s)}
  aggregate(ids){
@@ -163,7 +163,7 @@ export class Archive{
      if(!part.length)return;
      const see=part.filter(x=>this.match(x.r,q));
      if(see.length&&part.length>=min){
-      const worst=part.reduce((a,x)=>x.loss>a.loss||x.loss===a.loss&&x.err>a.err?x:a);
+      let worst=part.reduce((a,x)=>x.loss>a.loss||x.loss===a.loss&&x.err>a.err?x:a);
       let sustained=-1,exposure=-1,start=null,startX=null,p=3,gt=0,err=0,lost=0;
       for(const x of part){
        const r=x.r,t=this.frames[r[0]][2],major=x.lost*2>r[6],enough=major&&r[6]>=10;
@@ -175,17 +175,31 @@ export class Archive{
        p=Math.min(p,major?1:x.lost||x.cross?2:3);
       }
       if(exposure>=.5)p=0;
+      const hist=Array(this.k).fill(0);
+      for(const x of part)for(const code of x.r[7][this.mi])hist[code%this.k]+=Math.floor(code/this.k);
+      hist[c]=0;
+      const main=Math.max(...hist),major=this.m.names.filter((_,j)=>hist[j]===main).join('/');
+      let rank;
+      if(tab==='severity'){
+       const focus=p===0?part.filter(({r,lost})=>r[6]>=10&&lost*2>r[6]&&r[4]>0&&r[4]<=30&&Math.abs(r[5])<=2&&r[12]==='driving'&&r[9]>=.5):part;
+       worst=focus.reduce((u,v)=>v.lost/v.r[6]>u.lost/u.r[6]||v.lost/v.r[6]===u.lost/u.r[6]&&(v.loss>u.loss||v.loss===u.loss&&v.r[6]>u.r[6])?v:u);
+      }else if(tab==='motion'){
+       const r=worst.r,d=Math.hypot(r[4],r[5]),tags=this.tags(r);
+       rank=(d<10?3:d<20?2:d<30?1:0)+2*Number(r[4]>0&&Math.abs(r[5])<=2)+Number(r[9]>=1)+
+        2*Number(tags.includes('enter')||tags.includes('cross'))+Number(/person|pedestrian|bicycl|motorcycl/.test(this.m.names[c]))+
+        2*Number(this.frames[part.at(-1).r[0]][2]-this.frames[part[0].r[0]][2]>=.5)+Number(worst.loss===1);
+      }
       if((!q.sustained||sustained>=.5)&&(q.priority==null||p===q.priority)){
-       add({a:part[0].r[0],b:part.at(-1).r[0],f:worst.r[0],c,id,gt,err,lost,priority:p,sustained,exposure,bits:q.rule===17?65536:0,raw:1});
+       add({a:part[0].r[0],b:part.at(-1).r[0],f:worst.r[0],c,id,gt,err,lost,major,main,rank,priority:p,sustained,exposure,bits:q.rule===17?65536:0,raw:1});
       }
      }
      part=[];
     };
     for(const r of tr){
-     if(!chosen.has(r[0])||(tab==='common'&&(!this.match(r,q)||Math.hypot(r[4],r[5])>=(q.far??30)))){flush();continue}
+     if(!chosen.has(r[0])||tab==='motion'&&!this.match(r,q)||(tab==='common'&&(!this.match(r,q)||Math.hypot(r[4],r[5])>=(q.far??30)))){flush();continue}
      if(part.length&&!this.continuous(part.at(-1).r[0],r[0]))flush();
      const hits=this.hits(r);
-     if(q.rule===17?hits>=r[6]:tab==='common'?r[7].some(v=>v.some(code=>this.actors.has(code%this.k))):hits*2>r[6]){flush();continue}
+     if(q.rule===17?hits>=r[6]:tab==='common'?r[7].some(v=>v.some(code=>this.actors.has(code%this.k))):tab==='motion'?hits*2>=r[6]:hits*2>r[6]){flush();continue}
      let lost=0,cross=0;
      const family=i=>/^(person|pedestrian)$/.test(this.m.names[i])?0:/^(bicyclist|motorcyclist)$/.test(this.m.names[i])?1:/^(bicycle|motorcycle)$/.test(this.m.names[i])?2:3;
      for(const code of r[7][this.mi])if(!this.actors.has(code%this.k))lost+=Math.floor(code/this.k);else if(family(code%this.k)!==family(c))cross+=Math.floor(code/this.k);
@@ -215,21 +229,21 @@ export class Archive{
      add({a,b,f,c,id,bits,err,gt,major,kind,priority,score,raw:1});continue;
     }
     if(id<0)continue;
-    if(!episode||episode.id!==id||episode.c!==c||a>episode.b){
+    if(!episode||this.frames[episode.a][0]!==this.frames[a][0]||episode.id!==id||episode.c!==c||a>episode.b){
      flush();episode={a,b,f,c,id,bits,err:0,gt:0,priority,raw:0};
     }
     episode.raw++;episode.b=Math.max(b,episode.b);episode.bits|=bits;
    }
    flush();
   }
-  const by={frames:(x,y)=>(y.b-y.a)-(x.b-x.a),time:(x,y)=>x.a-y.a,priority:(x,y)=>x.priority-y.priority||y.sustained-x.sustained,near:(x,y)=>this.distance(x)-this.distance(y),errors:(x,y)=>(y.confused??y.err)-(x.confused??x.err)};
+  const by={frames:(x,y)=>(y.b-y.a)-(x.b-x.a),time:(x,y)=>x.a-y.a,priority:(x,y)=>tab==='motion'?y.rank-x.rank:x.priority-y.priority||y.sustained-x.sustained,near:(x,y)=>this.distance(x)-this.distance(y),errors:(x,y)=>(y.confused??y.err)-(x.confused??x.err)};
   return out.sort((a,b)=>(by[q.order]||by.errors)(a,b)||b.err-a.err||a.f-b.f);
  }
  distance(e){const r=this.at(e.f,e.c,e.id);return r?Math.hypot(r[4],r[5]):Infinity}
  describe(e){
   const frames=this.frames;
   return {scene:frames[e.f][0],first:frames[e.a][1],last:frames[e.b][1],worst:frames[e.f][1],category:this.m.names[e.c],uid:this.obj.uids[e.id]??null,frames:e.b-e.a+1,
-    duration_s:+e.duration.toFixed(4),points:e.gt,errors:e.err,static:e.lost,confused:e.confused,review:e.priority,raw:e.raw,kind:e.kind,
+    duration_s:+e.duration.toFixed(4),points:e.gt,errors:e.err,static:e.lost,main:e.main?e.major:undefined,mainPoints:e.main,rank:e.rank,confused:e.confused,review:e.priority,raw:e.raw,kind:e.kind,
     sustained_s:e.sustained>=0?e.sustained:null,rules:this.m.rules.filter((_,i)=>e.bits&(1<<i))};
  }
 }

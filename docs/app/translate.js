@@ -16,6 +16,7 @@ const dict={
  '按错误点数':'By errors','按持续帧数':'By duration','按原始帧号':'By frame','按最近距离':'By distance','按复核优先级':'By priority','更多条件':'More filters','整段回放':'Play selection','最差帧':'Worst frame','复制定位链接':'Copy link','图层':'Layers','三维':'3D','俯视':'BEV','聚焦目标':'Focus','真值':'GT','预测':'Prediction','正误对照':'Compare','整帧错误':'All errors','多模型差异':'Disagreement','漏分':'Missed','命中':'Correct','背景':'Context','诊断 Agent':'Analysis Agent','逐帧召回率':'Recall by frame','核对当前帧和前后两帧':'Check this frame and its neighbors','哪个速度区间漏分最多？':'Which speed band has the most misses?','全库检索最严重的 5 个行人事件':'Find the 5 worst pedestrian events','返回工作台':'Back to workbench',
  '案例判断':'Findings','关键帧证据':'Key frames','复核清单':'Review queue','复现条件':'Reproduction','分组与混淆':'Slices and confusion','上一页':'Previous','下一页':'Next','目标':'Object','类别':'Class','场景':'Scene','时长':'Duration','错误点':'Errors','定位':'Locate','查看':'Open','精确率':'Precision','召回率':'Recall','误报':'False positives','真值点':'GT points','点云密度':'Density','目标速度':'Speed','距离':'Distance','方位':'Direction','高度':'Height','逐帧':'Frames','混淆矩阵':'Confusion','距离 × 密度':'Distance × density','原始帧':'Frame','帧段':'Frames','类型 / 证据':'Type / evidence','全选':'All','清空':'Clear','应用':'Apply','完整点云':'Full point cloud','相对轨迹':'Relative track','任意错分去向':'Any prediction','模型':'Model','15.54 亿':'1.554 B','项目资料与原版实例':'Documentation & examples'
 };
+Object.assign(dict,{'感知回放':'Perception replay','语义分割':'Segmentation','联合感知':'Fusion','检测对照':'Detections','单目标跟踪':'Tracking','3D 占用':'3D occupancy','4D 占用':'4D forecast','场景问答':'Scene Q&A','场景 Agent':'Scene Agent','框选':'Select','多场景与帧段':'Scenes and frames','检测类别':'Detection classes','置信度':'Confidence','匹配半径 m':'Radius (m)','全部类别':'All classes','当前 IoU':'Frame IoU','合并 IoU':'Pooled IoU','目标轨迹与恢复':'Track and recovery','水平距离':'Distance','目标速度':'Speed','接近速度':'Closing speed','最长低召回':'Longest low recall','命中状态切换':'State changes','轨迹召回率':'Track recall','查看当前实例的空间漏分分布':'Spatial distribution of missed points','疑似遮挡':'Possible occlusion','真值点数':'GT points','点数恢复':'Points returned','稳定起点':'Stable onset','确认帧':'Confirmation','延迟':'Delay','离开':'Back','上一页':'Previous','下一页':'Next','区域':'Region','上部':'Upper','中部':'Middle','下部':'Lower','左侧':'Left','右侧':'Right','近侧':'Near','远侧':'Far','三维':'3D','俯视':'BEV','追问':'Follow up','仅真值框':'GT only','仅预测框':'Predictions only','真值与预测':'GT + predictions','真值框':'GT boxes','隐藏框':'Hide boxes','诊断 Agent':'Diagnostic Agent','聚焦':'Focus','原始帧':'Frame','占用体素':'Occupied cells','点云标注与空间位置':'LiDAR labels and positions'});
 const reverse=Object.fromEntries(Object.entries(dict).map(([k,v])=>[v,k]));
 export function translate(root,en){
  document.documentElement.lang=root.lang=en?'en':'zh-CN';
@@ -23,7 +24,7 @@ export function translate(root,en){
  document.getElementById('dvtext').placeholder=en?'Ask about the current frame or search all scenes…':'查询归档，或追问当前帧…';
  const tree=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;
  while((n=tree.nextNode())){
-  const value=n.nodeValue.trim();if(!value||n.parentElement.closest('#dvturn,pre'))continue;
+  const value=n.nodeValue.trim();if(!value||n.parentElement.closest('#dvturn,#tturn,pre'))continue;
   const d=en?dict:reverse;
   if(Object.hasOwn(d,value))n.nodeValue=n.nodeValue.replace(value,d[value]);
  }

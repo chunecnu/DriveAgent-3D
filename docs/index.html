@@ -1,11 +1,11 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DriveAgent-3D · 点云语义分割与失效分析</title>
 <meta name="description" content="在真实点云上交互复核自动驾驶感知失效。选择场景、模型、帧段，追溯漏分并生成诊断报告。">
-<link rel="stylesheet" href="app/base.css"><link rel="stylesheet" href="app/site.css"></head><body>
+<link rel="stylesheet" href="app/base.css?v=122301"><link rel="stylesheet" href="app/site.css?v=122301"></head><body>
 <div id="da-study-23" lang="zh-CN" aria-label="DriveAgent-3D 桌面工作台" data-mode="light">
 <header class="dtop">
 <button class="dlogo" data-nav="home" aria-label="DriveAgent-3D 首页"><svg viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="5" fill="#14363c"/><path d="M6 11l4-2v11l-4 2zM13 7l4-2v18l-4 2zM20 10l4-2v11l-4 2z" fill="#fff"/></svg>DriveAgent-3D</button>
-<nav aria-label="主导航"><button data-nav="home" aria-current="page">项目首页</button><button data-nav="studio">分析工作台</button><button data-nav="report">诊断报告</button></nav>
+<nav aria-label="主导航"><button data-nav="home" aria-current="page">项目首页</button><button data-nav="studio">分析工作台</button><button data-nav="explore">感知回放</button><button data-nav="report">诊断报告</button></nav>
 <div class="dline dutil"><span class="dsub"><a href="classic.html#top">项目资料</a></span><button id="lang">EN</button><button data-do="theme" class="dtheme"></button></div>
 </header>
 <div id="dvmsg" hidden class="dstatus" role="status">正在载入归档片段…</div>
@@ -47,9 +47,9 @@
 <canvas id="dvcloud" aria-label="当前帧空间点云，可拖动旋转"></canvas>
 <div class="dline dwide dover">
 <div class="dline"><select id="paint" aria-label="着色"><option value="diff">正误对照</option><option value="gt">真值</option><option value="pred">预测</option><option value="all">整帧错误</option><option value="changed">多模型差异</option></select><button data-proj="0" aria-pressed="true">三维</button><button data-proj="1">俯视</button></div>
-<div class="dline"><button data-do="focus" aria-pressed="false"><i data-ico="focus"></i>聚焦目标</button><button aria-label="重置视角" data-do="reset"><i data-ico="reset"></i></button></div>
+<div class="dline"><button id="rectpick" aria-pressed="false">框选</button><button data-do="focus" aria-pressed="false"><i data-ico="focus"></i>聚焦目标</button><button aria-label="重置视角" data-do="reset"><i data-ico="reset"></i></button></div>
 </div>
-<div class="dline dcaption"><span><i class="dspot"></i>漏分</span><span><i class="dspot" style="background:#62e5ba"></i>命中</span><span><i class="dspot" style="background:#99acb2"></i>背景</span><span id="pointCount" class="dmono" style="margin-left:auto"></span></div>
+<div class="dline dcaption"><span id="colorLegend"><i class="dspot"></i>漏分</span><span><i class="dspot" style="background:#62e5ba"></i>命中</span><span><i class="dspot" style="background:#99acb2"></i>背景</span><span id="pointCount" class="dmono" style="margin-left:auto"></span></div>
 </div>
 <div class="dplay">
 <button data-do="prev" aria-label="上一帧"><i data-ico="prev"></i></button><button data-do="play" aria-label="播放"><i data-ico="play"></i></button><button data-do="next" aria-label="下一帧"><i data-ico="next"></i></button>
@@ -57,7 +57,7 @@
 <strong id="dvframe">第 20 帧</strong>
 <select id="dvspeed" aria-label="回放速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
 </div>
-<div class="drec"><div class="dline dwide"><h3>逐帧召回率</h3><div class="dpeek" id="dvnums"></div></div><div class="dbars" id="dvb" aria-label="逐帧召回率，点选帧号切帧"></div></div>
+<div id="rectinfo" hidden></div><div class="drec"><div class="dline dwide"><h3>逐帧召回率</h3><div class="dpeek" id="dvnums"></div></div><div class="dbars" id="dvb" aria-label="逐帧召回率，点选帧号切帧"></div></div>
 </section>
 <aside class="dbox">
 <div class="dline dwide dpan"><div class="dline"><span class="dicobg"><i data-ico="agent"></i></span><h2>诊断 Agent</h2></div><span class="dsub" id="dvmark">正在连接…</span><button type="button" class="dsub" data-do="recall" hidden>上一条问答</button></div>
@@ -66,7 +66,8 @@
 <div class="daskbox"><div id="dvquick" class="dquick"></div>
 <form id="dvform" class="dinput"><textarea id="dvtext" rows="2" maxlength="900" placeholder="查询归档，或追问当前帧…"></textarea>
 <div class="dline dwide"><span class="dcontext" id="dvcontext"></span><button class="daction dprimary" id="dvsend" aria-label="发送"><i data-ico="up"></i></button></div></form></div></aside></div>
-<div id="results"></div></div></section>
+<div id="cmp" class="dbox review" hidden></div><div id="insight" class="dbox review" hidden></div><div id="results"></div></div></section>
+<section id="dvexplore" hidden></section>
 <section id="dvreport" hidden><div id="exports" class="dtools"></div><div id="paper"></div></section>
 <footer class="dfoot dline dwide"><span>DriveAgent-3D　·　<a href="https://github.com/chunecnu/DriveAgent-3D">GitHub</a>　·　<a href="classic.html#examples">项目资料与原版实例</a></span><span><a href="https://www.nuscenes.org/terms-of-use">nuScenes · Motional / Caesar 等</a>　·　<a href="https://semantic-kitti.org/">SemanticKITTI · Behley 等</a>　·　<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a></span></footer>
-</div></div><script type="module" src="app/main.js"></script></body></html>
+</div></div><script type="module" src="app/main.js?v=122301"></script></body></html>

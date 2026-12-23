@@ -1,5 +1,6 @@
-import {pc,pct,short,fmt,names,tagName} from './archive.js';
-import {points,draw,camera} from './cloud.js';
+import {pc,pct,short,fmt,names,tagName} from './archive.js?v=122301';
+import {incidentSummary,evidenceSummary,levels} from './analysis.js?v=122301';
+import {points,draw,camera} from './cloud.js?v=122301';
 export const esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
 export const button=(key,v,str)=>'<button class="link" data-'+key+'="'+esc(v)+'">'+esc(str)+'</button>';
 export const table=(headers,rows,mode='')=>'<div class="scroll"><table class="'+mode+'"><thead><tr>'+headers.map(v=>'<th>'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
@@ -51,11 +52,17 @@ export async function report(S,lang){
  const sections=['案例判断','关键帧证据','分组与混淆','复核清单','复现条件'];
  const facts=peak?'<h1>'+esc(category)+' · '+(top?'最差帧漏分 '+fmt(peak.v.fn)+' 个点':'窗口内未见漏分')+'</h1>':'<h1>'+esc(category)+' · 无有效目标观测</h1>';
  const caseInfo=current[0]+' / '+current[1]+' · '+(id<0?'整帧类别':'实例 '+a.obj.uids[id]);
+ const totals=S.tab==='events'?incidentSummary(a,S.ids,rows,c):null;
+ const impact=S.tab==='severity'&&S.severity?evidenceSummary(a,S.severity):null;
+ const review=totals?'<p>归并前 '+fmt(totals.raw)+' 条，合并后 '+fmt(totals.events)+' 个事件，涉及 '+fmt(totals.distinctTargets)+' 个目标。覆盖漏分点 '+fmt(totals.missed)+' / '+fmt(totals.totalMissedInClass)+'（'+pc(totals.coveragePct)+'）。</p>'+
+  '<p>前五个目标贡献 '+pc(totals.top5SharePct)+' 的已选漏分点。'+(totals.selectedScenes===1?'仅有一个场景或序列，不能外推跨场景表现。':'同一目标的相邻帧并不独立，应按实例和场景复核。')+'</p>':
+  impact?'<h3>全部交通参与者 · 错入环境</h3><p>所选帧段有 '+fmt(impact.lowRecall)+' 个低召回片段，其中 '+fmt(impact.sustained)+' 个满足持续失效门槛。'+impact.thresholds+impact.highest+'</p>'+
+  table(['专题','片段','目标','场景','代表场景与帧'],impact.topics.map(v=>[v.name,fmt(v.events),fmt(v.ids),fmt(v.scenes),v.example.scene+' / '+v.example.worst])):'';
  const list=rows.slice(0,8).map(e=>a.describe(e));
  const outputs=document.getElementById('exports');
  outputs.innerHTML='<button class="daction" data-nav="studio">返回工作台</button><h2>诊断报告</h2><select id="exportScope"><option value="window">当前回放明细</option><option value="filter">当前检索全部记录</option><option value="frames">选定范围逐帧</option></select>'+['CSV','JSON','HTML','PDF'].map(k=>'<button class="daction" id="save'+k+'">'+(k==='PDF'?'打印 / PDF':k)+'</button>').join('');
  const paper=document.getElementById('paper');
- paper.innerHTML='<article class="dbox review"><div class="brand">▥　DriveAgent-3D</div><p class="dsub">'+title+'　 /　'+caseInfo+'</p>'+facts+
+ paper.innerHTML='<article class="dbox review"><div class="brand"><svg viewBox="0 0 30 30" width="25" height="25" style="vertical-align:middle;margin-right:8px"><rect width="30" height="30" rx="5" fill="#14363c"/><path d="M6 11l4-2v11l-4 2zM13 7l4-2v18l-4 2zM20 10l4-2v11l-4 2z" fill="white"/></svg>DriveAgent-3D</div><p class="dsub">'+title+'　 /　'+caseInfo+'</p>'+facts+
   '<nav id="toc">'+sections.map((v,i)=>'<a href="#sec'+i+'">'+(i+1)+'　'+v+'</a>').join('')+'</nav>'+
   section(0,sections[0],'<p>'+insight+'</p><p>'+reason+'</p><p>回放中 '+fmt(observed.length)+' 帧有真值，按点累计召回率 '+pc(pct(hit,total))+'。'+(peak?'最差帧为 '+peak.v.scene+' / '+peak.v.frame+'。':'')+'</p>')+
   section(1,sections[1],'<div class="plates">'+targets.map(i=>'<figure><canvas id="proof'+i+'"></canvas><figcaption>'+button('frame',i,'第 '+a.frames[i][1]+' 帧')+' · '+detail(a,a.one(i,c,id))+'</figcaption></figure>').join('')+'</div><p>橙色为漏分，绿色为命中。按点核对真值与预测，背景若使用预览会在图下注明。</p>'+
@@ -65,7 +72,7 @@ export async function report(S,lang){
    table(['距离','真值','漏分','召回率','IoU'],byDistance.map(r=>[r.label+' m',fmt(r.gt),fmt(r.fn),bar(r.recall),bar(r.iou)]))+
    (bins.length?'<h3>实例点数与完全漏分</h3>'+table(['点数','观测数','完全漏分','全漏率'],bins.map(([b,r])=>[b,fmt(r.observations),fmt(r.allMissed),bar(r.missRate)]))+'<p>同一实例在不同帧可有多次观测。点数和距离可能相关，应先控制距离再判断稀疏程度的影响。</p>':'')+
    '<h3>该类别真值点被预测为什么</h3>'+table(['预测类别','点数','占真值比例'],a.distribution(Array.from(stats.matrix.slice(c*a.k,(c+1)*a.k))).map(([p,x])=>[p,fmt(x),bar(pct(x,stats.rows[c].gt))])))+
-  section(3,sections[3],(list.length?'<p>匹配 '+fmt(rows.length)+' 条，展示排序前 '+list.length+' 条。按当前筛选导出完整明细。</p>'+table(['场景','帧段','最差帧','实例','错误点'],list.map(d=>[d.scene,d.first+'–'+d.last,d.worst,d.uid?.slice(0,10)||'整帧',fmt(d.errors)])):'<p>当前没有选中的检索结果。</p>')+
+  section(3,sections[3],review+(list.length?'<p>匹配 '+fmt(rows.length)+' 条，展示排序前 '+list.length+' 条。按当前筛选导出完整明细。</p>'+table(['场景','帧段','最差帧','实例','错误点'],list.map(d=>[d.scene,d.first+'–'+d.last,d.worst,d.uid?.slice(0,10)||'整帧',fmt(d.errors)])):'<p>当前没有选中的检索结果。</p>')+
   '<p>建议'+(mistaken?'结合目标位置、相对接近速度和持续时间复查错入环境的帧，再与检测框交叉核对。':'按同一类别、距离与密度抽取相邻案例复核，并检查误报和漏分是否同时变化。')+'</p>')+
   section(4,sections[4],'<p>'+esc(a.model)+' · '+a.m.version.slice(0,12)+' · '+caseInfo+'</p><p>原始帧范围 '+(S.range.lo??'首帧')+' – '+(S.range.hi??'末帧')+'。分组统计使用范围内全部有效点。实例距离为自车坐标系水平距离，轨迹仅按同场景关联。'+(S.tab==='common'?'共性失效要求所有模型均将全部关联点判为非交通参与者。':'')+'</p><p>检索条件　'+esc(JSON.stringify(S.filter))+'</p>')+'</article>';
  paper.querySelectorAll('a').forEach(link=>link.onclick=e=>{e.preventDefault();paper.querySelector(link.getAttribute('href')).scrollIntoView()});
@@ -73,7 +80,7 @@ export async function report(S,lang){
  function generate(kind){
   const scope=document.getElementById('exportScope').value;
   const data=scope==='filter'?rows.map(e=>a.describe(e)):scope==='frames'?S.ids.map(i=>a.one(i,c,-1)):evidence.map(r=>r.v);
-  const text=kind==='CSV'?formatCSV(data):JSON.stringify({dataset:a.ds,model:a.model,revision:a.m.version,range:S.range,filter:S.filter,scope,category,stats:stats.rows,rows:data});
+  const text=kind==='CSV'?formatCSV(data):JSON.stringify({dataset:a.ds,model:a.model,revision:a.m.version,range:S.range,filter:S.filter,scope,category,totals,impact,stats:stats.rows,rows:data});
   download(base+'.'+kind.toLowerCase(),new Blob([text],{type:kind==='CSV'?'text/csv;charset=utf-8':'application/json'}));
  }
  for(const k of ['CSV','JSON'])document.getElementById('save'+k).onclick=()=>generate(k);
@@ -81,7 +88,11 @@ export async function report(S,lang){
  await Promise.all(targets.map(async i=>{
   const canvas=document.getElementById('proof'+i);if(!canvas)return;
   try{
-   const cloud=await points(a,i,S.full).catch(()=>points(a,i,false));if(seq!==token)return;
+   const preview=points(a,i,false).catch(()=>null);
+   const full=S.full?points(a,i,true).catch(()=>null):null;
+   const cloud=(S.cloud&&S.frame===i&&S.cloud[0].length===a.frames[i][3]?S.cloud:null)||
+    (full&&await Promise.race([full,new Promise(resolve=>setTimeout(resolve,4500))]))||await preview||await full;
+   if(!cloud)throw Error('Frame unavailable');if(seq!==token)return;
    draw(canvas,{...camera(),focus:id>=0},{a,f:i,c,id,cloud,track:false});
    if(cloud[0].length!==a.frames[i][3])canvas.nextElementSibling.append(' · 预览');
   }catch{canvas.replaceWith('点云未加载，请检查网络后重试')}
