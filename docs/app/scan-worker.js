@@ -5,7 +5,7 @@ import {openPack} from './scan-pack.js?v=122306';
 
 import {reverse} from './reverse.js?v=122407';
 import {overlay,anchored} from './road-core.js?v=122407';
-import {mining} from './mine-worker.js';
+import {mining} from './mine-worker.js?v=122453';
 let a,run,source,privatePack,miner;
 const exportFields=['scene','category','uid','first','last','frames','duration_s','points','errors','worst','focusGT','focusHits','focusFN','focusRecall','wrong','rules','priority','static','sustained_s','distance','speed','closing','behavior','recovery','pair','kind','path','gate','ghost','response'];
 function exportList(rows,format){

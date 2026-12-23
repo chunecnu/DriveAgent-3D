@@ -1,4 +1,4 @@
-import {minePage,preview,exported} from './mine-view.js';
+import {minePage,preview,exported} from './mine-view.js?v=122453';
 import {cached,names,short,pc,fmt,bands,bandName,tagName} from './archive.js?v=122306';
 import {compare,canonical,equivalents} from './scan-compare.js?v=122306';
 import {overview,slices,temporal,sampling,compareCharts,scopeText,btn,hint,lists,recommendation,block} from './scan-charts.js?v=122451';
@@ -6,8 +6,8 @@ import {options,queueView,view,paintProof,download,listQuery} from './scan-view.
 import {openPack} from './scan-pack.js?v=122306';
 import {esc} from './report.js?v=122407';
 import {camera} from './cloud.js?v=122407';
-import {connect} from './scan-agent.js?v=122451';
-import {makeReport} from './scan-report.js?v=122451';
+import {connect} from './scan-agent.js?v=122453';
+import {makeReport} from './scan-report.js?v=122453';
 
 import {routePage,boundaryPage,cellDetail} from './road-view.js?v=122451';
 import {responsePage} from './response-view.js';
@@ -38,7 +38,7 @@ export function workbench(root,lang){
  };
  const call=(p,progress=status)=>{
   if(!worker){
-   worker=new Worker(new URL('./scan-worker.js?v=122451',import.meta.url),{type:'module'});
+   worker=new Worker(new URL('./scan-worker.js?v=122453',import.meta.url),{type:'module'});
    worker.onmessage=({data:{id,label,value,data,error}})=>{
     const job=waiting.get(id);if(!job)return;
     if(label)return job.progress(label,value);
@@ -293,17 +293,20 @@ export function workbench(root,lang){
    }
    if(p.rank!=null){
     if(!r.windows[p.rank-1])throw Error('序号超出当前候选清单。');
-    r.index=p.rank-1;r.n=r.windows[r.index].frame;
+    r={...r,index:p.rank-1,n:r.windows[p.rank-1].frame};
    }
    if(p.frame!=null||p.relative!=null){
     const n=p.frame??r.n+p.relative,w=r.windows[r.index];
-    if(!w||n<w.first||n>w.last)throw Error('当前候选片段没有这一帧。');
-    r.n=n;
+    if(!w||!Number.isInteger(n)||n<w.first||n>w.last)throw Error('当前候选片段没有这一帧。');
+    r={...r,n};
    }
    if(p.validate&&!r.test){
     status('候选顺序已锁定，按相同预算验收…',85);
     r.test=await call({kind:'validate'});if(t!==seq)return;
    }
+   const view=r.windows.length?await call({kind:'mineFrame',index:r.index,n:r.n}):null;
+   if(t!==seq)return;
+   r.view=view;current.mine=r;
    status();await show('mine');
   }catch(e){if(t===seq&&current.mine)await show('mine');throw e}
   finally{if(t===seq)busy(false)}
@@ -330,8 +333,8 @@ export function workbench(root,lang){
    if(d.mout)return exported(r,d.mout,current);
    if(d.mpick!=null)return mine({rank:+d.mpick+1});
    if(d.mstep||d.mpeak||d.mmark){
-    if(d.mmark)r.marks[r.index]=d.mmark;
-    else r.n=d.mpeak?r.windows[r.index].frame:r.n+Number(d.mstep);
+    if(!d.mmark)return mine({frame:d.mpeak?r.windows[r.index].frame:r.n+Number(d.mstep)});
+    r.marks[r.index]=d.mmark;
     return show('mine');
    }
   }

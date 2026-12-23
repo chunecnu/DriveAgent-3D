@@ -1,4 +1,4 @@
-import {mineFacts} from './mine-view.js';
+import {mineFacts} from './mine-view.js?v=122453';
 import {resolvedFrame,attachEvidence} from './frame-focus.js?v=122408';
 import {post} from './talk.js?v=122407';
 import {canonical,equivalents,crossSlice} from './scan-compare.js?v=122306';
@@ -115,6 +115,21 @@ const packFacts=evidence=>{
  if(JSON.stringify(v).length>19500)throw Error('该范围的证据较多，请缩小场景范围或指定一个分组。');
  return JSON.stringify(v);
 };
+const recoveryRule='驾驶影响以召回率 ≤ 50% 为低召回。连续 3 帧召回率均严格大于 50% 才确认稳定恢复，恰好 50% 不计入。start 是首帧，confirm 是第 3 帧。此规则与疑似遮挡恢复的含等号门槛不同。';
+// A contradictory threshold changes whether a borderline frame can close a case.
+export function checkedResponse(e,answer){
+ if(!e.recoveryRule)return answer;
+ const inclusive=/(?:不低于|至少|大于等于|大于或等于|≥|>=|at least)\s*(?:50(?:\.0+)?\s*[%％]|一半|0\.5\b(?!\s*(?:s|秒|米|m)))|50\s*[%％]\s*(?:及以上|以上)/i;
+ // Other percentages and the occlusion metric can legitimately be inclusive.
+ const invalid=answer.split(/[。！？；\n]/).some(line=>inclusive.test(line)&&
+  /恢复|连续\s*[三3]\s*帧|recover/i.test(line)&&!/遮挡|occlusion/i.test(line));
+ if(!invalid)return answer;
+ const s=e.opened||e,c=s.current,v=s.case?.response;
+ const current=c?.gt!=null&&c.tp!=null?'第 '+c.frame+' 帧真值 '+c.gt+' 点，命中 '+c.tp+' 点，漏分 '+(c.gt-c.tp)+' 点。':'';
+ const when=v?.confirm!=null?'第 '+v.start+' 帧进入稳定恢复，第 '+v.confirm+' 帧确认。':v?'当前窗口尚未确认稳定恢复。':'';
+ const summary=e.response?.counts?'本范围确认恢复 '+e.response.counts.response+' 段，未确认 '+e.response.counts.pending+' 段。':'';
+ return current+when+summary+'工具核对后的恢复标准为连续 3 帧召回率均严格大于 50%，恰好 50% 仍属低召回。';
+}
 export function connect(read,ops){
  let memory=[],active=false,last=null,serial=0;
  const log=$('schatlog');
@@ -144,6 +159,7 @@ export function connect(read,ops){
   if(active||!question.trim()||(!read().current&&!read().result))return;
   ops.pause();active=true;$('ssend').disabled=true;$('squestion').value='';
   const initial=read(),session=serial;
+  const priorView=initial.tab==='mine'?initial.current?.mine?.view:null;
   const body={workspace:'scan',question,context:JSON.stringify(context(initial)),history:JSON.stringify(memory.slice(-2))};
   line(question,'squestion');
   const reply=line('① 正在解析数据集、类别与筛选条件…');
@@ -169,11 +185,6 @@ export function connect(read,ops){
     const validate=p.validate===true&&!/(不要|暂不|不做|不使用|先不|不看|不揭|勿|禁止|无需|without|do not)/i.test(question);
     await ops.mine({budget:p.budget,cap:p.cap,mode:p.signal,validate,rank:p.rank,frame:p.frame,relative:p.relative});
     state=read();evidence=mineFacts(state.current);
-    const r=state.current.mine;
-    if(r.windows.length){
-     evidence.view=await ops.call({kind:'mineFrame',index:r.index,n:r.n});
-     evidence.note+=' view 是已经切换完成的当前帧，按 view.frame 回答当前帧，current 为本段峰值。';
-    }
    }else if(!state.multi&&p.uid&&p.anchor!=null){
     await ops.anchor({scene:p.scene||state.current.scope.range?.scenes?.[0],uid:p.uid,anchor:p.anchor,frame:p.frame});state=read();
     evidence={dataset:state.ds,model:state.current.model,...caseFacts(state)};
@@ -203,11 +214,15 @@ export function connect(read,ops){
     else if(row>=0)evidence.selectedBand=state.current.boundary.bands[row];
    }
    const cur=state.frameData?.current;
-   if(p.action==='frame')evidence.resolvedFrame=resolvedFrame(initial.frameData?.current,cur,p);
+   if(evidence.view&&(p.action==='frame'||p.frame!=null||p.relative!=null)){
+    evidence.resolvedFrame=resolvedFrame(priorView,evidence.view,{...p,action:'frame'});
+   }else if(p.action==='frame')evidence.resolvedFrame=resolvedFrame(initial.frameData?.current,cur,p);
    if(cur&&last&&cur.scene===last.scene&&cur.uid===last.uid&&cur.category===last.category&&cur.model===last.model&&cur.fn!=null&&last.fn!=null)
     evidence.delta={previous:last.frame,current:cur.frame,priorFN:last.fn,currentFN:cur.fn,fewer:last.fn-cur.fn};
    if(!state.multi&&(p.action==='road'||p.action==='boundary'||p.list&&Object.hasOwn(state.current.road.listCounts,p.list)))evidence.road=state.current.road;
    if(!state.multi&&['response','pending','closePass','inBand','forecast'].includes(state.query.list)&&state.frameData?.case?.response)evidence.experiment=state.current.response.opts;
+   if(evidence.response||evidence.case?.response||evidence.opened?.case?.response||
+      ['response','pending','closePass','inBand','forecast'].includes(evidence.list))evidence.recoveryRule=recoveryRule;
    if(p.action==='report')evidence.report='将按本次筛查生成可导出的诊断报告';
    if(session!==serial)return;
    const token=state.rev;
@@ -215,7 +230,9 @@ export function connect(read,ops){
    const {text,model}=await post({...body,phase:'answer',evidence:packFacts(evidence),context:JSON.stringify(context(state))});
    if(session!==serial)return;
    const changed=token!==read().rev;
-   reply.textContent=(changed?'画面已切换。下文对应提问时的范围。\\n':'')+attachEvidence(reply,evidence,text.replaceAll('**',''));
+   // The mining 'current' record is the ranked peak, not necessarily the displayed scan.
+   const frameEvidence=evidence.view?{...evidence,current:evidence.view.evaluation||evidence.view}:evidence;
+   reply.textContent=(changed?'画面已切换。下文对应提问时的范围。\\n':'')+attachEvidence(reply,frameEvidence,checkedResponse(evidence,text.replaceAll('**','')));
    $('smodelgpt').textContent=model.startsWith('gpt-6.3-astra')?'GPT-6.3 Astra':model;
    const details=document.createElement('details'),title=document.createElement('summary'),pre=document.createElement('pre');
    title.textContent='核对工具条件与数据';pre.textContent=JSON.stringify({plan:p,evidence},null,2);

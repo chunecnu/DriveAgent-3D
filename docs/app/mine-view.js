@@ -3,7 +3,7 @@ import {esc,table,bar} from './report.js?v=122407';
 import {hint,block,btn} from './scan-charts.js?v=122451';
 import {tiles} from './road-view.js?v=122451';
 import {options,download} from './scan-view.js?v=122451';
-import {modes} from './mine-core.js';
+import {modes} from './mine-core.js?v=122453';
 import {points} from './cloud.js?v=122407';
 const $=id=>document.getElementById(id);
 const reason=r=>r.reason.map(x=>modes[x]).join(' · ');
@@ -44,18 +44,28 @@ function rows(r,from,end,print){
    esc(w.category),w.frame,w.score.toFixed(1),modes[w.reason[0]],t?outcome(t.firstHit)+' / '+outcome(t.peak.hit):esc(r.marks[i]||'待核')];
  }));
 }
+function frameSummary(r,w){
+ const a=r.view;
+ if(!a||a.frame!==r.n||a.category!==w.category)return '';
+ const label=r.n===w.frame?'当前帧也是峰值':'当前第 '+r.n+' 帧';
+ const v=a.evaluation;
+ const counts=v?'全帧有效点　真值 '+fmt(v.gt)+'，预测 '+fmt(v.pred)+'，命中 '+fmt(v.tp)+'。':'尚无真值验收结果。';
+ return '<p class="mcurrent"><b>'+label+' · '+esc(a.category)+'</b><br>'+
+  (r.masked?'盲选范围内':'全帧')+'预测 '+fmt(a.points)+' 点'+(r.models>1?'，分歧 '+fmt(a.votes)+' 点':'')+'。'+
+  (a.weak!=null?'低置信度 '+fmt(a.weak)+' 点。':'')+'<br>'+counts+'</p>';
+}
 function detail(r,w){
  const t=r.test?.details[r.index],m=r.marks[r.index],n=r.n,atPeak=n===w.frame;
  const conflict=w.votes||w.absent;
  return '<div class="mpreview"><div><canvas id="mcanvas" width="960" height="520"></canvas><small id="mquality" role="status"></small>'+
   '<div class="srow">'+btn('‹','data-mstep="-1" '+(n===w.first?'disabled':''))+btn('峰值 '+w.frame,'data-mpeak="1"')+btn('›','data-mstep="1" '+(n===w.last?'disabled':''))+
-  '<b>第 '+n+' 帧</b></div></div><div><h3>'+esc(w.category)+'　·　峰值帧 '+w.frame+'</h3><p>'+reason(w)+'</p>'+
+  '<b>第 '+n+' 帧</b></div></div><div>'+(atPeak?'':frameSummary(r,w))+'<h3>'+esc(w.category)+'　·　峰值帧 '+w.frame+'</h3><p>'+reason(w)+'</p>'+
   '<p>'+(r.masked?'盲选区间（距自车 ≥ 3 m）':'盲选全帧')+'预测 '+fmt(w.points)+' 点。'+(r.models>1?'其中 '+fmt(w.votes)+' 点有模型分歧，'+fmt(w.split)+' 点涉及参与者与环境。'+(w.absent?'另有 '+fmt(w.absent)+' 点获其他模型多数支持，本模型未报此类。':'') :'只有一列预测。')+'</p>'+
   '<p>共见体素内 '+fmt(w.seen)+' 点，前帧无同类支持 '+fmt(w.change)+' 点。'+(w.weak!=null?'低置信度 '+fmt(w.weak)+' 点。':'')+'</p>'+
   (r.aux&&(w.inside||w.links)?'<p>独立联合模型　'+(w.inside?'框内语义支持不足 '+w.conflicts+' / '+w.inside+'。':'')+(w.links?'轨迹偏差超过 2 m 有 '+w.jumps+' / '+w.links+'。':'')+'</p>':'')+
   (t?'<p>验收按全帧有效点计算。峰值真值 '+t.peak.gt+' 点，预测 '+t.peak.pred+' 点，正确 '+t.peak.tp+' 点。'+(t.firstHit?'片段首次命中 '+t.firstHit.frame+' 帧 '+esc(t.firstHit.category)+'。':'全段未达验收条件。')+'</p>':
    hint(conflict?'查看橙色分歧点是否集中于目标轮廓，检查相邻帧是否持续。':'核对运动、点数变化或低置信度。预测信号不能确认漏分。'))+
-   (atPeak?'':hint('正在查看邻帧。以上计数固定为峰值帧。'))+'</div></div>'+
+   '</div></div>'+
    '<div class="srow mmarks">'+['送标','排除','待核'].map(x=>btn(x,'data-mmark="'+x+'" aria-pressed="'+((m||'待核')===x)+'"')).join('')+
    '<small>当前会话已选送标 '+Object.values(r.marks).filter(x=>x==='送标').length+' 段，重新生成前请导出。</small></div>';
 }
@@ -65,7 +75,7 @@ export function minePage(s,print=false){
  if(!r)return form+block('从整段回放中挑选复核样本',tiles([['01','预测分歧','独有预测与多数缺口'],['02','时间变化','位姿补偿后对比共见体素'],['03','跨任务','有独立框轨信号时启用'],['04','独立验收','先定清单，后看真值']])+hint(s.local?'先导入配套特征文件。3D 归档也可在此浏览器直接计算。':'点击「生成候选」从当前范围的完整预测开始。也可导入自带预测进行盲选。'));
  const top=block(r.external?'自带文件 · 预测复核':'预算与验收',stats(r));
  if(print)return top+block('优先复核片段',rows(r,0,5,true)+hint('分数用于排序。片段命中与峰值命中分别核对。')+
-  (r.image&&w?'<figure class="splate"><img src="'+r.image+'" alt="盲选点云"><div><h3>'+esc(w.category)+'　'+esc(w.scene)+' / '+r.n+'</h3><p>峰值帧 '+w.frame+'　·　'+reason(w)+'</p><p>'+comment(w,r)+'</p>'+hint('青色同类预测，橙色分歧。'+esc(r.quality))+'</div></figure>':''));
+  (r.image&&w?'<figure class="splate"><img src="'+r.image+'" alt="盲选点云"><div><h3>'+esc(w.category)+'　'+esc(w.scene)+' / '+r.n+'</h3>'+frameSummary(r,w)+'<p>峰值帧 '+w.frame+'　·　'+reason(w)+'</p><p>'+comment(w,r)+'</p>'+hint('青色同类预测，橙色分歧。'+esc(r.quality))+'</div></figure>':''));
  if(!w)return form+top+hint('没有非零信号。检查类别是否存在、是否有多模型预测或连续位姿。');
  const at=Math.floor(r.index/8)*8;
  return form+top+block('第 '+(r.index+1)+' 段　·　'+esc(w.scene)+'　'+w.first+'–'+w.last,
@@ -124,7 +134,7 @@ export function exported(r,format,s){
   const canvas=$('mcanvas'),w=r.windows[r.index],url=canvas?.dataset.ready?canvas.toDataURL('image/png'):null;
   const styles=Array.from(document.styleSheets).filter(sheet=>sheet.href?.startsWith(location.origin+'/')).map(sheet=>Array.from(sheet.cssRules,r=>r.cssText).join('\n')).join('\n');
   const content='<div id="da-study-23"><div id="dvscan"><article id="sprint"><h1>DriveAgent-3D　·　'+esc(s.dataset)+'　预测复核</h1>'+
-   minePage({...s,mine:{...r,image:null}},true)+block('所选片段　·　'+esc(w.scene)+'　'+w.first+'–'+w.last,'<p>'+esc(w.category)+'　峰值帧 '+w.frame+'　·　'+reason(w)+'</p>'+
+   minePage({...s,mine:{...r,image:null}},true)+block('所选片段　·　'+esc(w.scene)+'　'+w.first+'–'+w.last,frameSummary(r,w)+'<p>'+esc(w.category)+'　峰值帧 '+w.frame+'　·　'+reason(w)+'</p>'+
    '<p>峰值预测 '+w.points+' 点，其中 '+w.votes+' 点有分歧。另有 '+w.absent+' 点仅获其他模型多数支持。'+
    '仅凭预测无法确认标注或模型出错。</p>'+
    (url?'<img style="width:100%" alt="预测点云" src="'+url+'">'+hint('第 '+r.n+' 帧　·　'+esc($('mquality').textContent)):hint('未载入点云图。')))+
@@ -153,7 +163,7 @@ export function mineFacts(s){
  };
  return {dataset:s.dataset,model:r.model,viewFrame:r.n,scope:r.classes,excludedRadius:r.masked,signals:r.mode,aux:r.aux,models:r.models,confidence:r.confidence,external:r.external,
   budget:r.budget,cap:r.cap,blocks:r.blocks,candidates:r.candidates,selected:r.windows.length,scenes:r.scenes,
-  current:w?redact(r.index,w):null,peaks:r.windows.slice(0,3).map((w,i)=>redact(i,w)),
+  current:w?redact(r.index,w):null,view:r.view,peaks:r.windows.slice(0,3).map((w,i)=>redact(i,w)),
   validation:v?{...v,details:undefined}:null,
-  note:'先盲选不重叠2秒窗，再独立验收。votes 预测中模型分歧点，absent 为其他模型多数支持的缺口，分数不是概率。无 validation 禁报准确率。有 validation 时 precision 为整窗，exact 是峰值同帧同类命中数，recall 是问题窗口覆盖率，random 是随机抽样平均命中率，百分制。任一所选类真值≥20且召回≤20%或预测≥20且精度≤20%。所有信号计数针对峰值，viewFrame 为画面帧。excludedRadius 是盲选剔除的近场半径米，揭盲用全帧有效点。框轨信号来自独立联合模型。'};
+  note:'先盲选不重叠2秒窗，再独立验收。votes 预测中模型分歧点，absent 为其他模型多数支持的缺口，分数不是概率。无 validation 禁报准确率。有 validation 时 precision 为整窗，exact 是峰值同帧同类命中数，recall 是问题窗口覆盖率，random 是随机抽样平均命中率，百分制。任一所选类真值≥20且召回≤20%或预测≥20且精度≤20%。current 是推荐峰值，view 才是已切换到的当前帧。当前帧只用 view.frame、view.points 和 view.votes，若有 view.evaluation 则为该帧全帧有效点的真值 gt、预测 pred、命中 tp。不得从峰值或首次命中推算相邻帧。excludedRadius 是盲选剔除的近场半径米，揭盲用全帧有效点。框轨信号来自独立联合模型。'};
 }

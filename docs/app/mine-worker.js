@@ -1,15 +1,25 @@
 import {cached} from './archive.js?v=122306';
-import {rank,reveal} from './mine-core.js';
+import {rank,reveal,checkFrame} from './mine-core.js?v=122453';
 import {columns,compileMining} from './mine-features.js';
 import {cacheFile,importPredictions} from './mine-input.js';
 export function mining(a,run,pack){
- let signal,own,ranking,mi;
+ let signal,own,ranking,mi,validated=false;
  return async function handle(p,notify){
   if(p.kind==='validate'){
    if(!ranking||own)throw Error('此清单无可用真值。');
-   return reveal(ranking,a);
+   const result=reveal(ranking,a);
+   validated=true;
+   return result;
   }
-  if(p.kind==='mineFrame')return ranking.at(p.index,p.n);
+  if(p.kind==='mineFrame'){
+   const row=ranking.at(p.index,p.n);
+   // The selected frame can be neither the peak nor the first positive.
+   if(validated&&!own){
+    const w=ranking.selected[p.index];
+    row.evaluation=checkFrame(a,w.a+p.n-w.first,w.peak.c);
+   }
+   return row;
+  }
   if(p.kind==='candidate'){
    const w=ranking?.selected[p.index],f=w&&w.a+p.n-w.first;
    if(!w||!Number.isInteger(f)||f<w.a||f>w.b)throw Error('超出候选片段');
@@ -41,7 +51,7 @@ export function mining(a,run,pack){
   if(!Number.isInteger(model)||!m.models[model])throw Error('预测模型序号无效。');
   const result=rank(m,frames,ids,cats,model,data,aux,p);
   if(pack&&!external)signal=data;
-  own=external;ranking=result;mi=model;
+  own=external;ranking=result;mi=model;validated=false;
   return {...result.info,external:!!external,mi,local:!!(external||pack),geometry:!!(external||!pack||pack.geometry)};
  };
 }

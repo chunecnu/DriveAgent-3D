@@ -6,7 +6,8 @@ import {scan} from '../docs/app/scan-core.js';
 import {openPack} from '../docs/app/scan-pack.js';
 import {mining} from '../docs/app/mine-worker.js';
 import {importPredictions} from '../docs/app/mine-input.js';
-import {approach} from '../docs/app/response-core.js';
+import {approach,exposure} from '../docs/app/response-core.js';
+import {checkedResponse} from '../docs/app/scan-agent.js';
 import {columns} from '../docs/app/mine-features.js';
 import {rank,reveal} from '../docs/app/mine-core.js';
 globalThis.fetch=async url=>new Response(readFileSync('docs/'+url.replace(/^\.\.\//,'').split('?')[0]));
@@ -16,6 +17,18 @@ assert.equal(approach(10,0,3,0,2,3).ttc,null);
 assert.equal(approach(10,0,-3,0,2,2).ttc,null);
 assert.equal(approach(1,0,0,0,2,2).ttc,0);
 assert.equal(approach(10,3,-4,0,2,3).dca,3);
+// Exactly 50% belongs to the low-recall segment. The following three frames
+// qualify for driving recovery (independent of the older occlusion score).
+const pose=[1,0,0,0,0,1,0,0,0,0,1,0],hits=[0,1,2,2,2];
+const tiny={frames:hits.map((_,i)=>['only',i,i/2,2,pose]),continuous:()=>true,
+ at:i=>[i,0,1,0,5,1,2,hits[i],0,0,0,0,0,0],hits:r=>r[7]};
+const recovered=exposure(tiny,{a:0,b:1,c:0,id:1},new Set(hits.keys()),{width:2,seconds:2}).v;
+assert.equal(recovered.start,2);assert.equal(recovered.confirm,4);
+const error='连续3帧召回率均不低于50%，就视为稳定恢复。';
+assert.match(checkedResponse({recoveryRule:true,case:{response:recovered}},error),/严格大于 50%/);
+assert.equal(checkedResponse({case:{recovery:{}}},error),error);
+for(const ok of ['恢复延迟至少 0.5 秒。','本段分歧占比至少 50%。第 3 帧确认恢复。','疑似遮挡后恢复的召回率门槛是 ≥ 50%。'])
+ assert.equal(checkedResponse({recoveryRule:true},ok),ok);
 const bytes=new Uint8Array(4+11*2);bytes[0]=2;bytes[23]=1;
 const check=()=>columns(bytes.buffer,0,2);
 const clean=structuredClone(check());bytes.fill(255,16,22);assert.deepEqual(clean,check());
@@ -59,8 +72,25 @@ for(const ds of ['nuscenes','semantickitti',...(pack?['waymo']:[])]){
  const mine=mining(a,run,local);
  const old=a.frameMat;a.frameMat=()=>{throw Error('GT leaked')};
  const picked=await mine({kind:'mine',budget:100,cache:local?await openAsBlob(process.argv[3]):null},ok);
+ const blind=await mine({kind:'mineFrame',index:0,n:picked.windows[0].frame});
+ assert.ok(!('evaluation' in blind));
  a.frameMat=old;
  const before=JSON.stringify(picked),v=await mine({kind:'validate'},ok);
+ for(const [i,w] of picked.windows.entries()){
+  for(let n=w.first;n<=w.last;n++){
+   const view=await mine({kind:'mineFrame',index:i,n});
+   assert.equal(view.evaluation.frame,n);
+   assert.equal(view.evaluation.category,w.category);
+   const f=w.f+n-w.frame;
+   assert.equal(n,a.frames[f][1]);assert.equal(a.frames[f][0],w.scene);
+   const mat=a.frameMat(f),k=a.k,c=w.c;
+   assert.equal(view.evaluation.gt,Array.from(mat.slice(c*k,c*k+k)).reduce((a,b)=>a+b,0));
+   assert.equal(view.evaluation.tp,mat[c*k+c]);
+   assert.equal(view.evaluation.pred,Array.from({length:k},(_,j)=>mat[j*k+c]).reduce((a,b)=>a+b,0));
+   if(n===w.frame)assert.deepEqual(view.evaluation,v.details[i].peak);
+  }
+ }
+ console.log('verified frames',ds,picked.windows.reduce((s,w)=>s+w.last-w.first+1,0));
  assert.deepEqual(v,await mine({kind:'validate'},ok));
  assert.equal(JSON.stringify(picked),before);
  assert.ok(v.exact<=v.hits&&v.hits<=v.n&&v.n>0);
@@ -69,6 +99,7 @@ for(const ds of ['nuscenes','semantickitti',...(pack?['waymo']:[])]){
  console.log(ds,picked.blocks,picked.candidates,picked.windows[0].category,report);
  const sample=await mine({kind:'mine',cap:1},ok);
  assert.equal(sample.scenes,sample.windows.length);
+ assert.ok(!('evaluation' in await mine({kind:'mineFrame',index:0,n:sample.windows[0].frame})));
  const limited=await mine({kind:'mine',mode:'time',budget:7},ok);assert.ok(limited.windows.length<=7);
  if(process.env.ALL_MODELS==='1')for(const [index,name] of m.models.entries()){
   if(index===m.default)continue;
@@ -85,6 +116,7 @@ for(const ds of ['nuscenes','semantickitti',...(pack?['waymo']:[])]){
  }
  const own=await mine({kind:'mine',file:file(line),mode:'uncertain'},ok);
  assert.equal(own.external,true);
+ assert.ok(!('evaluation' in await mine({kind:'mineFrame',index:0,n:own.windows[0].frame})));
  await assert.rejects(mine({kind:'validate'},ok));
 }
 console.log('PASS • projection, response, blind mining, isolated validation, private files');

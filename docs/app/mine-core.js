@@ -65,14 +65,16 @@ export function rank(meta,frames,ids,classes,mi,signals,aux,options={}){
 }
 // Only after locking the ranking. A positive is ANY supported failure in the chosen classes in the clip.
 // Separately count exact matches on the proposed peak frame AND class, without giving those labels to rank().
+export function checkFrame(a,f,c){
+ const k=a.k,h=a.frameMat(f);
+ let gt=0,pred=0;
+ const tp=h[c*k+c];
+ for(let j=0;j<k;j++){gt+=h[c*k+j];pred+=h[j*k+c]}
+ const fn=gt>=20&&5*tp<=gt,fp=pred>=20&&5*tp<=pred;
+ return {frame:a.frames[f][1],category:a.m.names[c],gt,pred,tp,hit:fn||fp,fn,fp};
+}
 export function reveal(run,a){
- const {blocks,selected,classes}=run,k=a.k;
- function check(f,c){
-  const h=a.frameMat(f);let gt=0,pred=0,tp=h[c*k+c];
-  for(let j=0;j<k;j++){gt+=h[c*k+j];pred+=h[j*k+c]}
-  const fn=gt>=20&&5*tp<=gt,fp=pred>=20&&5*tp<=pred;
-  return {frame:a.frames[f][1],category:a.m.names[c],gt,pred,tp,hit:fn||fp,fn,fp};
- }
+ const {blocks,selected,classes}=run,check=(f,c)=>checkFrame(a,f,c);
  const positives=new Map();
  for(const w of blocks)outer:for(let f=w.a;f<=w.b;f++)for(const c of classes){
   const item=check(f,c);if(item.hit){positives.set(w,item);break outer}

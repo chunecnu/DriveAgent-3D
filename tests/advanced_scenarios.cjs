@@ -44,7 +44,7 @@ module.exports=async({p,base,wait,live,snap,errors,download,out,pack,report})=>{
  await shot('mark','#sdetail .rnote');await snap('review');
  if(ask){
   const ev=await ask('跳到稳定恢复起点',{action:'frame',frame:32});
-  assert.equal(ev.current.frame,32);assert.equal(ev.case.response.confirm,34);
+  assert.equal(ev.current.frame,32);assert.equal(ev.case.response.confirm,34);assert.match(ev.recoveryRule,/严格大于 50%/);
  }
  await p.locator('button[data-seek="34"]').first().click();await until('#sdetail','scene-0795 / 34');await p.waitForFunction(()=>document.querySelector('#squality')?.innerText.includes('点'));await shot('recover','#sdetail');await shot('points','#sdetail .sviewer');
  await tab('response');await p.click('[data-queue="forecast"]');await until('#sdetail','DCA');
@@ -57,7 +57,7 @@ module.exports=async({p,base,wait,live,snap,errors,download,out,pack,report})=>{
   const r=await ask('先只看前100个候选。',{action:'mine',budget:100});
   assert.equal(r.validation,null);assert.equal(r.selected,100);
   const after=await ask('切到候选下一帧。',{action:'frame',relative:1});
-  assert.equal(after.view.frame,33);assert.equal(after.current.frame,32);assert.equal(after.validation,null);
+  assert.equal(after.view.frame,33);assert.equal(after.current.frame,32);assert.equal(after.validation,null);assert.ok(!('evaluation' in after.view));
   await ask('回峰值帧',{action:'mine',frame:32});
   const v=await ask('现在揭盲验收。',{action:'mine',validate:true});
   assert.equal(v.validation.hits,77);assert.equal(v.validation.exact,43);
@@ -74,6 +74,22 @@ module.exports=async({p,base,wait,live,snap,errors,download,out,pack,report})=>{
  assert.equal(selected.clips.length,1);assert.ok(!('evaluation' in selected.clips[0]));
  const pr=p.waitForEvent('download');await p.click('[data-mout="html"]');await (await pr).saveAs(out+'/queue-review.html');
  assert.ok(fs.readFileSync(out+'/queue-review.html','utf8').includes('data:image/png'));
+ // Switch from a recommended peak to its missed neighbour, then to another frame.
+ await p.locator('[data-mpick="1"]').first().click();await until('#sout','峰值真值 262');
+ await p.click('[data-mstep="-1"]');await until('#sout','当前第 32 帧');
+ await until('#sout .mcurrent','真值 227，预测 3，命中 3');
+ const shifted=p.waitForEvent('download');await p.click('[data-mout="html"]');await(await shifted).saveAs(out+'/shifted.html');
+ const doc=fs.readFileSync(out+'/shifted.html','utf8');
+ assert.ok(doc.includes('data:image/png')&&doc.includes('真值 227，预测 3，命中 3')&&doc.includes('峰值帧 33'));
+ if(ask){
+  const observed=await ask('查看该段第34帧的情况。',{action:'frame',frame:34});
+  assert.equal(observed.view.evaluation.frame,34);assert.equal(observed.current.frame,33);
+  assert.equal(observed.current.evaluation.firstHit.frame,32);
+  assert.equal(observed.resolvedFrame.from,32);assert.equal(observed.resolvedFrame.to,34);
+  assert.match(await p.locator('#schatlog .dframefacts').last().innerText(),/第 34 帧.*命中/);
+  await until('#sout .mcurrent','真值 '+observed.view.evaluation.gt+'，');
+ }
+ await p.locator('[data-mpick="0"]').first().click();await until('#sout','峰值真值 0');
  await report('mine-all');await shot('contents','#scontents');assert.match(await p.innerText('#sbuilding'),/4 \/ 4/);await until('#sprint','77 / 100');
  await tab('mine');await p.fill('#mbudget','17');await p.fill('#mcap','1');await p.click('#mmine');
  await until('#sout','预算 17');await p.click('#mvalidate');await until('#sout','随机抽样均值');
