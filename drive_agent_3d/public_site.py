@@ -33,7 +33,7 @@ def api_notice(default, lang=None):
 
 def public_settings(panel, dataset, en):
     if chat_enabled():
-        from .public_gpt import BILLION, MONTHLY_LIMIT, month_usage
+        from .public_gpt import BILLION, MONTHLY_LIMIT, PublicGPTError, month_usage
         cap = MONTHLY_LIMIT // BILLION
         panel.caption(f"US${cap} per calendar month shared by all visitors (Shanghai time)."
                       if en else f"所有访客每个自然月共用 {cap} 美元，按北京时间结算。")
@@ -42,7 +42,7 @@ def public_settings(panel, dataset, en):
                 used, pending = month_usage()
                 panel.caption(f"Used ${used/BILLION:.4f} · Reserved ${pending/BILLION:.4f}" if en else
                               f"本月已用 ${used/BILLION:.4f} · 调用预留 ${pending/BILLION:.4f}")
-            except (OSError, sqlite3.Error):
+            except (OSError, sqlite3.Error, PublicGPTError):
                 panel.caption("Usage temporarily unavailable." if en else "额度账本暂时不可用。")
     else:
         panel.caption(api_notice("", "en" if en else "zh"))

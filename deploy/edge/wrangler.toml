@@ -1,0 +1,13 @@
+name = "driveagent-gpt"
+main = "worker.mjs"
+compatibility_date = "2026-03-01"
+workers_dev = true
+preview_urls = false
+[observability]
+enabled = false
+[vars]
+ORIGIN = "https://chunecnu.github.io"
+[[d1_databases]]
+binding = "DB"
+database_name = "driveagent-usage"
+database_id = "REPLACE_WITH_FREE_D1_ID"

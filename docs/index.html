@@ -1,125 +1,72 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DriveAgent-3D · 点云语义分割失效复核</title>
-<style>
-*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:80px}body{margin:0;font:16px/1.62 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#142d38;background:#f5f7f6;font-variant-numeric:tabular-nums}a{color:#006d62;text-underline-offset:4px}header{background:white;position:sticky;top:0;z-index:5;border-bottom:1px solid #d9e1df}nav,main{width:min(1190px,93%);margin:auto}nav,nav b,.row,.ctrl,.chips{display:flex;align-items:center;gap:14px}nav{min-height:62px;font-size:14px;gap:24px}nav b{font-size:20px;letter-spacing:-.6px;margin-right:auto;gap:9px}nav a{color:inherit;text-decoration:none}nav a:hover{color:#006d62;text-decoration:underline}section{margin:34px 0 64px}h1,h2,h3,p{margin:0}h1,h2{font-size:clamp(25px,3vw,40px);line-height:1.26;letter-spacing:-1px;margin:10px 0}h2{font-size:clamp(23px,2.5vw,33px)}h3{font-size:20px}small,.meta,figcaption{color:#526972;font-size:14px}span.tag,.ey{color:#007567;font-weight:700;letter-spacing:.09em;font-size:13px}.row{justify-content:space-between}.shell{margin-top:21px;background:white;border:1px solid #d3deda;border-radius:12px;overflow:hidden}.split{display:grid;grid-template-columns:53fr 47fr}.panel{padding:clamp(18px,2.3vw,30px);min-width:0}.dark{background:#0e2029;color:white;position:relative;display:flex;flex-direction:column;justify-content:center;min-width:0}.dark img,video,.chart{width:100%;display:block}#map{aspect-ratio:1016/696}#mapcap{color:#b6cfd4;padding:9px 20px 13px;font-size:13px}.track{padding:13px 22px 12px;border-top:1px solid #e0e7e4;background:#fbfcfb}.ctrl{gap:10px}.ctrl b{width:87px;text-align:center;flex:none}input{flex:1;min-width:48px;accent-color:#007567;cursor:pointer}button,.btn{border-radius:6px;background:white;cursor:pointer;border:1px solid #c8d6d4;color:#17323c;text-decoration:none;font-weight:600;line-height:1.5;font-family:inherit;font-size:14px;padding:8px 14px}button:focus-visible,a:focus-visible{outline:3px solid #e59853}button:hover,.btn:hover{border-color:#007567;color:#00665c}button:disabled{opacity:.44;cursor:default}.btn,button.sel{background:#086c60;color:white;border-color:#086c60}.btn:hover{background:#085c53;color:white}.ticks{display:flex;justify-content:space-between;margin:10px 0 0;gap:4px}.ticks button{font-size:13px;padding:4px 0;flex:1;text-align:center;border:0;background:#edf2f1;color:#50626b;border-top:3px solid #cd6746;border-radius:2px}.ticks button:last-child{border-color:#16806c}.ticks button.sel{background:#142e3b;color:white;border-color:#142e3b}
-table{border-collapse:collapse;width:100%;text-align:right;margin:14px 0 18px;white-space:nowrap;font-size:14px}th,td{padding:10px 5px;border-bottom:1px solid #e0e8e5}th{color:#526972;font-weight:500}th:first-child,td:first-child{text-align:left;padding-left:0}td b{color:#ac431d}td b.ok{color:#007567}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#d9e2df;margin:19px 0;border:1px solid #d9e2df;border-radius:8px;overflow:hidden}.grid>div{background:white;padding:16px 21px}.grid strong{display:block;font-weight:680;font-size:clamp(24px,2vw,31px);line-height:1.4}.scroll{overflow:auto}.chips{gap:8px;flex-wrap:wrap;margin-top:19px}.note{padding:14px 17px;background:#eff5f3;border-left:3px solid #167564;font-size:15px;line-height:1.7}.chapters{display:flex;flex-direction:column;justify-content:center;gap:8px;padding:14px 20px}.chapters button{display:flex;align-items:center;gap:18px;border-color:transparent;text-align:left;padding:10px 8px}.chapters button:hover{background:#ebf3f1}.chapters b{font:600 14px monospace;color:#017466}.film{display:grid;grid-template-columns:2.5fr 1fr}video{aspect-ratio:16/9;background:#0a1820;align-self:center}#screen{background:#0a1820;display:flex}.facts>div{padding:22px 25px}.facts p{max-width:840px}footer{font-size:13px;color:#50626b;padding:25px 0 42px;border-top:1px solid #d2dcda}#finfo{color:#007567;font-weight:650}.wrap{flex-wrap:wrap}.tiny{margin:10px 0 0}.strip{width:100%;background:#d7e5df;height:7px;border-radius:5px;overflow:hidden;margin-bottom:12px}.strip i{display:block;height:100%;background:#107463}.caption{margin:12px 0 0;color:#455f68;font-size:14px}#extra{margin-top:12px}
-@media(max-width:850px){.split,.film{display:block}nav{gap:14px}nav a:first-of-type,nav a:nth-of-type(3){display:none}.grid{grid-template-columns:1fr}.grid>div{padding:13px 16px}.chapters{display:grid;grid-template-columns:1fr 1fr;padding:8px;gap:2px}.chapters button{font-size:13px;gap:8px;padding:6px}.ticks{gap:2px}.ticks button{font-size:11px}.track{padding:11px}.ctrl{gap:7px}.ctrl button{padding:7px 11px}.ctrl b{width:64px;font-size:14px}section{margin:25px 0 42px}nav b{font-size:17px}th,td{padding:9px 4px;font-size:13px}.panel{padding:15px}.chips button{padding:8px 11px}#table td:first-child{max-width:150px;white-space:normal;line-height:1.4}.meta{font-size:13px}.row{gap:7px}.hide{display:none}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-.sweep{display:grid;grid-template-columns:1fr 1fr;gap:25px}.sweep label{font-size:14px;color:#516773;font-weight:600}.sweep .chips{margin-top:6px}.sweep button{flex:1}.sweep button.sel{background:#15383d}.sweep+.grid{margin-bottom:14px}.sweep+.grid>div{background:#f5f9f8}.row.wrap+.meta{margin-top:6px}#case>.row{margin-bottom:8px}@media(max-width:720px){.sweep{grid-template-columns:1fr;gap:13px}.sweep button{padding:8px}.sweep+.grid{grid-template-columns:repeat(3,1fr)}.sweep+.grid>div{padding:10px 7px}.sweep+.grid small{font-size:12px}.sweep+.grid strong{font-size:22px}.facts>div{padding:19px 15px}}
-</style>
-<link rel="stylesheet" href="portal.css?v=5"><div id="top"></div><header><nav><b><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="5" fill="#12323a"/><path d="M6 11l4-2v11l-4 2zM13 7l4-2v18l-4 2zM20 10l4-2v11l-4 2z" fill="white"/></svg>DriveAgent-3D</b><a id="goStats" href="#analysis">结果分析</a><a href="#case">逐帧复核</a><a href="#demo">实录</a><a href="#metrics">评测数据</a><a href="#reports">报告</a><a href="https://github.com/chunecnu/DriveAgent-3D">GitHub ↗</a><a id="goStudio" href="#workbench">完整工作台 ↗</a></nav></header>
-<dialog id="exampleDialog" aria-labelledby="exampleTitle">
-  <div class="example-head"><div><h2 id="exampleTitle" tabindex="-1" autofocus>快捷实例</h2>
-    <p>打开真实评测结果，选择问题后再发送给 Agent。</p></div>
-    <button id="closeExamples" type="button" aria-label="关闭快捷实例">×</button>
-  </div>
-  <div class="example-scroll">
-    <div id="exampleCards" aria-live="polite">
-      <a href="#workbench/audit/rider">骑行者错分</a><a href="#workbench/nu/pedestrian">行人持续漏分</a>
-    </div>
-    <div id="pairedExamples"><span>Waymo · 仅已配对浏览器</span></div>
-    <div class="example-foot"><span>同一实例可切帧追问。切换实例将开始新对话。</span><a href="#reports">查看报告样本 →</a></div>
-  </div>
-</dialog>
-<div id="s-review" hidden>
-  <div class="s-nav"><b>DriveAgent-3D</b><a href="#top">返回首页</a><a class="examples-link" href="#examples">快捷实例</a><a id="s-full">完整工作台 ↗</a></div>
-  <h1 id="s-title">正在载入归档…</h1>
-  <div id="s-body" hidden>
-    <div id="s-scope"></div>
-    <div class="s-board">
-      <div class="s-visual">
-        <div class="s-pad" id="s-caption"></div>
-        <img id="s-image" alt="点云证据"><span id="s-legend"></span>
-        <div class="s-pad">
-          <div class="s-row">
-            <button id="s-prev" aria-label="上一帧">‹</button><b id="s-pos"></b>
-            <button id="s-next" aria-label="下一帧">›</button>
-            <input type="range" min="0" id="s-range" aria-label="切换帧">
-            <button id="s-target">回到定位帧</button>
-          </div>
-          <div id="s-numbers"></div><div id="s-to"></div><div id="s-detail"></div>
-        </div>
-      </div>
-      <div class="s-qa">
-        <div class="s-row"><b>案例问答</b><a id="s-report" target="_blank" rel="noopener noreferrer" download hidden>下载报告 ↓</a><small>GPT-6.3 · 实时</small></div>
-        <div id="s-prompts"></div>
-        <div id="s-feed" aria-live="polite"></div>
-        <form id="s-form">
-          <textarea id="s-question" rows="2" placeholder="询问当前目标、相邻帧或本组统计…" aria-label="案例问题" maxlength="500" required></textarea>
-          <div class="s-row"><small id="s-jump"></small><button type="submit" id="s-send">发送</button></div>
-        </form>
-      </div>
-    </div>
-    <small>图与指标来自验证归档，问答使用当前案例数据。请勿输入敏感信息。版权与评测说明见<a href="#reports">报告与数据来源</a>。</small>
-  </div>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DriveAgent-3D · 点云语义分割与失效分析</title>
+<meta name="description" content="在真实点云上交互复核自动驾驶感知失效。选择场景、模型、帧段，追溯漏分并生成诊断报告。">
+<link rel="stylesheet" href="app/base.css"><link rel="stylesheet" href="app/site.css"></head><body>
+<div id="da-study-23" lang="zh-CN" aria-label="DriveAgent-3D 桌面工作台" data-mode="light">
+<header class="dtop">
+<button class="dlogo" data-nav="home" aria-label="DriveAgent-3D 首页"><svg viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="5" fill="#14363c"/><path d="M6 11l4-2v11l-4 2zM13 7l4-2v18l-4 2zM20 10l4-2v11l-4 2z" fill="#fff"/></svg>DriveAgent-3D</button>
+<nav aria-label="主导航"><button data-nav="home" aria-current="page">项目首页</button><button data-nav="studio">分析工作台</button><button data-nav="report">诊断报告</button></nav>
+<div class="dline dutil"><span class="dsub"><a href="classic.html#top">项目资料</a></span><button id="lang">EN</button><button data-do="theme" class="dtheme"></button></div>
+</header>
+<div id="dvmsg" hidden class="dstatus" role="status">正在载入归档片段…</div>
+<div class="dwrap" id="dvcontent">
+<section id="dvhome">
+<div class="dhero">
+<canvas id="dvhero" aria-label="nuScenes 第 20 帧真实点云，拖动旋转"></canvas>
+<div class="dlead">
+<div class="dkicker">点云分割 Bad Case 分析 · nuScenes</div>
+<h1>五个模型都漏掉了<br>同一名行人</h1>
+<p>连续 18 帧，行人被分成了人造物或植被。<br>从原始点云开始，逐帧核对五份预测。</p>
+<div class="dline dcta"><button class="daction" data-open="compare">进入分析工作台 <i data-ico="arrow"></i></button><button class="daction" data-show="compare">查看报告</button></div>
 </div>
-<div id="desk" hidden>
-  <div class="desk-toolbar"><a href="#top" aria-label="返回项目首页">‹ 首页</a><select aria-label="打开任务（切换将重置会话）" title="切换快捷入口会新建会话，连续追问请用工作台内部的菜单" id="pickTask"></select><a class="examples-link" href="#examples" aria-haspopup="dialog">快捷实例</a><a href="#analysis">结果分析</a>
-  <span id="helpText" class="help"></span><button id="again">重试</button><a href="#" target="_blank" rel="noopener noreferrer" id="openAlone">独立打开 ↗</a></div>
-  <iframe title="DriveAgent-3D 实时工作台" id="workPage" allowfullscreen referrerpolicy="no-referrer"></iframe>
+<div class="dhero-caption"><span class="dmono">nuScenes / scene-0931 / 020</span><span>拖动旋转</span></div>
 </div>
-<main><section id="case"><div class="row wrap"><div><div class="ey">点云语义分割　 /　 nuScenes　 ·　 scene-0931</div><h1>五组预测，连续 18 帧漏掉同一名行人</h1></div><a class="btn" id="compareLink" href="#review/compare/20">向 GPT 追问当前帧 →</a></div>
-<p>目标从 43.56 米接近到 14.33 米。8.35 秒里，五份预测把同一批 126 个行人点全部判成了人造物或植被。</p>
-<div id="quick"><a class="examples-link" href="#examples" aria-haspopup="dialog">快捷实例</a><a href="#analysis">分析 11 份预测归档 ↓</a><a href="#demo">▶ 工作台实录</a><span class="meta">实时工作台依赖在线服务 · 统计与案例可直接查看</span></div><div class="shell"><div class="split"><div class="dark"><img id="map" alt="自车坐标系下的原始激光雷达俯视投影和高亮行人轨迹" width="1016" height="696" style="height:auto" src="badcase/scene/f20.webp"><div id="mapcap">LitePT-S RangeProto　·　<span style="color:#ff916b">漏分</span>　<span style="color:#65ddbf">命中</span>　<span style="color:#ffce76">相对轨迹</span></div></div>
-<div class="panel"><div class="row"><h3 id="frame">第 20 帧</h3><span id="finfo"></span></div>
-<p id="inf" class="meta tiny"></p><div class="scroll"><table id="table"><thead><tr><th>模型归档</th><th>行人命中</th><th>人造物</th><th>植被</th></tr></thead><tbody id="tb"></tbody></table></div><p id="insight" class="note" aria-live="polite"></p>
-<div class="chips"><button data-f="9">全漏起点</button><button data-f="15">进入 30 m</button><button data-f="26">全漏末帧</button><button data-f="27">查看恢复</button></div></div></div>
-<div class="track"><div class="ctrl"><button id="play" class="sel" style="min-width:61px">播放</button><button id="prev" aria-label="上一帧">‹</button><input type="range" id="slider" min="9" max="27" value="20" aria-label="行人帧号"><button id="next" aria-label="下一帧">›</button><b id="pos"></b></div><div id="ticks" class="ticks"></div></div></div>
-<p class="caption">逐帧数据来自五份归档的交叉核验。左图仅显示第一份归档的点云。第 27 帧用于对照，未计入前面 18 帧。<a href="badcase/examples/scene-0931.csv">下载逐帧明细</a>　<a href="#sensitivity">调整失效门槛 ↓</a></p></section>
-<section id="analysis">
- <div class="ey">验证归档　 /　 3 个数据集　 ·　 11 份预测</div>
- <div class="row wrap"><h2>哪些目标最容易漏分？</h2><a class="btn" id="deepLink" href="#workbench/audit">打开完整评测与 Agent →</a></div>
- <p class="meta">选择数据集、预测模型和类别，点击分组查看错误去向。统计直接在浏览器计算，无需等待 GPT。</p>
- <div class="work">
-  <div class="config"><label>数据集<select id="ds"></select></label><label>模型归档<select id="arch"></select></label><label>目标类别<select id="cls"></select></label><label>分析维度<select id="dim"><option>雷达距离</option><option>自车方位</option><option>自车坐标高度</option></select></label></div>
-  <div class="meters" id="numbers" aria-live="polite">正在读取评测数据…</div>
-  <div class="split">
-   <div class="panel"><h3 id="btitle">点级召回率</h3><div id="bucketRows"></div><p class="meta" id="def"></p></div>
-   <div class="panel"><h3 id="detailName">漏分去向</h3><p class="words" id="conclusion" aria-live="polite"></p><div id="errors"></div><p class="meta" id="how"></p></div>
-  </div>
-  <details><summary>当前范围 · 全类别指标与主要错分（点击类别切换）</summary><div class="scroll"><table id="classTable"></table></div></details>
-  <div class="buttons"><span id="scope" class="meta"></span><button id="csv">导出指标 CSV</button><button id="printLab">打印 / 存为 PDF</button></div>
- </div>
+<div class="dstats"><span>三套验证归档合计</span><span><b>16,066</b>帧</span><span><b>15.54 亿</b>有效点</span><span><b>17</b>类诊断规则</span><span><b>5,944</b>个行人失效事件</span></div>
+<div class="dline dwide dcases"><h2>快捷实例</h2><div class="dline dfilt" aria-label="数据集"><button data-filter="0" aria-pressed="true">全部</button><button data-filter="1">nuScenes</button><button data-filter="2">SemanticKITTI</button></div></div>
+<div class="dcards" id="dvcases"></div>
 </section>
-<section id="demo"><div class="ey">工作台实录  /  AGENT</div><h2>从一句提问到可复核的错分点</h2><div class="chips"><button data-m="0" class="sel">诊断讲解 · 02:52</button><button data-m="1">连续操作 · 01:01 · 无声</button></div>
-<div class="shell film"><div id="screen"><video id="v" preload="none" playsinline controls poster="badcase/cover.webp" src="badcase/diagnosis.mp4"></video></div><div class="chapters" id="chap"></div></div>
-<p class="caption">本页展示归档数据和真实系统操作。录制时的对话模型与部署环境有关。<a id="dl" href="badcase/diagnosis.mp4" download>下载当前视频</a>　<a href="https://github.com/chunecnu/DriveAgent-3D/tree/main/docs/badcase">查看 27 张功能图解</a></p></section>
-<section id="sensitivity"><div class="ey">nuScenes  /  五份预测交叉核验</div><h2>提高每帧点数门槛，行人还会被持续漏掉吗？</h2>
-<p>在 30 米内，五份预测必须同时零命中，且全部真值点都被分入环境。切换条件查看十组实测统计。</p>
-<div class="shell facts"><div><div class="sweep"><div><label id="pl">每帧最少行人真值点数</label><div role="group" aria-labelledby="pl" class="chips" id="pts"></div></div><div><label id="fl">最少连续帧数</label><div role="group" aria-labelledby="fl" class="chips" id="minf"></div></div></div>
-<div class="grid" aria-live="polite"><div><small>共同失效片段</small><strong id="count"></strong></div><div><small>涉及目标</small><strong id="uids"></strong></div><div><small>涉及场景</small><strong id="scenes"></strong></div></div>
-<p id="denom" class="note"></p><p class="caption">每次先筛掉不满足点数的观测，再按原始帧号与时间戳切段。上方第 9–26 帧为完整观察窗，只有第 15–26 帧在 30 米内。<a href="https://github.com/chunecnu/DriveAgent-3D/blob/main/docs/badcase/shared-failures.md">查看复算方法</a></p></div></div></section>
-<section id="metrics"><div class="ey">验证数据  /  RANGEPROTO</div><h2>从重复告警到优先复核的片段</h2><div id="filters" class="chips"></div>
-<div class="grid"><div><small>验证范围</small><strong id="n"></strong><span id="valid"></span></div><div><small>行人诊断 → 归并事件</small><strong id="ev"></strong><span id="reduction"></span></div><div><small>低召回 → 持续失效</small><strong id="iv"></strong><span id="frac"></span></div></div>
-<div class="note">每套验证归档只统计一次。同一实例、连续观测内合并重叠诊断。低召回片段另按全部交通参与者统计，召回率不高于 50%。其中连续至少 0.5 秒，每帧真值点至少 10 个且超过半数判为环境，记为一次持续失效。</div>
-<div class="shell facts"><div><h3>把时长门槛调高，结果还成立吗？</h3><p class="meta">只调整连续失效时间，点数和错分比例保持不变。横条按所选数据集 0.3 秒时的入选量归一。</p><div id="bars"></div></div></div>
-<div class="chips"><a href="badcase/examples/validation.csv">下载三套归档汇总</a>　<a href="https://github.com/chunecnu/DriveAgent-3D/blob/main/docs/badcase/technical-notes.md">算法与复现方法 ↗</a></div></section>
-<section id="reports"><div class="ey">证据与报告  /  EXPORT</div><h2>回到原始帧检验推测</h2><p>同一骑行者在相邻三帧分别命中 626 / 626、12 / 695 和 748 / 748 个点。中间一帧的 683 个漏分点全部判为摩托车骑手。前后帧快速恢复，值得优先检查短时类别跳变。</p>
-<div class="shell"><img class="chart" loading="lazy" src="badcase/figures/01-three-scans.png" alt="SemanticKITTI 骑行者 35 前后帧逐点证据"></div>
-<div class="chips"><a class="btn" href="badcase/examples/semantic-kitti-impact.pdf">SemanticKITTI 报告 · PDF</a><a class="btn" href="badcase/examples/nuscenes-impact.pdf">nuScenes 报告 · PDF</a><a href="badcase/examples/shared-summary.json">五份归档核验 · JSON</a></div></section>
-<footer>DriveAgent-3D　·　归档证据浏览页　 /　<a href="https://github.com/chunecnu/DriveAgent-3D">工作台源码与部署说明</a>　 /　数据来源　<a href="https://www.nuscenes.org/terms-of-use">nuScenes · Motional / Caesar 等</a>、<a href="https://semantic-kitti.org/">SemanticKITTI</a>、<a href="https://waymo.com/open/">Waymo Open Dataset（仅统计）</a></footer></main>
-<script>
-const R=[{"t": "0.00", "d": "43.56", "p": 1, "v": [[0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0]]}, {"t": "0.40", "d": "41.47", "p": 1, "v": [[0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0]]}, {"t": "0.90", "d": "38.88", "p": 2, "v": [[0, 2, 0], [0, 2, 0], [0, 2, 0], [0, 2, 0], [0, 2, 0]]}, {"t": "1.40", "d": "36.36", "p": 2, "v": [[0, 2, 0], [0, 2, 0], [0, 2, 0], [0, 2, 0], [0, 2, 0]]}, {"t": "1.90", "d": "33.84", "p": 3, "v": [[0, 3, 0], [0, 3, 0], [0, 3, 0], [0, 3, 0], [0, 3, 0]]}, {"t": "2.40", "d": "31.46", "p": 3, "v": [[0, 3, 0], [0, 3, 0], [0, 3, 0], [0, 3, 0], [0, 3, 0]]}, {"t": "2.90", "d": "29.15", "p": 3, "v": [[0, 3, 0], [0, 3, 0], [0, 3, 0], [0, 3, 0], [0, 3, 0]]}, {"t": "3.40", "d": "27.00", "p": 4, "v": [[0, 4, 0], [0, 4, 0], [0, 4, 0], [0, 4, 0], [0, 4, 0]]}, {"t": "3.90", "d": "25.03", "p": 5, "v": [[0, 5, 0], [0, 5, 0], [0, 5, 0], [0, 5, 0], [0, 5, 0]]}, {"t": "4.40", "d": "23.27", "p": 8, "v": [[0, 8, 0], [0, 8, 0], [0, 8, 0], [0, 8, 0], [0, 8, 0]]}, {"t": "4.90", "d": "21.65", "p": 7, "v": [[0, 7, 0], [0, 7, 0], [0, 7, 0], [0, 7, 0], [0, 7, 0]]}, {"t": "5.40", "d": "20.25", "p": 13, "v": [[0, 11, 2], [0, 13, 0], [0, 13, 0], [0, 13, 0], [0, 13, 0]]}, {"t": "5.90", "d": "19.07", "p": 10, "v": [[0, 10, 0], [0, 10, 0], [0, 10, 0], [0, 10, 0], [0, 10, 0]]}, {"t": "6.40", "d": "18.16", "p": 9, "v": [[0, 9, 0], [0, 9, 0], [0, 9, 0], [0, 9, 0], [0, 9, 0]]}, {"t": "6.90", "d": "17.36", "p": 11, "v": [[0, 11, 0], [0, 11, 0], [0, 11, 0], [0, 11, 0], [0, 11, 0]]}, {"t": "7.35", "d": "16.43", "p": 16, "v": [[0, 16, 0], [0, 16, 0], [0, 16, 0], [0, 16, 0], [0, 16, 0]]}, {"t": "7.85", "d": "15.36", "p": 16, "v": [[0, 16, 0], [0, 16, 0], [0, 16, 0], [0, 16, 0], [0, 16, 0]]}, {"t": "8.35", "d": "14.33", "p": 12, "v": [[0, 12, 0], [0, 12, 0], [0, 12, 0], [0, 12, 0], [0, 12, 0]]}, {"t": "8.85", "d": "13.36", "p": 17, "v": [[15, 2, 0], [15, 2, 0], [5, 12, 0], [5, 12, 0], [15, 2, 0]]}],D=[["nuScenes", 6019, 150248550, 9621, 2937, 12596, 286, 179, 97], ["SemanticKITTI", 4071, 476757723, 1418, 138, 2642, 239, 148, 70], ["Waymo", 5976, 926724015, 8272, 2869, 10208, 812, 610, 325]],models=["LitePT-S · RangeProto", "LitePT-S · Baseline", "SPVCNN · Baseline", "SPVCNN · RangeProto", "PTv3 · RangeProto"], $=id=>document.getElementById(id), fmt=x=>x.toLocaleString('en-US');let pos=20,timer=0;
-function show(n){n=Math.max(9,Math.min(n,27));pos=n;$('compareLink').href='#review/compare/'+n;const a=R[n-9];$('map').src='badcase/scene/f'+n+'.webp';$('frame').innerText='第 '+n+' 帧';$('inf').innerText='水平距离 '+a.d+' m　 ·　距第 9 帧 '+a.t+' s';$('finfo').innerText=a.p+' 个真值点';$('pos').innerText=n+' / 27';$('slider').value=n;$('prev').disabled=n===9;$('next').disabled=n===27;
-$('tb').innerHTML=models.map((name,j)=>'<tr><td>'+name+'</td><td><b class="'+(a.v[j][0]?'ok':'')+'">'+a.v[j][0]+' / '+a.p+'</b></td><td>'+a.v[j][1]+'</td><td>'+a.v[j][2]+'</td></tr>').join('');
-$('insight').innerText=n===27?'五组预测都重新命中行人点。两组 SPVCNN 仅命中 5 个点，恢复程度仍有差异。':n===20?'五份预测均为零命中。第一份把 11 点判为人造物、2 点判为植被，其余四份全部判为人造物。':(n<15?'此帧在 30 米外，只用于查看完整时序。':'此帧位于 30 米内。')+'五组预测均将所有关联行人点判为人造物。';
-document.querySelectorAll('[data-f]').forEach(e=>e.classList.toggle('sel',+e.dataset.f===n))}
-function stop(){clearTimeout(timer);timer=0;$('play').innerText='播放'}
-function step(){if(pos===27){stop();return}timer=setTimeout(()=>{show(pos+1);step()},Math.max(340,(R[pos-8].t-R[pos-9].t)*1000))}
-for(let i=9;i<=27;i++)$('ticks').insertAdjacentHTML('beforeend','<button aria-label="跳至第 '+i+' 帧" data-f="'+i+'">'+i+'</button>');
-document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{stop();show(+b.dataset.f)});
-$('slider').oninput=e=>{stop();show(+e.target.value)};$('prev').onclick=()=>{stop();show(pos-1)};$('next').onclick=()=>{stop();show(pos+1)};$('play').onclick=()=>{if(timer)return stop();if(pos===27)show(9);$('play').innerText='暂停';step()};show(20);
-const chapters=[[[0,"五组共同漏分"],[14.14,"Agent 追问与逐点核对"],[41.84,"时序事件去重"],[68.67,"运动估计与行为"],[90.84,"点数与识别恢复"],[100.67,"持续失效分级"],[124.14,"五份归档交叉核验"],[154.1,"生成图文报告"]],[[0,"骑行者案例"],[13,"真值与预测"],[27,"归并行人事件"],[42,"打开最差帧"],[50,"报告导出"]]];
-function select(j,change){const v=$('v');if(change){v.pause();v.src=j?'badcase/live.mp4':'badcase/diagnosis.mp4';v.poster=j?'badcase/live.webp':'badcase/cover.webp';$('dl').href=v.src}
-$('chap').innerHTML='';chapters[j].forEach(([t,title])=>{const b=document.createElement('button');b.innerHTML='<b>'+String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')+'</b>'+title;b.onclick=()=>{stop();v.currentTime=t;v.play().catch(()=>{})};$('chap').append(b)});document.querySelectorAll('[data-m]').forEach(e=>e.classList.toggle('sel',+e.dataset.m===j))}
-select(0,false);document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>select(+b.dataset.m,true));
-function filter(k){const x=D.filter((r,i)=>k===0||i===k-1), sum=i=>x.reduce((a,r)=>a+r[i],0);$('n').innerText=fmt(sum(1))+' 帧';$('valid').innerText=fmt(sum(2))+' 个有效点';$('ev').innerText=fmt(sum(3))+' → '+fmt(sum(4));$('reduction').innerText='复核条目减少 '+(100-100*sum(4)/sum(3)).toFixed(1)+'%';$('iv').innerText=fmt(sum(5))+' → '+fmt(sum(7));$('frac').innerText='入选比例 '+(100*sum(7)/sum(5)).toFixed(2)+'%';$('bars').innerHTML=['0.3','0.5','1.0'].map((a,i)=>'<div class="row tiny"><span>至少 '+a+' 秒</span><b>'+fmt(sum(6+i))+' 段</b></div><div class="strip"><i style="width:'+100*sum(6+i)/sum(6)+'%"></i></div>').join('');document.querySelectorAll('#filters button').forEach((b,i)=>b.classList.toggle('sel',i===k))}
-['三套合计',...D.map(x=>x[0])].forEach((a,i)=>{let b=document.createElement('button');b.textContent=a;b.onclick=()=>filter(i);$('filters').append(b)});filter(0);window.addEventListener('load',()=>R.forEach((_,i)=>{let a=new Image();a.src='badcase/scene/f'+(9+i)+'.webp'}));
-const sensitivity=[[1, 3, 1475, 109, 96, 42, 488, 2232], [1, 5, 1475, 32, 31, 19, 237, 1032], [3, 3, 1439, 51, 43, 25, 213, 1549], [3, 5, 1439, 12, 12, 9, 86, 468], [5, 3, 1331, 21, 20, 13, 76, 904], [5, 5, 1331, 1, 1, 1, 10, 107], [10, 3, 990, 6, 6, 4, 20, 400], [10, 5, 990, 0, 0, 0, 0, 0], [20, 3, 656, 2, 2, 2, 6, 212], [20, 5, 656, 0, 0, 0, 0, 0]];let floor=1, lengthMin=3;
-function sweep(){
- const r=sensitivity.find(a=>a[0]===floor && a[1]===lengthMin);
- $('count').textContent=r[3]+' 段';$('uids').textContent=r[4]+' 个';$('scenes').textContent=r[5]+' 个';
- $('denom').textContent='至少有一帧满足距离和点数条件的行人共 '+fmt(r[2])+' 个。'+(r[3]?'其中 '+r[4]+' 个出现共同失效，涉及 '+r[6]+' 次实例帧观测、'+fmt(r[7])+' 个真值点。':'该条件下未发现满足持续帧数要求的片段，不能据此排除较短或个别模型的失效。');
- for(const [k,x] of [['pts',floor],['minf',lengthMin]])$(k).querySelectorAll('button').forEach(b=>{const on=+b.value===x;b.classList.toggle('sel',on);b.setAttribute('aria-pressed',on)})
-}
-for(const [k,opts] of [['pts',[1,3,5,10,20]],['minf',[3,5]]])for(const val of opts){const b=document.createElement('button');b.value=val;b.textContent=val+(k==='pts'?' 点':' 帧');b.onclick=()=>{if(k==='pts')floor=val;else lengthMin=val;sweep()};$(k).append(b)}
-sweep();
-</script><link rel="stylesheet" href="study.css?v=3"><script src="portal.js?v=8"></script><script src="study.js?v=3"></script><script src="analysis.js"></script></html>
+
+<section id="dvstudio" hidden>
+<div class="dtools" id="toolbar">
+<select id="dataset" aria-label="数据集"><option value="nuscenes">nuScenes</option><option value="semantickitti">SemanticKITTI</option><option value="waymo">Waymo</option></select>
+<select id="model" aria-label="模型"></select>
+<select id="scene" aria-label="场景"></select>
+<button class="daction" id="rangeButton">场景与帧段</button>
+<select id="category" aria-label="目标类别"></select>
+<button class="daction" id="bookmark">保存案例</button><button class="daction" id="layout">并排</button>
+<button class="daction dprimary" data-nav="report">生成报告</button></div>
+<dialog id="rangeBox"><form method="dialog"><div class="dline dwide"><h2>场景与帧段</h2><button value="cancel">×</button></div>
+<div id="sceneGrid"></div><div class="dline"><button type="button" id="allScenes">全选</button><button type="button" id="noScenes">清空</button></div>
+<p>帧号按场景内的原始编号计算，包含首帧与尾帧。</p><div class="dline"><input id="lo" type="number" min="0" placeholder="起始帧"><input id="hi" type="number" min="0" placeholder="结束帧"><button class="daction dprimary" value="apply">应用</button></div></form></dialog>
+<div id="way" hidden class="dbox review"></div><div id="workspace">
+<div class="dline dwide sectionline"><div class="dline" id="tabs"></div><span class="dsub" id="meta"></span></div>
+<div id="subfilters" class="dline"></div><div class="dline dwide" id="current"></div>
+<div class="dbody">
+<section class="dbox">
+<div class="dplot">
+<canvas id="dvcloud" aria-label="当前帧空间点云，可拖动旋转"></canvas>
+<div class="dline dwide dover">
+<div class="dline"><select id="paint" aria-label="着色"><option value="diff">正误对照</option><option value="gt">真值</option><option value="pred">预测</option><option value="all">整帧错误</option><option value="changed">多模型差异</option></select><button data-proj="0" aria-pressed="true">三维</button><button data-proj="1">俯视</button></div>
+<div class="dline"><button data-do="focus" aria-pressed="false"><i data-ico="focus"></i>聚焦目标</button><button aria-label="重置视角" data-do="reset"><i data-ico="reset"></i></button></div>
+</div>
+<div class="dline dcaption"><span><i class="dspot"></i>漏分</span><span><i class="dspot" style="background:#62e5ba"></i>命中</span><span><i class="dspot" style="background:#99acb2"></i>背景</span><span id="pointCount" class="dmono" style="margin-left:auto"></span></div>
+</div>
+<div class="dplay">
+<button data-do="prev" aria-label="上一帧"><i data-ico="prev"></i></button><button data-do="play" aria-label="播放"><i data-ico="play"></i></button><button data-do="next" aria-label="下一帧"><i data-ico="next"></i></button>
+<input id="dvrange" type="range" aria-label="选择帧" min="0" max="18" step="1" value="11">
+<strong id="dvframe">第 20 帧</strong>
+<select id="dvspeed" aria-label="回放速度"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+</div>
+<div class="drec"><div class="dline dwide"><h3>逐帧召回率</h3><div class="dpeek" id="dvnums"></div></div><div class="dbars" id="dvb" aria-label="逐帧召回率，点选帧号切帧"></div></div>
+</section>
+<aside class="dbox">
+<div class="dline dwide dpan"><div class="dline"><span class="dicobg"><i data-ico="agent"></i></span><h2>诊断 Agent</h2></div><span class="dsub" id="dvmark">正在连接…</span><button type="button" class="dsub" data-do="recall" hidden>上一条问答</button></div>
+
+<div id="dvturn" class="dturn" aria-live="polite"></div>
+<div class="daskbox"><div id="dvquick" class="dquick"></div>
+<form id="dvform" class="dinput"><textarea id="dvtext" rows="2" maxlength="900" placeholder="查询归档，或追问当前帧…"></textarea>
+<div class="dline dwide"><span class="dcontext" id="dvcontext"></span><button class="daction dprimary" id="dvsend" aria-label="发送"><i data-ico="up"></i></button></div></form></div></aside></div>
+<div id="results"></div></div></section>
+<section id="dvreport" hidden><div id="exports" class="dtools"></div><div id="paper"></div></section>
+<footer class="dfoot dline dwide"><span>DriveAgent-3D　·　<a href="https://github.com/chunecnu/DriveAgent-3D">GitHub</a>　·　<a href="classic.html#examples">项目资料与原版实例</a></span><span><a href="https://www.nuscenes.org/terms-of-use">nuScenes · Motional / Caesar 等</a>　·　<a href="https://semantic-kitti.org/">SemanticKITTI · Behley 等</a>　·　<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a></span></footer>
+</div></div><script type="module" src="app/main.js"></script></body></html>

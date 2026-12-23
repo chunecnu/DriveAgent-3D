@@ -1,0 +1,4 @@
+live.toml
+.wrangler/
+.dev.vars*
+*.local

@@ -4,6 +4,12 @@ from datetime import datetime
 from functools import cached_property
 from pathlib import Path
 import sqlite3
+import os
+
+try:
+    import httpx2 as httpx
+except ImportError:
+    import httpx
 from zoneinfo import ZoneInfo
 
 from dotenv import dotenv_values
@@ -59,7 +65,29 @@ def totals(db, month):
                          FROM requests WHERE month=?""", (month,)).fetchone()
 
 
+def shared_budget():
+    return os.getenv("DRIVEAGENT_SHARED_BUDGET") == "1"
+
+
+def ledger_rpc(op, **fields):
+    """The legacy public app and the Pages app share one atomic allowance."""
+    url = "https://driveagent-gpt.driveagent-3d.workers.dev/ledger"
+    try:
+        secret = (LEDGER.parent / "cloud-bridge").read_text().strip()
+        proxy = dotenv_values(PROJECT / ".env", interpolate=False).get("DRIVEAGENT_OPENAI_PROXY")
+        reply = httpx.post(url, json={"op": op, **fields}, timeout=8,
+                           headers={"Authorization": "Bearer " + secret},
+                           proxy=proxy or None, follow_redirects=False)
+        reply.raise_for_status()
+        return reply.json()
+    except (OSError, ValueError, httpx.HTTPError):
+        raise PublicGPTError("共享额度不可用或已达上限，仍可查看评测数据。 / Shared GPT unavailable.") from None
+
+
 def month_usage():
+    if shared_budget():
+        usage = ledger_rpc("usage")
+        return usage["paid"], usage["held"]
     with closing(connect()) as db:
         return totals(db, month_key())
 
@@ -72,6 +100,8 @@ def reserve(input_count, model=MODEL):
     rates = MODEL_RATES[model].at(input_count + 256)
     max_input_rate = rates.input * 5 // 2 if rates.cache_writes else rates.input
     required = (input_count + 256) * max_input_rate + output_limit(model) * rates.output
+    if shared_budget():
+        return ledger_rpc("reserve", hold=required)["id"]
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         month = month_key()
@@ -84,6 +114,9 @@ def reserve(input_count, model=MODEL):
 
 
 def settle(request_id, cost):
+    if shared_budget():
+        ledger_rpc("settle", id=request_id, cost=cost)
+        return
     with closing(connect()) as db, db:
         db.execute("UPDATE requests SET charged=? WHERE id=? AND charged IS NULL", (cost, request_id))
 

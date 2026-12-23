@@ -1,0 +1,182 @@
+{
+  "all": {
+    "zh": "两个场景 · 50 帧",
+    "en": "Both scenes · 50 scans",
+    "models": {
+      "Baseline": {
+        "miou": 55.6272291020029,
+        "per_class": {
+          "car": 72.78683037536533,
+          "truck": 19.148097022283572,
+          "bus": 0.0,
+          "other-vehicle": 50.01449275362319,
+          "motorcyclist": null,
+          "bicyclist": 68.0672268907563,
+          "pedestrian": 93.22907716102424,
+          "sign": 72.07837324563435,
+          "traffic-light": 18.996243136499373,
+          "pole": 80.42251641164408,
+          "construction-cone": 86.23890809308293,
+          "bicycle": 0.0,
+          "motorcycle": 0.0,
+          "building": 94.0884496744131,
+          "vegetation": 88.89858414937964,
+          "tree-trunk": 79.121094948751,
+          "curb": 54.319153540658945,
+          "road": 90.93980542414735,
+          "lane-marker": 22.80002656571694,
+          "other-ground": 30.64329252934361,
+          "walkable": 84.25097655073849,
+          "sidewalk": 62.12866266899843
+        }
+      },
+      "RangeProto": {
+        "miou": 59.556942234556914,
+        "per_class": {
+          "car": 71.22764775100156,
+          "truck": 19.884584881245566,
+          "bus": null,
+          "other-vehicle": 72.01907430844332,
+          "motorcyclist": null,
+          "bicyclist": 68.0672268907563,
+          "pedestrian": 94.58084176632934,
+          "sign": 72.69460273389832,
+          "traffic-light": 14.84520701230884,
+          "pole": 81.0057439590452,
+          "construction-cone": 87.43323280404056,
+          "bicycle": 0.0,
+          "motorcycle": 0.0,
+          "building": 94.30914026650498,
+          "vegetation": 89.04314150724188,
+          "tree-trunk": 78.38272960117088,
+          "curb": 55.70921729056549,
+          "road": 91.58472087851602,
+          "lane-marker": 14.244768547875713,
+          "other-ground": 36.07759353225376,
+          "walkable": 86.11250033120479,
+          "sidewalk": 63.91687062873577
+        }
+      }
+    }
+  },
+  "1": {
+    "zh": "场景 1 · 帧 0–29",
+    "en": "Scene 1 · scans 0–29",
+    "models": {
+      "Baseline": {
+        "miou": 58.60104906290758,
+        "per_class": {
+          "car": 94.06881444272388,
+          "truck": 48.02561256372307,
+          "bus": null,
+          "other-vehicle": 48.41795165723724,
+          "motorcyclist": null,
+          "bicyclist": null,
+          "pedestrian": 89.12543153049482,
+          "sign": 71.91117730688511,
+          "traffic-light": 0.0,
+          "pole": 69.16807474406123,
+          "construction-cone": 86.47050338958604,
+          "bicycle": 0.0,
+          "motorcycle": null,
+          "building": 57.3964164947875,
+          "vegetation": 90.84763921128486,
+          "tree-trunk": 79.07385259381073,
+          "curb": 49.8013496949802,
+          "road": 89.23011899900334,
+          "lane-marker": 23.506594259115595,
+          "other-ground": 33.96739130434783,
+          "walkable": 85.00517406931631,
+          "sidewalk": 38.802780870978424
+        }
+      },
+      "RangeProto": {
+        "miou": 65.17040333392136,
+        "per_class": {
+          "car": 93.38671276708672,
+          "truck": 61.8993395581872,
+          "bus": null,
+          "other-vehicle": 79.11601380759417,
+          "motorcyclist": null,
+          "bicyclist": null,
+          "pedestrian": 92.71203948123494,
+          "sign": 73.59042153006169,
+          "traffic-light": 0.0,
+          "pole": 69.42747454515106,
+          "construction-cone": 88.23615937632155,
+          "bicycle": null,
+          "motorcycle": null,
+          "building": 58.07837215779983,
+          "vegetation": 91.10977278948809,
+          "tree-trunk": 79.32468895218108,
+          "curb": 51.25056631932415,
+          "road": 90.02245596270518,
+          "lane-marker": 13.763410895917515,
+          "other-ground": 34.87738419618529,
+          "walkable": 86.80317963428351,
+          "sidewalk": 44.29886470314115
+        }
+      }
+    }
+  },
+  "2": {
+    "zh": "场景 2 · 帧 0–19",
+    "en": "Scene 2 · scans 0–19",
+    "models": {
+      "Baseline": {
+        "miou": 53.04737074056619,
+        "per_class": {
+          "car": 68.1112352073338,
+          "truck": 5.572466709186139,
+          "bus": 0.0,
+          "other-vehicle": 65.12658966281647,
+          "motorcyclist": null,
+          "bicyclist": 68.0672268907563,
+          "pedestrian": 94.58892617449665,
+          "sign": 72.25459648455153,
+          "traffic-light": 19.056822574410514,
+          "pole": 86.9265528069235,
+          "construction-cone": 66.71732522796353,
+          "bicycle": 0.0,
+          "motorcycle": 0.0,
+          "building": 98.08448263611129,
+          "vegetation": 78.18141743643176,
+          "tree-trunk": 79.21153364576253,
+          "curb": 76.42436149312377,
+          "road": 94.26709998152067,
+          "lane-marker": 15.37088962528677,
+          "other-ground": 30.612193013677736,
+          "walkable": 9.149640636356295,
+          "sidewalk": 86.2714253451807
+        }
+      },
+      "RangeProto": {
+        "miou": 50.988354834977315,
+        "per_class": {
+          "car": 66.38285597767975,
+          "truck": 5.1490107453121405,
+          "bus": null,
+          "other-vehicle": 5.573770491803279,
+          "motorcyclist": null,
+          "bicyclist": 68.0672268907563,
+          "pedestrian": 95.2054006367228,
+          "sign": 71.72094761927013,
+          "traffic-light": 14.864612511671336,
+          "pole": 87.71471680594243,
+          "construction-cone": 20.763358778625953,
+          "bicycle": 0.0,
+          "motorcycle": 0.0,
+          "building": 98.06806930128354,
+          "vegetation": 77.44057377049181,
+          "tree-trunk": 76.62637132275871,
+          "curb": 78.43197174968591,
+          "road": 94.65437144154528,
+          "lane-marker": 19.124293785310734,
+          "other-ground": 36.088383714663664,
+          "walkable": 17.15788594806713,
+          "sidewalk": 86.73327520795532
+        }
+      }
+    }
+  }
+}
