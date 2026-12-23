@@ -19,7 +19,7 @@ export function workbench(root,lang){
  const dict={},models={},privateData={};
  let ds='nuscenes',cat='pedestrian',multi=false,minimum=30,worker,rpc=0,seq=0,drawSeq=0,rev=0,loaded=false;
  let tab='overview',config={},current,result,query=listQuery('events'),index=0,frameData,paint,packID=0,mode='diff',cam=camera();
- let player,diag,openPlayer=false;
+ let player,diag,openPlayer=false,previewJob;
  let locks=false,waiting=new Map();
  const available=()=>Object.keys(dict);
  const manifest=key=>privateData[key]?.m||dict[key];
@@ -159,7 +159,20 @@ export function workbench(root,lang){
    (multi?'':'<span class="spush">'+scopeText(current)+'</span>');
   $('sgrid').classList.toggle('reporting',tab==='report');
  }
+ // Exports can be requested while a new frame is still being decoded.
+ async function previewForReport(){
+  if(tab!=='mine'||!current?.mine?.geometry||!current.mine.windows.length)return true;
+  const token=rev,canvas=$('mcanvas');
+  if(!canvas?.dataset.ready){
+   if($('mquality'))$('mquality').textContent='正在等待当前帧点云，加载后将继续生成报告…';
+   await previewJob;
+   if(token!==rev||!canvas?.isConnected||locks)return false;
+  }
+  if(!canvas.dataset.ready)throw Error('当前点云未加载，请重新选择片段后再导出图文报告。清单与数据仍可导出。');
+  return true;
+ }
  async function show(which){
+  if(which==='report'&&tab==='mine'&&!await previewForReport())return;
   if(!current&&!result)return;
   const active=frameData;resetView();rev++;tab=which;nav();
   const body=$('sout');
@@ -177,7 +190,7 @@ export function workbench(root,lang){
    await player.ready;
   }else if(tab==='mine'){
    body.innerHTML=minePage(current);
-   if(current.mine?.windows.length)preview(current.mine,call,manifest(ds)).catch(fail);
+   previewJob=current.mine?.windows.length?preview(current.mine,call,manifest(ds)).catch(fail):null;
   }else if(tab==='queue')return showQueue(query,index);
   else body.innerHTML=({overview,slices,temporal,sampling,road:routePage,response:responsePage,boundary:boundaryPage})[tab](current);
   lang();agent.refresh();
@@ -310,8 +323,10 @@ export function workbench(root,lang){
    if(k==='mvalidate')return mine({validate:true});
    if(r?.external&&(d.doc||d.sview==='report')){
     if(!r.windows.length)throw Error('没有可导出的候选。');
+    if(!await previewForReport())return;
     return exported(r,'html',current);
    }
+   if(d.mout==='html'&&!await previewForReport())return;
    if(d.mout)return exported(r,d.mout,current);
    if(d.mpick!=null)return mine({rank:+d.mpick+1});
    if(d.mstep||d.mpeak||d.mmark){

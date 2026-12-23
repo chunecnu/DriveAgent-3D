@@ -6,9 +6,10 @@ module.exports=async({p,base,wait,live,snap,errors,download,out,pack,report})=>{
   const loc=p.locator(sel).first();await loc.scrollIntoViewIfNeeded();
   await loc.screenshot({path:out+'/'+k+'.png'});fs.writeFileSync(out+'/'+k+'.txt',await loc.innerText());
  };
- if(!live&&process.env.SCAN_CLOUD_DIR)await p.route('https://driveagent-lidar.driveagent-3d.workers.dev/**',r=>{
+ if(!live&&process.env.SCAN_CLOUD_DIR)await p.route('https://driveagent-lidar.driveagent-3d.workers.dev/**',async r=>{
   const url=new URL(r.request().url());
   if(!/^\/(nuscenes|semantickitti)\/\d+\.dap$/.test(url.pathname))return r.abort();
+  if(p.url().includes('#scan/nuscenes')&&await p.locator('#mcanvas').count())await new Promise(ok=>setTimeout(ok,350));
   return r.fulfill({path:process.env.SCAN_CLOUD_DIR+url.pathname,headers:{'access-control-allow-origin':'*'}});
  });
  await p.goto(base+'#scan/joint');await until('#jbody','158,253');await jt();await until('#jbody','35,626');
@@ -62,7 +63,11 @@ module.exports=async({p,base,wait,live,snap,errors,download,out,pack,report})=>{
   assert.equal(v.validation.hits,77);assert.equal(v.validation.exact,43);
  }else await p.click('#mvalidate');
  await until('#sout','77 / 100');await shot('accuracy','#sout .sblock:nth-child(2)');
- await p.click('[data-mmark="送标"]');await p.waitForSelector('#mcanvas[data-ready]');
+ await p.click('[data-mmark="送标"]');
+ // Do not wait for a canvas: export must include the frame even on a cold cache.
+ const fast=p.waitForEvent('download');await p.click('[data-mout="html"]');await (await fast).saveAs(out+'/immediate.html');
+ assert.ok(fs.readFileSync(out+'/immediate.html','utf8').includes('data:image/png'));
+ await p.waitForSelector('#mcanvas[data-ready]');
  await shot('picked','#sout .sblock:nth-child(3)');await shot('list','#sout .sblock:nth-child(4)');
  for(const t of ['csv','json','send'])await download('[data-mout="'+t+'"]','mining.'+t);
  const selected=JSON.parse(fs.readFileSync(out+'/mining.send'));
