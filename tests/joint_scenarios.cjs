@@ -9,9 +9,20 @@ module.exports=async({p,base,live,snap,errors,download,out})=>{
  await p.click('[data-jdemo="0"]');await until('#jbody','99 / 254');await until('#jbody','252 / 254');
  await p.locator('.jpics').scrollIntoViewIfNeeded();await snap('evidence');await p.click('[data-jstep="-1"]');await until('.jcase h2:nth-of-type(1)+.srow','33 帧');
  await p.click('[data-jstep="1"]');await until('#jbody','99 / 254');
+ if(!live){
+  const ask=await require('./agent_replay.cjs')(p,'joint');
+  const v=await ask('上一帧呢',{action:'frame',relative:-1});assert.equal(v.selected.n,33);
+  const w=await ask('再看下一帧',{action:'frame',relative:1});
+  assert.equal(w.selected.n,34);assert.equal(w.selected.uid,v.selected.uid);
+  assert.deepEqual(w.selected.models.map(r=>r.tp),[99,252]);
+  assert.ok(w.selected.series.some(r=>r.n===34&&r.r1>r.r0));
+ }
  await p.selectOption('#jpaint','pred');await p.click('#jwide');await snap('full-joint');
  await p.click('#jwide');await tab('report');await p.waitForSelector('#jpaper img');
  await download('#jhtml','joint.html');await download('[data-jexport="json"]','joint.json');await download('[data-jexport="csv"]','joint.csv');
+ const record=JSON.parse(require('node:fs').readFileSync(out+'/joint.json')).cases;
+ assert.ok(record.some(o=>o.n===34&&o.facts.hist[0].truck===153));
+ assert.ok(await p.locator('#jpaper .jtgraph').count());
  await p.pdf({path:out+'/joint.pdf',format:'A4',printBackground:true,preferCSSPageSize:true});
  await p.click('[data-jdemo="1"]');await until('#jbody','509727ab');await until('#jbody','3 帧');
  await p.click('[data-jdemo="2"]');await until('#jbody','3,912');

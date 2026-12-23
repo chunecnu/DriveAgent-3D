@@ -1,6 +1,6 @@
 import {fmt,pc,pct,names} from './archive.js?v=122306';
-import {esc,table,bar} from './report.js?v=122306';
-import {block,btn,hint,jump,roadLists} from './scan-charts.js?v=122306';
+import {esc,table,bar} from './report.js?v=122407';
+import {block,btn,hint,jump,roadLists} from './scan-charts.js?v=122407';
 const D=['0–10','10–20','20–30','30–40','40–50','50–70','70+'],Z=['1–5','6–10','11–20','21–50','51–100','101+'];
 const f=(x,k=2)=>x==null?'—':Number(x).toFixed(k);
 const pick=(id,name,values,val)=>'<label>'+name+'<select id="'+id+'">'+values.map(v=>'<option '+(v===val?'selected':'')+'>'+v+'</option>').join('')+'</select></label>';
@@ -50,7 +50,7 @@ export function annotation(ev,print=false){
  const reason=q=>q.pass?'入选 '+f(q.seconds,6)+' s':(q.breakAt?'帧 '+q.breakAt.frame+' '+q.breakAt.reason:'未入选');
  return '<div class="rnote"><b>'+why[p.reason]+'</b>　'+(p.delta!=null?'投影时差 '+f(p.delta,3)+' s（'+(p.delta>0?'目标先到':p.delta<0?'自车先到':'同时')+'）':'')+
  (p.ambiguous?'存在多解，已排除相关时间判断。':'')+(p.nearest_m!=null?'　同期最近 '+f(p.nearest_m)+' m':'')+
- (p.entry!=null?'　'+(p.delay==null?'观察内未确认稳定恢复':'确认相对进入 '+f(p.delay,3)+' s'):'')+
+ (p.entry!=null?'　'+(p.delay==null?'观察内未确认稳定恢复':p.delay<0?'入带前 '+f(-p.delay,3)+' s 已确认':'入带后 '+f(p.delay,3)+' s 确认'):'')+
  (t&&t.offset!=null?hint('锚点 '+t.anchor+' · 当前距中心线 '+f(t.offset,3)+' m · 路径'+(t.inside?'内':'外')+'　'+(t.delta==null?'端点或多解，不判断先后':t.delta>0?'目标早到 '+f(t.delta,3)+' s':t.delta<0?'自车早到 '+f(-t.delta,3)+' s':'同时到达')):'')+
  (ev.testFrames?.length?table(['帧','真值','命中','错入环境','原条件','试验条件'],ev.testFrames.slice(0,print?7:10).map(([n,g,h,u,yes,now])=>[n,g,h,u,yes?'✓':'—',now?'✓':'—']))+hint('逐帧只检查点数与错分占比。'+(ev.testFrames.length>(print?7:10)?'此处仅列前 '+(print?7:10)+' 帧。':'')):'')+
  (x?hint('原门槛 '+reason(x.baseline)+'　·　试验门槛 '+reason(x.trial)):'')+
@@ -84,11 +84,23 @@ export function cellDetail(s,id){
  return '<div class="rnote"><b>'+D[Math.floor(id/6)]+' m · '+Z[id%6]+' 点</b>'+table(['召回','95% 区间','判定','命中 / 真值','全漏 / 观测','目标 / 分组'],[columns(v)])+
  hint('整目标全漏率 '+pc(v.missPct)+'。'+(v.status==='不足'?'样本不足，不能据此声明通过。':''))+btn('筛到此组并看失效片段','data-bcase="'+id+'"')+'</div>';
 }
+function bandChart(b){
+ const uncertain=b.bands.map((v,i)=>({...v,i})).filter(v=>v.lo!=null).sort((a,c)=>(c.hi-c.lo)-(a.hi-a.lo))[0];
+ const rows=b.bands.map((v,i)=>'<div><span>'+D[i]+' m</span><div class="rbtrack"><i style="left:'+b.target+'%"></i>'+
+ (v.lo==null?'':'<em style="left:'+v.lo+'%;width:'+(v.hi-v.lo)+'%"></em>')+(v.n?'<b style="left:'+v.recall+'%"></b>':'')+
+ '</div><span>'+(v.n?pc(v.recall):'—')+'</span><span>'+v.status+'</span></div>').join('');
+ return block('距离分档 · 召回率的波动范围',hint('刻度 0–100%　圆点为实测召回率，横线为 95% 重采样区间，竖线为目标 '+b.target+'%。样本不足时不画区间。')+
+ '<div class="rbchart">'+rows+'</div>'+
+ (uncertain?'<p>'+D[uncertain.i]+' m 档区间最宽，相差 '+f(uncertain.hi-uncertain.lo,1)+' 个百分点，来自 '+fmt(uncertain.blocks)+' 个分组。建议按目标点数拆分该档，复核低召回是否集中在少数分组。</p>':hint('各档尚不具备区间估计的样本量。')));
+}
 export function gatePage(s,print){
  const r=s.road,o=r.opts,l=r.listCounts;
+ const example=s.examples?.added?.[0]||s.examples?.removed?.[0],peak=Math.max(1,...r.durations.map(x=>x[1]));
  return block('筛选盲区 · 固定原始低召回片段',(print?'':'<div class="srow">'+num('rcut','每帧最少真值点',o.cut,1,10000,1)+num('rspan','连续时长 ≥ 秒',o.span,0,60,.001)+btn('核对差集','id="rapply2"')+'</div>')+
  '<p>每帧错入环境超过一半。由原来的 10 点 / 0.50 s 改为 '+o.cut+' 点 / '+o.span+' s 后，入选由 '+fmt(r.original)+' 段变为 '+fmt(r.trial)+' 段。新增 '+l.added+' 段，移出 '+l.removed+' 段。'+(l.added?'建议先检查新增段的点数波动与持续时间，再决定是否扩展复核范围。':'')+'</p>'+
  table(['原门槛','新门槛','保留','新增','移出'],[[r.original,r.trial,l.retained,l.added,l.removed]])+
- hint('时长敏感清单取最长合格跨度在 [0.48, 0.52) 秒的片段。固定 '+o.cut+' 点，连续时长敏感性　'+r.durations.map(([t,n])=>t.toFixed(2)+' s → '+fmt(n)+' 段').join('　·　'))+
- (print?'':jumps(r,['added','removed','retained','sensitive']))+hint('试验只在当前筛选下改变连续子段资格，不会覆盖原阈值。单帧跨度为 0 秒。'));
+ hint('固定每帧 ≥ '+o.cut+' 点。时长敏感清单取最长合格跨度在 [0.48, 0.52) 秒的片段。')+
+ '<div class="rbchart">'+r.durations.map(([t,n])=>'<div><span>'+t.toFixed(2)+' s</span><div class="rbtrack"><em style="width:'+100*n/peak+'%"></em></div><span>'+fmt(n)+'</span><span>段</span></div>').join('')+'</div>'+
+ (example?hint('复核'+(l.added?'新增':'移出')+'样本　'+esc(example.scene)+' · 第 '+example.worst+' 帧 · '+esc(example.category)+'。先核对逐帧点数是否达标，再以首末时间戳检查是否刚好跨过时长门槛。'):'')+
+ (print?'':jumps(r,['added','removed','retained','sensitive']))+hint('试验只在当前筛选下改变连续子段资格，不会覆盖原阈值。单帧跨度为 0 秒。'))+(s.boundary?bandChart(s.boundary):'');
 }

@@ -1,5 +1,5 @@
 import {cached,pct,summary} from './archive.js?v=122306';
-import {unpack,boxes,points} from './cloud.js?v=122306';
+import {unpack,boxes,points} from './cloud.js?v=122407';
 
 export const tasks={seg:'语义分割',fusion:'联合感知',joint:'LitePT-S DetSeg',boxes:'检测对照',track:'单目标跟踪',occ:'3D 占用',future:'4D 占用',qa:'场景问答'};
 const dir='./tasks/',base='./archive/nuscenes/';

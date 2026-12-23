@@ -1,11 +1,11 @@
-import {esc,table} from './report.js?v=122306';
+import {esc,table} from './report.js?v=122407';
 import {names,fmt,short,pc} from './archive.js?v=122306';
-import {camera} from './cloud.js?v=122306';
-import {overview,slices,temporal,sampling,compareCharts,scopeText,block,lists,hint} from './scan-charts.js?v=122306';
-import {download,paintProof,insight} from './scan-view.js?v=122306';
+import {camera} from './cloud.js?v=122407';
+import {overview,slices,temporal,sampling,compareCharts,scopeText,block,lists,hint} from './scan-charts.js?v=122407';
+import {download,paintProof,insight} from './scan-view.js?v=122407';
 import {equivalents} from './scan-compare.js?v=122306';
 
-import {routePage,boundaryPage,annotation} from './road-view.js?v=122401';
+import {routePage,boundaryPage,annotation} from './road-view.js?v=122407';
 function configText(s){
  const {range:r,filters:q}=s.scope;
  return '<p>'+esc(s.model)+' · '+esc(s.revision.slice(0,12))+'<br>'+scopeText(s)+'</p>'+hint('场景　'+esc(r.scenes?.length?r.scenes.join(' / '):'全部')+

@@ -1,10 +1,10 @@
-import {points,unpack,camera,draw,controls} from './cloud.js?v=122306';
+import {points,unpack,camera,draw,controls} from './cloud.js?v=122407';
 import {pc,fmt,names,short,pct,tagName} from './archive.js?v=122306';
-import {esc,table} from './report.js?v=122306';
-import {lists,definitions,btn,hint,smallScene} from './scan-charts.js?v=122306';
+import {esc,table} from './report.js?v=122407';
+import {lists,definitions,btn,hint,smallScene} from './scan-charts.js?v=122407';
 
 export const options=(data,val)=>Object.entries(data).map(([k,v])=>'<option value="'+esc(k)+'"'+(k===String(val)?' selected':'')+'>'+esc(v)+'</option>').join('');
-import {annotation} from './road-view.js?v=122401';
+import {annotation} from './road-view.js?v=122407';
 const showNum=(n,unit='')=>n==null?'—':fmt(n)+unit;
 const ids=(name,options)=>'<select id="'+name+'">'+options+'</select>';
 export const listQuery=(list,rule=0,sort='')=>({list,rule,sort});
@@ -33,6 +33,7 @@ export function insight(ev){
  const text=top?'其中 '+fmt(top[1])+' 点分入 '+esc(top[0])+'。':'';
  const main=d.recovery?'点数恢复 '+(d.recovery.restored??'未观察到')+'，稳定起点 '+(d.recovery.stable??'未确认')+'，延迟 '+showNum(d.recovery.delay_s,' s')+'。':
   d.pair?'该帧从 '+d.category+' 到 '+d.pair.to+' 的错分为 '+fmt(d.pair.count)+' 点。':
+  r.gt&&r.tp===r.gt?'当前目标全部命中。沿时间轴复核相邻帧，区分稳定命中与短暂恢复。':
   d.sustained_s>=.5?'持续错入环境 '+showNum(d.sustained_s,' s')+'。建议对照目标轨迹及相邻帧检查障碍物语义是否连续丢失。':
   d.focusGT<=10?'定位帧关联点稀少，先与同距离、点数更多的观测对照，避免误判为距离效应。':
   d.focusHits===0?'定位帧无命中。检查邻帧是否持续分入同一背景或相似类别，再核对标注与预测的点序。':

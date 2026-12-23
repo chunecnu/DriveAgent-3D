@@ -2,12 +2,12 @@ import {joint} from './audit-tools.js?v=122306';
 import {icon,landing} from './landing.js?v=122306';
 import {load,get,summary,names,short,fmt,pct,pc,tagName,bands,bandName} from './archive.js?v=122306';
 import {levels,gate,topGate,incidentSummary,severitySummary,frameComparison} from './analysis.js?v=122306';
-import {showInstance} from './insight.js?v=122306';
-import {explore,stopExplore} from './explore.js?v=122306';
-import {controls,draw,camera,points,attachSlices,boxes,colors} from './cloud.js?v=122306';
-import {agent,checkService,summaryAgent} from './talk.js?v=122306';
-import {report,table,esc,button,bar,grid} from './report.js?v=122306';
-import {translate} from './translate.js?v=122306';
+import {showInstance} from './insight.js?v=122407';
+import {explore,stopExplore} from './explore.js?v=122407';
+import {controls,draw,camera,points,attachSlices,boxes,colors} from './cloud.js?v=122407';
+import {agent,checkService,summaryAgent} from './talk.js?v=122407';
+import {report,table,esc,button,bar,grid} from './report.js?v=122407';
+import {translate} from './translate.js?v=122407';
 const $=id=>document.getElementById(id);
 const S={a:null,tab:'events',ds:'nuscenes',c:6,id:-1,frame:0,rows:[],filter:{},ids:[],range:{},view:[],mode:'diff',layer:'off',threshold:.3,classes:[],full:true,offset:0,ref:-1};
 const root=$('da-study-23'),cam=camera();
@@ -326,7 +326,7 @@ async function route(){
  if(!section||section==='home'){epoch++;msg();show('home');home();return}
  if(section==='scan'){
   const token=++epoch;serial++;msg();show('scan');
-  const {workbench}=await import('./scan.js?v=122312');
+  const {workbench}=await import('./scan.js?v=122407');
   if(token!==epoch)return;
   scanView??=workbench($('dvscan'),lang);
   const pending=scanRequest;scanRequest=null;

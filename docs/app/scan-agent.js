@@ -1,8 +1,8 @@
-import {post} from './talk.js?v=122306';
+import {post} from './talk.js?v=122407';
 import {canonical,equivalents,crossSlice} from './scan-compare.js?v=122306';
-import {lists,definitions} from './scan-charts.js?v=122306';
+import {lists,definitions} from './scan-charts.js?v=122407';
 import {names,fmt} from './archive.js?v=122306';
-import {settings} from './road-core.js?v=122401';
+import {settings} from './road-core.js?v=122407';
 const $=id=>document.getElementById(id);
 const keys=['speed','behavior','front','near','far','minSpeed','maxSpeed','minFrames','points','maxPoints','direction'];
 const alias=name=>name==='person'?'pedestrian':name;
@@ -103,6 +103,9 @@ const packFacts=evidence=>{
  }
  // Keep whole objects instead of cutting JSON in the middle of a record.
  if(v.entries)while(v.entries.length>1&&JSON.stringify(v).length>16500)v.entries.pop();
+ if(JSON.stringify(v).length>19000&&v.sampling)delete v.sampling.distance;
+ if(JSON.stringify(v).length>19000&&v.selectedCell)delete v.boundary?.bands;
+ if(JSON.stringify(v).length>19500)throw Error('该范围的证据较多，请缩小场景范围或指定一个分组。');
  return JSON.stringify(v);
 };
 export function connect(read,ops){
@@ -175,8 +178,9 @@ export function connect(read,ops){
     evidence={cls:state.cat,filtered:crossSlice(state.result,next.slice)};
    }else evidence=facts(state);
    if(state.current?.boundary&&p.action==='boundary'&&p.near!=null){
-    const id=[0,10,20,30,40,50,70].indexOf(p.near)*6+[1,6,11,21,51,101].indexOf(p.points??1);
-    if(id>=0)evidence.selectedCell=state.current.boundary.cells[id];
+    const row=[0,10,20,30,40,50,70].indexOf(p.near),col=[1,6,11,21,51,101].indexOf(p.points);
+    if(row>=0&&col>=0)evidence.selectedCell=state.current.boundary.cells[row*6+col];
+    else if(row>=0)evidence.selectedBand=state.current.boundary.bands[row];
    }
    const cur=state.frameData?.current;
    if(cur&&last&&cur.scene===last.scene&&cur.uid===last.uid&&cur.category===last.category&&cur.model===last.model&&cur.fn!=null&&last.fn!=null)

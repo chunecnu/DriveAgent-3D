@@ -11,6 +11,14 @@ module.exports=async({p,base,wait,waitForCloud,report,pack,live,snap,errors,down
  await p.click('summary:has-text("指定场景")');
  await p.click('[data-anchor*="0914"]');await until('#sdetail','194');await waitForCloud();console.log('0914',(await p.innerText('#sdetail')).slice(0,240));
  await snap('path-proof');
+ if(!live){
+  const ask=await require('./agent_replay.cjs')(p,'scan');
+  const v=await ask('上一帧还在路径里吗？',{action:'frame',relative:-1});
+  assert.equal(v.current.frame,32);assert.equal(v.projection.anchor,29);
+  assert.equal(v.projection.inside,false);assert.equal(v.projection.offset.toFixed(3),'2.047');
+  const w=await ask('再回到第33帧',{action:'frame',frame:33});
+  assert.equal(w.current.tp,194);assert.equal(w.current.gt,194);assert.equal(w.projection.inside,true);
+ }
  await p.click('#sprev');await until('#sdetail','2.047');
  await tab('road');await p.click('summary:has-text("指定场景")');await p.click('[data-anchor*="0931"]');await until('#sdetail','8.29');
  await tab('boundary');await p.waitForSelector('[data-queue="added"]');await p.click('[data-queue="added"]');await p.waitForSelector('#spoints');await waitForCloud();
@@ -21,6 +29,10 @@ module.exports=async({p,base,wait,waitForCloud,report,pack,live,snap,errors,down
  if(pack&&!live){
   await p.goto(base+'#scan/waymo-play');await until('#sout','直接回放点云');await p.setInputFiles('#slocal',pack);
   await until('#rpStatus','完整点云');await snap('waymo-player');await p.selectOption('#rpMode','changed');
+  const ask=await require('./agent_replay.cjs')(p,'scan');
+  const ev=await ask('全帧这一类的表现如何',{action:'frame'});
+  assert.equal(ev.dataset,'waymo');assert.equal(ev.current.uid,undefined);assert.equal(ev.case.scene,undefined);
+  assert.ok(!JSON.stringify(ev).includes('segment-'));
   await p.selectOption('#rpScene',{index:1});await until('#rpStatus','完整点云');await p.click('#rpPlay');await p.waitForTimeout(1550);
   await p.click('#rpPlay');await until('#rpStatus','完整点云');assert.ok(+await p.inputValue('#rpSlider')>1);
   await p.click('#sscenes');await p.click('#snone');for(let i=0;i<2;i++)await p.locator('[name=scene]').nth(i).check();

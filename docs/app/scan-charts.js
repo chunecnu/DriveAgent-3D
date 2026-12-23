@@ -1,5 +1,5 @@
 import {pc,pct,fmt,names,short} from './archive.js?v=122306';
-import {esc,table} from './report.js?v=122306';
+import {esc,table} from './report.js?v=122407';
 import {equivalents} from './scan-compare.js?v=122306';
 import {gate,topGate} from './analysis.js?v=122306';
 

@@ -96,3 +96,30 @@
  #dvscan #jpaper .snote{font-size:11px}
  #dvscan #jpaper .skpis{margin:9px 0;padding:10px}
 }
+#dvscan .rbchart{padding:8px 2px;font-size:12px;font-variant-numeric:tabular-nums}
+#dvscan .rbchart>div{display:grid;grid-template-columns:64px minmax(65px,1fr) 60px 56px;gap:10px;text-align:right;align-items:center;height:27px}
+#dvscan .rbchart>div>span:first-child{text-align:left}
+#dvscan .rbtrack{position:relative;background:color-mix(in srgb,var(--da-mid) 13%,transparent);height:7px;border-radius:4px}
+#dvscan .rbtrack :is(em,b,i){position:absolute;display:block;top:0;left:0}
+#dvscan .rbtrack em{background:#81afa9;height:100%;border-radius:4px}
+#dvscan .rbtrack b{background:#166e69;width:10px;height:10px;top:-2px;transform:translateX(-50%);border-radius:50%;outline:1px solid var(--paper)}
+#dvscan .rbtrack i{width:1px;top:-5px;height:17px;background:#ae713e}
+#dvscan .jtgraph{margin:13px 0 8px;padding:7px 5px;border-block:1px solid var(--line);font-variant-numeric:tabular-nums;font-size:12px;overflow:auto}
+#dvscan .jtline{display:grid;grid-template-columns:78px repeat(var(--count),minmax(38px,1fr));text-align:center;line-height:1.75;gap:2px}
+#dvscan .jtline>span:first-child{text-align:left;color:var(--da-mid)}
+#dvscan .jtline span.jtcur{background:#285c65;color:white;border-radius:4px}
+#dvscan .jtline span.jtchange{background:#f7e5d2;color:#8a4a17;border-radius:4px;font-weight:700}
+#dvscan .jtpill>span{height:55px;display:flex;align-items:end;justify-content:center;gap:2px;border-bottom:1px solid var(--line);margin:6px 0}
+#dvscan .jtpill>span:first-child{justify-content:start;align-items:center;border:none}
+#dvscan .jtpill i,#dvscan .jtpill b{display:block;width:min(12px,36%);background:#889eb5;border-radius:2px 2px 0 0}
+#dvscan .jtpill b{background:#26897e}
+#dvscan .jtlabel{white-space:nowrap}
+#dvscan .jtlabel i{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px}
+@media print{
+ html,body,#da-study-23{background:white!important}
+ #dvscan :is(.rbchart,.jtgraph){break-inside:avoid;font-size:10px}
+ #dvscan .rbchart>div{height:23px}
+ #dvscan .jtgraph{padding:3px 0;overflow:visible}
+ #dvscan .jtpill>span{height:40px}
+ #dvscan :is(#jpaper,#sprint){-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}

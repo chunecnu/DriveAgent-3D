@@ -1,15 +1,15 @@
 import {cached,names,short,pc,fmt,bands,bandName,tagName} from './archive.js?v=122306';
 import {compare,canonical,equivalents} from './scan-compare.js?v=122306';
-import {overview,slices,temporal,sampling,compareCharts,scopeText,btn,hint,lists,recommendation,block} from './scan-charts.js?v=122306';
-import {options,queueView,view,paintProof,download,listQuery} from './scan-view.js?v=122306';
+import {overview,slices,temporal,sampling,compareCharts,scopeText,btn,hint,lists,recommendation,block} from './scan-charts.js?v=122407';
+import {options,queueView,view,paintProof,download,listQuery} from './scan-view.js?v=122407';
 import {openPack} from './scan-pack.js?v=122306';
-import {esc} from './report.js?v=122306';
-import {camera} from './cloud.js?v=122306';
-import {connect} from './scan-agent.js?v=122306';
-import {makeReport} from './scan-report.js?v=122306';
+import {esc} from './report.js?v=122407';
+import {camera} from './cloud.js?v=122407';
+import {connect} from './scan-agent.js?v=122407';
+import {makeReport} from './scan-report.js?v=122407';
 
-import {routePage,boundaryPage,cellDetail} from './road-view.js?v=122401';
-import {settings} from './road-core.js?v=122401';
+import {routePage,boundaryPage,cellDetail} from './road-view.js?v=122407';
+import {settings} from './road-core.js?v=122407';
 const $=id=>document.getElementById(id);
 const pages={overview:'自动诊断',slices:'错误分布',sampling:'采样分析',temporal:'时序与动态',road:'驾驶路径',boundary:'能力边界',replay:'点云回放',queue:'案例复核',report:'诊断报告'};
 const numbers={near:'水平距离 ≥ m',far:'水平距离 < m',minSpeed:'目标速度 ≥ m/s',maxSpeed:'目标速度 < m/s',points:'实例点数 ≥',maxPoints:'实例点数 ≤',minFrames:'最短片段帧数'};
@@ -36,7 +36,7 @@ export function workbench(root,lang){
  };
  const call=(p,progress=status)=>{
   if(!worker){
-   worker=new Worker(new URL('./scan-worker.js?v=122312',import.meta.url),{type:'module'});
+   worker=new Worker(new URL('./scan-worker.js?v=122407',import.meta.url),{type:'module'});
    worker.onmessage=({data:{id,label,value,data,error}})=>{
     const job=waiting.get(id);if(!job)return;
     if(label)return job.progress(label,value);
@@ -56,7 +56,7 @@ export function workbench(root,lang){
   $('sagent').inert=value;
  };
  root.innerHTML=`<div id="sjroot" hidden></div><div id="snormal"><div class="srow shead"><div><h1>全量分析</h1><p id="sscope"></p></div>
- <div class="srow spush"><a class="slink" href="#scan/joint">检测 · 分割 · 跟踪联合诊断 ↗</a><button id="sclose" hidden>关闭本机归档</button><label class="sfile">打开本机归档<input type="file" id="slocal" hidden accept=".dascan"></label>
+ <div class="srow spush"><a class="slink" href="#scan/waymo-play">Waymo 本机回放 ↗</a><a class="slink" href="#scan/joint">检测 · 分割 · 跟踪联合诊断 ↗</a><button id="sclose" hidden>关闭本机归档</button><label class="sfile">打开本机归档<input type="file" id="slocal" hidden accept=".dascan"></label>
  <button data-doc="1" class="daction dprimary" id="sreport">生成报告</button></div></div>
  <fieldset id="scontrols" class="srow"></fieldset>
  <div class="srow sprogress"><span hidden role="status" id="sstatus"></span><progress id="sprogress" hidden max="100"></progress><button hidden id="scancel">取消</button></div>
@@ -169,7 +169,7 @@ export function workbench(root,lang){
    }else if(tab==='replay'){
    const token=rev;
    body.innerHTML='<p class="sempty">准备回放…</p>';
-   const [{replay},frames]=await Promise.all([import('./scan-player.js?v=122401'),call({kind:'timeline'})]);
+   const [{replay},frames]=await Promise.all([import('./scan-player.js?v=122407'),call({kind:'timeline'})]);
    if(token!==rev)return;
    player=replay(body,current,frames,manifest(ds),models[ds],privateData[ds],call,ev=>{frameData=ev;rev++;agent.refresh()});
    await player.ready;
@@ -334,8 +334,8 @@ export function workbench(root,lang){
   const joint=key==='joint';
   $('snormal').hidden=joint;$('sjroot').hidden=!joint;
   if(joint){
-   const {jointPage}=await import('./joint-page.js?v=122401');
-   diag??=jointPage($('sjroot'));if(!$('sjroot').hidden)await diag.open();return;
+   const {jointPage}=await import('./joint-page.js?v=122407');
+   diag??=jointPage($('sjroot'),lang);if(!$('sjroot').hidden)await diag.open();return;
   }
   openPlayer=key==='waymo-play';
   if(openPlayer)key='waymo';

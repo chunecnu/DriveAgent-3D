@@ -22,8 +22,13 @@ for(const ds of Object.keys(expected)){
  const x=pack?await pack.archive(pack.m.default):await load(ds);
  const t=performance.now(),run=scan(x,{}),r=run.summary.road;
  const counts=[r.low,r.counts.window,r.counts.stopped,r.eligible];
+ let prev=new Set();
  for(const width of [1.5,2,2.5]){
   const m=width===2?run:analyzeRoad(x,run.ids,[...x.traffic],{},run.lists.severity,{width});
+  const ids=new Set(m.lists.path.map(e=>[e.id,e.c,e.a,e.b].join('/')));
+  assert.equal(ids.size,m.lists.path.length);
+  for(const id of prev)assert.ok(ids.has(id),'Narrower band must be a subset');
+  prev=ids;
   counts.push(m.lists.path.length);
  }
  counts.push(r.original,r.trial);
@@ -31,7 +36,13 @@ for(const ds of Object.keys(expected)){
  if(expected[ds])assert.deepEqual(counts,expected[ds]);
  assert.ok(r.low>0 && r.eligible>0);
  assert.ok(counts[4]<=counts[5]&&counts[5]<=counts[6]);
- assert.equal(r.low,r.counts.window+r.counts.stopped+r.eligible);
+ assert.equal(r.low,r.counts.window+r.counts.stopped+r.counts.unobserved+r.eligible);
+ assert.ok(r.durations[0][1]>=r.durations[1][1]&&r.durations[1][1]>=r.durations[2][1]);
+ assert.equal(r.durations[1][1],r.trial);
+ for(const e of run.lists.added)assert.ok(!e.gate.baseline.pass&&e.gate.trial.pass);
+ for(const e of run.lists.removed)assert.ok(e.gate.baseline.pass&&!e.gate.trial.pass);
+ const fixed=analyzeRoad(x,run.ids,[...x.traffic],{},run.lists.severity,{cut:10});
+ assert.equal(fixed.lists.removed.length+fixed.lists.added.length,0);
  assert.equal(r.trial,r.listCounts.retained+r.listCounts.added);
  assert.equal(r.original,r.listCounts.retained+r.listCounts.removed);
  assert.equal(r.original,r.listCounts.both+r.listCounts.onlyOld+r.disabledOld);

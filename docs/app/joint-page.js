@@ -1,11 +1,11 @@
 import {cached,fmt} from './archive.js?v=122306';
-import {points} from './cloud.js?v=122306';
-import {options,download} from './scan-view.js?v=122306';
-import {hint,btn,block} from './scan-charts.js?v=122306';
-import {esc,table} from './report.js?v=122306';
-import {topics,auditText} from './joint-core.js?v=122401';
-import {headline,summaryView,association,tails,jpaint,frameText} from './joint-view.js?v=122401';
-import {post} from './talk.js?v=122306';
+import {points} from './cloud.js?v=122407';
+import {options,download} from './scan-view.js?v=122407';
+import {hint,btn,block} from './scan-charts.js?v=122407';
+import {esc,table} from './report.js?v=122407';
+import {topics,auditText} from './joint-core.js?v=122407';
+import {headline,summaryView,association,tails,jpaint,frameText} from './joint-view.js?v=122407';
+import {post} from './talk.js?v=122407';
 
 const labels={summary:'联合概览',track:'关联对照',tail:'长尾组合',review:'逐帧证据',report:'图文报告'};
 const fields={near:'距离 ≥ m',far:'距离 < m',points:'最少点数',maxPoints:'最多点数',minSpeed:'速度 ≥ m/s',maxSpeed:'速度 < m/s',lo:'起始帧',hi:'结束帧'};
@@ -13,7 +13,7 @@ const choices={v:{0:'单帧输入',1:'多帧输入'},order:{risk:'优先复核',
 const select=(id,data,value)=>'<select aria-label="'+id+'" id="'+id+'">'+options(data,value)+'</select>';
 const cases=[['近邻换号 · 0524','scene-0524','f9c646dc',34],['恢复关联 · 0559','scene-0559','509727ab',3]];
 const settings=q=>Object.fromEntries(Object.entries(q).filter(([,v])=>v!==''&&v!=null));
-export function jointPage(root){
+export function jointPage(root,lang=()=>{}){
  const $=id=>root.querySelector('#'+id);
  let worker,serial=0,work=new Map(),job=0,turn=0,meta,archive,s,selection,drawn,observer,mode='diff',wide=false;
  let tab='summary',rare=false,asking=false,history=[],timer,playing=false;
@@ -69,7 +69,7 @@ export function jointPage(root){
   stop();observer?.disconnect();observer=null;drawn=null;
  }
  function methods(){
-  return block('复核口径',Object.values(auditText).map(hint).join('')+hint('GT 范围为检测类且至少有激光或雷达点，不套用官方类别距离范围。上方阈值统计仅供病例检索。未匹配框可能是范围边界、漏标或定位偏差。'));
+  return block('复核口径',Object.values(auditText).map(hint).join('')+hint('GT 范围为检测类且至少有激光或雷达点，不套用官方类别距离范围。上方阈值统计仅供案例检索。未匹配框可能是范围边界、漏标或定位偏差。'));
  }
  async function run(q,target='summary',pick={}){
   const id=++job;resetPaint();busy('按帧核对检测、语义和跟踪记录…');
@@ -98,8 +98,8 @@ export function jointPage(root){
   return '<div class="srow"><h2>'+esc(d.scene)+'　/　'+d.n+' 帧　·　'+esc(d.category)+'</h2>'+
    (print?'':'<span class="spush"></span>'+select('jpaint',{diff:'语义正误',truth:'语义真值',pred:'预测分布'},mode)+btn(wide?'聚焦目标':'整帧 BEV','id="jwide"'))+'</div>'+
    hint(esc(d.uid||'未匹配预测框')+'　·　定位帧 '+(d.base??d.n))+'<div class="jpics">'+list.map(v=>'<canvas data-variant="'+v+'"></canvas>').join('')+'</div>'+
-   hint('白虚线为真值，黄线为检出，紫线为低分支持框。'+(d.models?'青色命中、橙色漏分，语义只绘制可归属目标的点。':'该帧无匹配真值。')+'灰色为点云背景预览。')+
-   (!print&&d.models?'<div class="srow">'+btn('‹ 上一帧','data-jstep="-1"')+btn('播放','id="jplay"')+btn('下一帧 ›','data-jstep="1"')+btn('定位帧','data-jframe="'+d.base+'"')+'<small class="spush">按同一真值核对，仅列可见观测</small></div>':'')+frameText(d,s);
+   hint('白虚线为真值，黄线为检出，紫线为低分支持框。'+(d.models?(!print&&mode==='pred'?'按预测类别着色，色标见下方。':!print&&mode==='truth'?'蓝色为该真值目标的可归属点。':'青色命中、橙色漏分，语义只绘制可归属目标的点。'):'该帧无匹配真值。')+'灰色为点云背景预览。')+
+   (!print&&d.models?'<div class="srow">'+btn('‹ 上一帧','data-jstep="-1"')+btn('播放','id="jplay"')+btn('下一帧 ›','data-jstep="1"')+btn('定位帧','data-jframe="'+d.base+'"')+'<small class="spush">按同一真值核对，仅列可见观测</small></div>':'')+frameText(d,s,print,mode);
  }
  function draw(){
   if(!selection||!drawn)return;
@@ -113,9 +113,13 @@ export function jointPage(root){
   const bg=await points({ds:'nuscenes',m:archive},row.d.f,false);
   if(id!==job)return;
   selection=row;drawn=bg;
+  renderSelected(row);
+ }
+ function renderSelected(row){
+  observer?.disconnect();
   $('jbody').innerHTML=block('失效清单',listBar())+block('逐帧对照',visual(row.d),'jcase')+block('同组记录',tableView())+methods();
   observer=new ResizeObserver(draw);observer.observe(root.querySelector('.jpics'));
-  draw();navigation();busy('');
+  draw();navigation();busy('');lang();
   const trace=root.querySelector('.jtrace'),cur=trace?.querySelector('[aria-pressed=true]');
   if(trace&&cur)trace.scrollLeft=cur.offsetLeft-trace.offsetLeft-trace.clientWidth/2;
   if(playing&&$('jplay')){
@@ -137,8 +141,8 @@ export function jointPage(root){
    body.innerHTML=block('失效清单',listBar());
    return choose(Object.keys(pick).length?pick:selection?{index:selection.index,frame:selection.d.n}:{});
   }
-  if(target==='report')return report();
-  body.innerHTML=target==='summary'?headline(s)+summaryView(s,meta)+methods():target==='track'?association(s)+methods():tails(s,false,rare);
+  if(target==='report'){await report();lang();return}
+  body.innerHTML=target==='summary'?headline(s)+summaryView(s,meta)+methods():target==='track'?association(s)+methods():tails(s,false,rare);lang();
  }
  async function report(){
   const id=++job;
@@ -175,7 +179,7 @@ function line(t,self=false){
   const tag=document.createElement('div');tag.textContent=t;if(self)tag.className='jme';
   $('jlog').append(tag);$('jlog').scrollTop=$('jlog').scrollHeight;return tag;
  }
- const snap=()=>({q:s.q,tab,focus:s.focus?'多帧':'单帧',categoryNames:meta.classes,current:selection?{scene:selection.d.scene,n:selection.d.n,uid:selection.d.uid,category:selection.d.category}:null});
+ const snap=()=>({q:{...s.q,scenes:s.q.scenes?.slice(0,10),selectedScenes:s.q.scenes?.length},tab,focus:s.focus?'多帧':'单帧',categoryNames:meta.classes,current:selection?{scene:selection.d.scene,n:selection.d.n,uid:selection.d.uid,category:selection.d.category}:null});
  async function ask(question){
   if(!question.trim()||asking||!s)return;
   asking=true;stop();const session=++turn;
@@ -202,6 +206,7 @@ function line(t,self=false){
     for(const k of allowed)if(p[k]!=null)q[k]=p[k];
     if(p.uid&&!p.topic)q.topic='all';
     if(p.scene||p.category)delete q.tail;
+    if(p.category&&q.c!==3&&!p.topic&&!p.uid&&['fixed','added','persistent','pair'].includes(q.topic||'added'))q.topic='failure';
     const target=p.action==='case'?'review':p.action;
     const pick={index:(p.rank||1)-1,uid:p.uid,frame:p.frame};
     if(JSON.stringify(q)!==JSON.stringify(s.q))await run(q,target,pick);
@@ -211,7 +216,7 @@ function line(t,self=false){
    const key=job,d=selection?.d;
    const evidence={scope:snap(),frameCount:s.nframes,scenes:s.scenes,metrics:s.overall,counts:s.counts,
     frozen:s.pair,buckets:s.buckets,tail:s.tails.slice(0,4),history:s.history,methods:auditText,
-    fullValidationOnly:meta.reports,selected:d?{...d,series:d.series.filter(o=>Math.abs(o.n-d.n)<=3),columns:'模型0单帧，1多帧。ids顺序单帧旧版/高分V2/双阈值V2，多帧在线/确认。series old/a/b分别旧版/双阈值/多帧在线。association为汽车配对旧版/高分/双阈值是否换号。'}:null};
+    fullValidationOnly:meta.reports,selected:d?{...d,series:d.series.filter(o=>Math.abs(o.n-d.n)<=3),columns:'模型0单帧，1多帧。ids顺序单帧旧版/高分V2/双阈值V2，多帧在线/确认。series r0/r1为单帧和多帧召回百分数，old/high/a/b分别旧版/高分/双阈值/多帧在线。association为汽车配对旧版/高分/双阈值是否换号。'}:null};
    reply.textContent='③ 正在根据工具返回的实测结果撰写回答…';
    const {text}=await post({...payload,phase:'answer',context:JSON.stringify(snap()),evidence:JSON.stringify(evidence)});
    if(session!==turn)return;
@@ -280,7 +285,7 @@ function line(t,self=false){
  root.addEventListener('change',e=>{
   if(!s)return;
   const el=e.target,k=el.id.slice(1);
-  if(el.id==='jpaint'){mode=el.value;draw();return}
+  if(el.id==='jpaint'){stop();mode=el.value;renderSelected(selection);return}
   if(!['v','c','topic','order','neighbor','scene','history'].includes(k))return;
   const q={...s.q,[k]:k==='v'||k==='c'?+el.value:el.value};
   if(k==='scene')delete q.scenes;
@@ -293,7 +298,7 @@ function line(t,self=false){
   const id=++job;
   root.innerHTML='<div class="sblock"><h2>联合诊断 · nuScenes</h2><p id="jstatus">正在载入两套预测、轨迹与真值，首次约 15 MB。全量聚合在浏览器工作线程执行。</p><a href="#scan/nuscenes">返回全量分析</a></div>';
   try{
-   worker=new Worker(new URL('./joint-worker.js?v=122401',import.meta.url),{type:'module'});
+   worker=new Worker(new URL('./joint-worker.js?v=122407',import.meta.url),{type:'module'});
    worker.onmessage=({data:{id,result,error}})=>{
     const m=work.get(id);if(!m)return;work.delete(id);if(error)m.reject(Error(error));else m.resolve(result);
    };

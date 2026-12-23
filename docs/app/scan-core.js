@@ -1,6 +1,6 @@
 // Counts and motion are computed entirely on the loaded validation snapshot.
 import {pct,bands,bandName,tagName} from './archive.js?v=122306';
-import {analyzeRoad,boundary} from './road-core.js?v=122401';
+import {analyzeRoad,boundary} from './road-core.js?v=122407';
 import {levels} from './analysis.js?v=122306';
 
 const sum=(items,fn)=>items.reduce((n,v)=>n+fn(v),0);

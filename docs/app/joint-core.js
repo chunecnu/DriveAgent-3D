@@ -152,13 +152,14 @@ export function details(db,s,e,frame=null){
  for(let f=e.f-base.n+1;f<frames.length&&frames[f]?.[0]===base.scene;f++){
   const r=frames[f],j=r[4].findIndex(v=>v[1]===uid&&v[0]===src[4][e.j][0]);
   if(j<0||!pass(r[1],s.q.lo,s.q.hi,true))continue;
-  const o=r[4][j];
-  series.push({f,n:r[1],j,gt:o[3],a:score(o,0).id,b:score(o,1).id,old:o[6]?.[8][0]||0});
+  const o=r[4][j],a=score(o,0),b=score(o,1);
+  series.push({f,n:r[1],j,gt:o[3],a:a.id,b:b.id,old:o[6]?.[8][0]||0,high:o[6]?.[8][1]||0,
+   r0:pct(a.tp,o[3]),r1:pct(b.tp,o[3]),pair:o[14]});
  }
  const part=series.find(r=>r.f===index);
  if(!part)throw Error('该帧没有同一目标观测，或超出所选帧段。');
  const row=frames[index],o=row[4][part.j];
- return {...identify(db,s,{f:index,j:part.j,extra:index===e.f?e.extra:null}),f:index,series,base:base.n,...observation(db,o)};
+ return {...identify(db,s,{f:index,j:part.j,extra:index===e.f?e.extra:null}),f:index,series,classes:db.names,base:base.n,...observation(db,o)};
 }
 export function decodeObject(objects,data,j){
  let offset=0;

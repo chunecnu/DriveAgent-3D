@@ -1,10 +1,10 @@
 import {load} from './archive.js?v=122306';
-import {scan,evidence,oneCase} from './scan-core.js?v=122312';
+import {scan,evidence,oneCase} from './scan-core.js?v=122407';
 import {equivalents,acquisition,canonical} from './scan-compare.js?v=122306';
 import {openPack} from './scan-pack.js?v=122306';
 
-import {reverse} from './reverse.js?v=122401';
-import {overlay,anchored} from './road-core.js?v=122401';
+import {reverse} from './reverse.js?v=122407';
+import {overlay,anchored} from './road-core.js?v=122407';
 let a,run,source,privatePack;
 const exportFields=['scene','category','uid','first','last','frames','duration_s','points','errors','worst','focusGT','focusHits','focusFN','focusRecall','wrong','rules','priority','static','sustained_s','distance','speed','closing','behavior','recovery','pair','kind','path','gate','ghost'];
 function exportList(rows,format){

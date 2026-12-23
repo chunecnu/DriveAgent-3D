@@ -12,6 +12,16 @@
 
 从一套验证归档开始，沿距离、目标点数和速度定位失效，点击热力图回到点云。跨库对照同时展示可比样本覆盖率、标准化全漏率和抽帧复核的遗漏比例。默认使用两套公开归档，在自己的浏览器打开本机 Waymo 归档后可分析三库。
 
+### 三个可复核的诊断入口
+
+| 入口 | 从哪里开始 | 可以复核的证据 |
+| --- | --- | --- |
+| [驾驶路径与能力边界](https://chunecnu.github.io/DriveAgent-3D/#scan/nuscenes) | 打开「驾驶路径 → 指定场景、实例与路径起点 → scene-0914」 | 第 29 帧固定起点，分别核对第 32、33 帧的路径带位置与语义命中，沿「能力边界」查看置信区间与门槛差集 |
+| [检测、分割与跟踪联合诊断](https://chunecnu.github.io/DriveAgent-3D/#scan/joint) | 点「近邻换号 · 0524」，再看「关联对照」 | 在同一真值目标核对两组检测框、逐点预测及邻帧轨迹编号，隔离检测变化与关联策略变化 |
+| [Waymo 本机点云回放](https://chunecnu.github.io/DriveAgent-3D/#scan/waymo-play) | 选择自己设备上含 3D 点云的 `.dascan`，选场景与帧段 | 逐帧真值、预测、错分与模型变化，支持连续切场景和单独分析。公开仓库不分发该文件 |
+
+[查看复现步骤、统计口径与 Agent 提问](docs/diagnostics.md)
+
 ### 直接操作公开工作台
 
 [跨模型漏分](https://chunecnu.github.io/DriveAgent-3D/#review/compare) · [骑行者逐点复核](https://chunecnu.github.io/DriveAgent-3D/#review/rider) · [自选场景与帧段](https://chunecnu.github.io/DriveAgent-3D/#workbench/seg) · [联合检测与分割](https://chunecnu.github.io/DriveAgent-3D/#workbench/joint) · [单目标跟踪](https://chunecnu.github.io/DriveAgent-3D/#workbench/track)

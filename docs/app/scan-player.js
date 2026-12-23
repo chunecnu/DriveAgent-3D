@@ -1,8 +1,8 @@
-import {points,unpack,camera,controls,draw,colors} from './cloud.js?v=122306';
+import {points,unpack,camera,controls,draw,colors} from './cloud.js?v=122407';
 import {short,fmt,pc} from './archive.js?v=122306';
-import {btn,block,hint} from './scan-charts.js?v=122306';
-import {options} from './scan-view.js?v=122306';
-import {esc} from './report.js?v=122306';
+import {btn,block,hint} from './scan-charts.js?v=122407';
+import {options} from './scan-view.js?v=122407';
+import {esc} from './report.js?v=122407';
 
 // A bounded read-ahead queue only. Point buffers never go into the chat state.
 export function replay(root,s,frames,m,mi,local,call,onFrame){
@@ -28,7 +28,7 @@ export function replay(root,s,frames,m,mi,local,call,onFrame){
   sel('rpRate',{'.5':'0.5×',1:'1×',2:'2×',4:'4×'},1)+'</div><p id="rpStatus"></p><div class="rkey" id="rpLegend"></div>'+
   hint('拖动旋转，Shift 拖动平移，滚轮缩放。按所选场景的原始顺序逐帧播放，场景边界重新起算。切换模型使用顶部选择器。'));
  const canvas=$('rpCanvas'),cam=camera(),a={ds:s.dataset,m,mi,at:()=>null};
- let alive=true,token=0,running=false,timer,at=0,loaded=-1,cloud;
+ let scrub,alive=true,token=0,running=false,timer,at=0,loaded=-1,cloud;
  function fetchAt(i){
   if(!cache.has(i)){
    const [f,,,,count]=frames[i],a1={...a,frames:{[f]:[null,null,null,count]}};
@@ -38,7 +38,7 @@ export function replay(root,s,frames,m,mi,local,call,onFrame){
      return data;
     });
    cache.set(i,promise);
-   promise.catch(()=>cache.delete(i));
+   promise.catch(()=>{if(cache.get(i)===promise)cache.delete(i)});
   }
   return cache.get(i);
  }
@@ -55,13 +55,14 @@ export function replay(root,s,frames,m,mi,local,call,onFrame){
  reset();
  const observer=controls(canvas,cam,paint);
  function stop(){
-  running=false;clearTimeout(timer);if(alive)$('rpPlay').textContent='播放';
+  running=false;clearTimeout(scrub);clearTimeout(timer);if(alive)$('rpPlay').textContent='播放';
  }
  async function go(i){
   if(!alive||i<0||i>=frames.length)return;
-  clearTimeout(timer);
+  clearTimeout(timer);clearTimeout(scrub);
   const my=++token,start=performance.now(),c=+$('rpClass').value;
   const [f,scene,n,t,count]=frames[i];at=i;
+  for(const j of cache.keys())if(j<i-1||j>i+2)cache.delete(j);
   $('rpSlider').value=String(i);
   $('rpStatus').textContent='读取第 '+n+' 帧…';
   try{
@@ -99,7 +100,13 @@ export function replay(root,s,frames,m,mi,local,call,onFrame){
   if(running)return stop();running=true;$('rpPlay').textContent='暂停';go(at===frames.length-1?0:at);
  };
  $('rpScene').onchange=e=>jump(+e.target.value);
- $('rpSlider').oninput=e=>jump(+e.target.value);
+ $('rpSlider').oninput=e=>{
+  stop();token++;
+  const i=+e.target.value;
+  $('rpStatus').textContent='定位至 '+frames[i][1]+' · 第 '+frames[i][2]+' 帧…';
+  scrub=setTimeout(()=>jump(i),65);
+ };
+ $('rpSlider').onchange=e=>jump(+e.target.value);
  $('rpPrev').onclick=()=>jump(at-1);$('rpNext').onclick=()=>jump(at+1);
  legend();
  return {ready:go(0),pause:stop,async seek(n){

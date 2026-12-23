@@ -1,8 +1,8 @@
-import {esc,bar,table} from './report.js?v=122306';
+import {esc,bar,table} from './report.js?v=122407';
 import {fmt,pct,pc} from './archive.js?v=122306';
-import {tiles} from './road-view.js?v=122401';
-import {btn,hint,block} from './scan-charts.js?v=122306';
-import {topics,auditText} from './joint-core.js?v=122401';
+import {tiles} from './road-view.js?v=122407';
+import {btn,hint,block} from './scan-charts.js?v=122407';
+import {topics,auditText} from './joint-core.js?v=122407';
 const decimal=(n,k=2)=>n==null?'—':n.toFixed(k);
 const val=(n,u='')=>n==null?'—':decimal(n)+u;
 const side=['单帧','多帧'];
@@ -70,11 +70,27 @@ export function diagnosis(d,s){
   top?'先核对混淆类别及邻近点的分布，再检查相邻帧是否同向变化。两版差异不能单独归因于历史帧。':'继续对照邻帧和不同关联策略，检查局部波动。';
  return det+seg+assoc+'<br><b>验证建议</b>　'+why;
 }
-export function frameText(d,s){
+const palette=['#8cbfd0','#a1c4f4','#f0bb5e','#60d0bc','#9e94ef','#f5b4ae','#ff985e','#f6d2ae','#e68ad0','#e6be63','#a49092','#91a1bc','#8896a4','#9977aa','#ad99cd','#90b851'];
+function trace(d){
+ const rows=d.series.filter(r=>Math.abs(r.n-d.n)<=4);
+ const bins=Array.from({length:rows.at(-1).n-rows[0].n+1},(_,i)=>rows.find(r=>r.n===rows[0].n+i));
+ const tracks=[['旧版','old'],['高分','high'],['双阈值','a'],['多帧在线','b']];
+ const draw=(label,k)=>'<div class="jtline"><span>'+label+'</span>'+bins.map((v,i)=>{
+  const prev=bins[i-1],change=v?.[k]&&prev?.[k]&&prev[k]!==v[k];
+  return '<span class="'+(change?'jtchange':'')+'">'+id(v?.[k])+'</span>';
+ }).join('')+'</div>';
+ return '<div class="jtgraph" style="--count:'+bins.length+'"><div class="jtline"><span>帧号</span>'+
+ bins.map((v,i)=>'<span class="'+(v?.n===d.n?'jtcur':'')+'">'+(rows[0].n+i)+'</span>').join('')+'</div>'+
+ '<div class="jtline jtpill"><span>召回率</span>'+bins.map(v=>'<span>'+(!v?.gt?'—':'<i style="height:'+v.r0+'%"></i><b style="height:'+v.r1+'%"></b>')+'</span>').join('')+'</div>'+
+ tracks.map(a=>draw(...a)).join('')+'</div>'+hint('左灰蓝为单帧，右青为多帧。前三行 ID 复用单帧检测，末行为多帧在线结果。橙色表示相邻可见帧 ID 改变，“—” 表示无记录。换号统计以冻结配对清单为准。');
+}
+export function frameText(d,s,print=false,mode='diff'){
  if(!d.models)return hint('分数 '+decimal(d.score,3)+' · 当前版本 '+side[s.focus])+'<p>'+diagnosis(d,s)+'</p>';
  return table(['输入','得分','中心偏差','角度差','命中 / GT','召回','在线 ID','异类近邻'],d.models.map((v,i)=>[side[i]+(v.hit?'':' · 未命中'),decimal(v.score,3),val(v.dist,' m'),val(v.yaw,'°'),v.tp+' / '+d.gt,pc(v.recall),id(v.id),v.alternative??'—']))+
  '<p>'+diagnosis(d,s)+'</p>'+hint('目标速度 '+val(d.speed,' m/s')+'　接近 '+val(d.closing,' m/s')+'　最近同类 '+val(d.neighbor,' m')+'　当前使用历史 '+d.past+' 次扫描')+
- (d.series.length?'<div class="jtrace">'+d.series.map(v=>'<button data-jframe="'+v.n+'" aria-pressed="'+(d.n===v.n)+'" title="旧版 / V2 / 多帧 ID"><small>'+v.n+' 帧</small><b>'+[v.old,v.a,v.b].map(id).join(' / ')+'</b></button>').join('')+'</div>'+hint('各格按顺序为单帧旧版、单帧 V2 双阈值和多帧在线 ID。只比较同一列跨帧的连续性。'):'');
+ hint(d.models.map((v,i)=>side[i]+'预测　'+(v.predictions.slice(0,3).map(([name,n])=>'<span class="jtlabel">'+(mode==='pred'&&!print?'<i style="background:'+palette[d.classes.indexOf(name)]+'"></i>':'')+esc(name)+' '+fmt(n)+'</span>').join('　')||'无语义点')).join('　/　'))+
+ (d.series.length?trace(d):'')+
+ (!print&&d.series.length?'<div class="jtrace">'+d.series.map(v=>'<button data-jframe="'+v.n+'" aria-pressed="'+(d.n===v.n)+'" title="旧版 / V2 / 多帧 ID"><small>'+v.n+' 帧</small><b>'+[v.old,v.a,v.b].map(id).join(' / ')+'</b></button>').join('')+'</div>'+hint('各格按顺序为单帧旧版、单帧 V2 双阈值和多帧在线 ID。只比较同一列跨帧的连续性。'):'');
 }
 export function jpaint(can,d,cloud,bg,version,mode,wide){
  const w=can.clientWidth||470,h=can.clientHeight||300,scale=Math.min(2,devicePixelRatio||1.5);
@@ -92,7 +108,7 @@ export function jpaint(can,d,cloud,bg,version,mode,wide){
  const rr=wide?2:3.3;
  if(cloud)for(let i=0;i<cloud[0].length;i++){
   const [x,y]=xy(cloud[0][i]/100,cloud[1][i]/100),cl=version?cloud[3][i]&15:cloud[3][i]>>4;
-  ctx.fillStyle=mode==='truth'?'#7bd1fa':mode==='pred'?['#8cbfd0','#a1c4f4','#f0bb5e','#60d0bc','#9e94ef','#f5b4ae','#ff985e','#f6d2ae','#e68ad0','#e6be63','#a49092','#91a1bc','#8896a4','#9977aa','#ad99cd','#90b851'][cl]:cl===d.cls?'#62dec3':'#ff9464';
+  ctx.fillStyle=mode==='truth'?'#7bd1fa':mode==='pred'?palette[cl]:cl===d.cls?'#62dec3':'#ff9464';
   ctx.fillRect(x-rr/2,y-rr/2,rr,rr);
  }
  const box=(a,col,dash)=>{

@@ -1,10 +1,10 @@
-import {table} from './report.js?v=122306';
+import {table} from './report.js?v=122407';
 import {mountPersonal} from './personal.js?v=122306';
 import {extremes,joint,environments,cohort,nearestSeries} from './audit-tools.js?v=122306';
 import {names,short,pct,pc,fmt,bands,bandName,tagName} from './archive.js?v=122306';
 import {incidentSummary,severitySummary,evidenceSummary,longestMiss,frameComparison} from './analysis.js?v=122306';
-import {spatial,lifecycle} from './insight.js?v=122306';
-import {boxes,attachSlices} from './cloud.js?v=122306';
+import {spatial,lifecycle} from './insight.js?v=122407';
+import {boxes,attachSlices} from './cloud.js?v=122407';
 const $=id=>document.getElementById(id);
 const host='https://driveagent-gpt.driveagent-3d.workers.dev';
 export const post=async path=>{
