@@ -7,6 +7,8 @@ globalThis.fetch=async url=>new Response(readFileSync('docs/'+url.split('?')[0])
 for(const [ds,mi] of [['nuscenes',0],['semantickitti',1]]){
  const dir='docs/archive/'+ds+'/',b=x=>gunzipSync(readFileSync(dir+x+'.dap')),j=k=>JSON.parse(b(k)),fr=j('frames'),o=j('objects'),m=JSON.parse(readFileSync(dir+'index.json'));
  const a=new Archive(m,fr,o,j('cases'+mi),b('stats'+mi).buffer,mi),ids=a.scope({});
+ const frame=a.one(0,0);
+ assert.equal(frame.framePointCount,fr[0][3]);assert.ok(!Object.hasOwn(frame,'raw'));
  if(ds==='nuscenes'){
   const q={c:6,near:0,far:10,direction:'sides',rule:17,order:'errors'};
   const g=joint(a.grouped(ids,6,{speed:'moving'}));

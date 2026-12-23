@@ -40,6 +40,8 @@ with sync_playwright() as w:
   assert '15' in page.inner_text('#trace')
   page.select_option('#model',index=2);page.wait_for_function("document.querySelector('#trace').textContent.includes('命中 5')");ready()
   page.click('[data-tab="groups"]');page.select_option('#dimension','matrix');snap('matrix')
+  page.select_option('#dimension','motionGrid')
+  assert page.locator('#groupTable tbody tr').count()>0
   page.select_option('#dimension','frame');page.wait_for_selector('#curve')
   page.click('#bookmark');page.click('[data-tab="saved"]');assert '0931' in page.inner_text('#results')
   page.click('[data-nav="home"].dlogo')

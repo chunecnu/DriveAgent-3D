@@ -1,9 +1,10 @@
-import {mountPersonal} from './personal.js?v=122304';
-import {extremes,joint,environments,cohort,nearestSeries} from './audit-tools.js?v=122304';
-import {names,short,pct,pc,fmt,bands,bandName,tagName} from './archive.js?v=122304';
-import {incidentSummary,severitySummary,evidenceSummary,longestMiss,frameComparison} from './analysis.js?v=122304';
-import {spatial,lifecycle} from './insight.js?v=122304';
-import {boxes,attachSlices} from './cloud.js?v=122304';
+import {table} from './report.js?v=122305';
+import {mountPersonal} from './personal.js?v=122305';
+import {extremes,joint,environments,cohort,nearestSeries} from './audit-tools.js?v=122305';
+import {names,short,pct,pc,fmt,bands,bandName,tagName} from './archive.js?v=122305';
+import {incidentSummary,severitySummary,evidenceSummary,longestMiss,frameComparison} from './analysis.js?v=122305';
+import {spatial,lifecycle} from './insight.js?v=122305';
+import {boxes,attachSlices} from './cloud.js?v=122305';
 const $=id=>document.getElementById(id);
 const host='https://driveagent-gpt.driveagent-3d.workers.dev';
 export const post=async path=>{
@@ -83,7 +84,7 @@ export async function execute(plan,S,ops,stamp){
    S.dimension='motionGrid';S.tab='groups';S.range=range;S.gridFilters=filters;
    ops.recompute(false);evidence.shown='完整交叉分组表已在分组统计中打开，样本不足30的组单独标记';
   }
-  if(grid.data.length>100){grid.data=grid.data.slice(0,100);grid.truncated=true}
+  if(grid.data.length>100)grid.limitNote='GPT 仅接收部分分组，完整分组见网页表格';
   return {...evidence,filters,grid};
  }
  if((action==='incidents'||action==='search'&&(!plan.tab||plan.tab==='events'))&&filters.direction){
@@ -188,7 +189,8 @@ export async function execute(plan,S,ops,stamp){
    const part=a.track(f,c,uid).filter(r=>Math.abs(f-r[0])<5);
    evidence.xyzTrackFields=['frame','x_m','y_m','speed_mps','lateral_mps','tags','gt','hits','time_s'];
    evidence.localTrack=part.map(r=>[a.frames[r[0]][1],r[4],r[5],r[8],r[15],a.tags(r),r[6],a.hits(r),a.frames[r[0]][2]]);
-   evidence.provenance=a.ds==='nuscenes'?'GT box centre and identity':'GT instance ID, median labelled point coordinate';
+   evidence.provenance=a.ds==='nuscenes'?'uid 为 nuScenes 原生 GT instance_token，位置取标注框中心。':'uid 为原生 GT 实例标记，位置取标注点中位数。';
+   evidence.fieldDefinitions={frame:'场景内原始帧号',uid:'跨帧目标身份',framePointCount:'整帧原始点数，与目标身份无关，讨论实例编号时省略'};
    evidence.behaviorNote='横穿候选需要前方、非自车转向、横移速度行人至少0.4m/s或其他至少1m/s，中心线两侧坐标相反且穿越标记有至少0.35m的侧向幅度。点数变化不构成遮挡真值。';
    const cloud=S.cloud;
    if(cloud&&!cloud.slices)await attachSlices(a,f,cloud);
@@ -212,7 +214,16 @@ export async function execute(plan,S,ops,stamp){
  return evidence;
 }
 function fit(result){
+ // Keep the archive totals accessible to users; omit unrelated scan sizes from instance prompts.
  const r=structuredClone(result);
+ for(const frame of [r.current,r.speedReference,...(r.adjacent||[])]){
+  if(frame?.uid!=null)delete frame.framePointCount;
+ }
+ if(r.grid){
+  const grid=r.grid;
+  r.displayNote='完整逐组表由网页附在本条回答的下方，已单列不足30次的组。请给出汇总和代表性组的结果，不重复整表。';
+  if(grid.data.length>100){grid.data=grid.data.slice(0,100);grid.truncated=true}
+ }
  for(const field of ['distance3D','classes','comparison','localTrack','inReplay','adjacent']){
   if(JSON.stringify(r).length<12500)break;
   delete r[field];
@@ -251,6 +262,17 @@ export function agent(S,ops){
    const answer=await post({...body,phase:'answer',evidence:fit(evidence)});
    answer.text=answer.text.replace(/\*\*/g,'');
    if(view!==ops.stamp()){progress.textContent='画面已切换，以下是提问时的结果。\n'+answer.text}else progress.textContent=answer.text;
+   if(evidence.grid){
+    const {fields,data}=evidence.grid;
+    for(const small of [false,true]){
+     const rows=data.filter(r=>(r[3]<30)===small);
+     if(!rows.length)continue;
+     const section=document.createElement('details'),title=document.createElement('summary'),wrap=document.createElement('div');
+     title.textContent=(small?'低样本量（少于 30 次）':'至少 30 次观测')+' · '+rows.length+' 组';
+     wrap.innerHTML=table(fields,rows.map(r=>[...r.slice(0,5),pc(r[5]),pc(r[6]),fmt(r[7]),fmt(r[8])]));
+     section.append(title,wrap);$('dvturn').append(section);
+    }
+   }
    line('dbasis',answer.model+'　·　'+first.plan.action+(evidence.current?'　·　'+evidence.current.scene+' / '+evidence.current.frame:''));
    const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');
    summary.textContent='查看工具参数与数据依据';pre.textContent=JSON.stringify({plan:first.plan,evidence},null,2);

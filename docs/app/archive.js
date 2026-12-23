@@ -88,8 +88,8 @@ export class Archive{
  tags(row){return this.obj.tags.filter((_,j)=>row[10]&(1<<j))}
  distribution(h){return h.map((a,i)=>[this.m.names[i],a]).filter(a=>a[1]).sort((a,b)=>b[1]-a[1])}
  one(f,c,id=-1,mi=this.mi){
-  const [scene,n,t,raw]=this.frames[f];
-  const basic={scene,frame:n,category:this.m.names[c],model:this.m.models[mi],raw};
+  const [scene,n,t,framePointCount]=this.frames[f];
+  const basic={scene,frame:n,category:this.m.names[c],model:this.m.models[mi],framePointCount};
   if(id<0){
    if(mi!==this.mi)return null;
    const m=this.frameMat(f);

@@ -1,4 +1,4 @@
-import {cached,bands,bandName,pct} from './archive.js?v=122304';
+import {cached,bands,bandName,pct} from './archive.js?v=122305';
 
 export function extremes(a,rows,matrix){
  const all=rows.flatMap((r,i)=>{

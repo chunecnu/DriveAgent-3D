@@ -1,13 +1,13 @@
-import {joint} from './audit-tools.js?v=122304';
-import {icon,landing} from './landing.js?v=122304';
-import {load,get,summary,names,short,fmt,pct,pc,tagName,bands,bandName} from './archive.js?v=122304';
-import {levels,gate,topGate,incidentSummary,severitySummary,frameComparison} from './analysis.js?v=122304';
-import {showInstance} from './insight.js?v=122304';
-import {explore,stopExplore} from './explore.js?v=122304';
-import {controls,draw,camera,points,attachSlices,boxes,colors} from './cloud.js?v=122304';
-import {agent,checkService,summaryAgent} from './talk.js?v=122304';
-import {report,table,esc,button,bar,grid} from './report.js?v=122304';
-import {translate} from './translate.js?v=122304';
+import {joint} from './audit-tools.js?v=122305';
+import {icon,landing} from './landing.js?v=122305';
+import {load,get,summary,names,short,fmt,pct,pc,tagName,bands,bandName} from './archive.js?v=122305';
+import {levels,gate,topGate,incidentSummary,severitySummary,frameComparison} from './analysis.js?v=122305';
+import {showInstance} from './insight.js?v=122305';
+import {explore,stopExplore} from './explore.js?v=122305';
+import {controls,draw,camera,points,attachSlices,boxes,colors} from './cloud.js?v=122305';
+import {agent,checkService,summaryAgent} from './talk.js?v=122305';
+import {report,table,esc,button,bar,grid} from './report.js?v=122305';
+import {translate} from './translate.js?v=122305';
 const $=id=>document.getElementById(id);
 const S={a:null,tab:'events',ds:'nuscenes',c:6,id:-1,frame:0,rows:[],filter:{},ids:[],range:{},view:[],mode:'diff',layer:'off',threshold:.3,classes:[],full:true,offset:0,ref:-1};
 const root=$('da-study-23'),cam=camera();
@@ -15,7 +15,7 @@ const tabs={events:'事件分析',motion:'动态目标',severity:'动静态错�
 const opt=(x,label,current)=>'<option value="'+esc(String(x))+'"'+(String(x)===String(current)?' selected':'')+'>'+esc(label)+'</option>';
 const select=(id,opts,val,label)=>'<select id="'+id+'" aria-label="'+label+'">'+Object.entries(opts).map(([k,v])=>opt(k,v,val)).join('')+'</select>';
 const msg=(text='')=>{$('dvmsg').hidden=!text;$('dvmsg').textContent=text};
-const quick=await get('./app/quick.json?v=122304');
+const quick=await get('./app/quick.json?v=122305');
 let suggestions=null;
 let running=false,play=0,epoch=0,serial=0,visible='home',lastFetch,redraw=0,caseIndex=-1,qualityIssue=false;
 let en=localStorage.daLang==='en';
@@ -126,7 +126,7 @@ function pick(e,focus=e.f){
 }
 function scanScene(){
  const {a,frame:f}=S;
- const s=a.frames[f][0];S.view=S.ids.filter(i=>a.frames[i][0]===s);S.id=-1;S.current=null;setFrame(f);
+ const s=a.frames[f][0];S.follow=null;S.view=S.ids.filter(i=>a.frames[i][0]===s);S.id=-1;S.current=null;setFrame(f);
 }
 function prompts(){
  const fallback=en?['Inspect the current frame and two on each side','Which speed range has the most misses?','Find the five worst pedestrian events in the full archive']:['核对当前帧和前后两帧','哪个速度区间漏分最多？','全库检索最严重的 5 个行人事件'];
@@ -246,8 +246,7 @@ function groupTable(){
   const pos=e=>Math.max(0,Math.min(values.length-1,Math.floor((e.offsetX*cv.width/cv.clientWidth-44)/(cv.width-48)*values.length)));
   cv.onclick=e=>{S.follow=null;S.id=-1;S.view=S.ids;S.current=null;setFrame(S.ids[pos(e)])};
   cv.onmousemove=e=>{const i=pos(e);cv.title=a.frames[S.ids[i]].slice(0,2).join(' / ')+' · '+pc(values[i].recall)};return;
- }
- if(d==='matrix'){
+ }else if(d==='matrix'){
   html='<p>真值行 → 预测列 · 错误点数，点击查看错分案例</p>'+table(['真值',...a.m.names],a.m.names.map((label,i)=>[label,...a.m.names.map((p,j)=>{
    const v=stats.matrix[i*k+j];return i===j?'—':'<button data-pair="'+i+','+j+'" title="'+label+' → '+p+' · '+fmt(v)+'" style="background:rgba(69,151,152,'+Math.log10(1+v)/10+')">'+fmt(v)+'</button>'})]),'matrix');
  }else if(d==='joint'){

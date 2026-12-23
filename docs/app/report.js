@@ -1,6 +1,6 @@
-import {pc,pct,short,fmt,names,tagName} from './archive.js?v=122304';
-import {incidentSummary,evidenceSummary,levels} from './analysis.js?v=122304';
-import {points,draw,camera} from './cloud.js?v=122304';
+import {pc,pct,short,fmt,names,tagName} from './archive.js?v=122305';
+import {incidentSummary,evidenceSummary,levels} from './analysis.js?v=122305';
+import {points,draw,camera} from './cloud.js?v=122305';
 export const esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
 export const button=(key,v,str)=>'<button class="link" data-'+key+'="'+esc(v)+'">'+esc(str)+'</button>';
 export const table=(headers,rows,mode='')=>'<div class="scroll"><table class="'+mode+'"><thead><tr>'+headers.map(v=>'<th>'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';

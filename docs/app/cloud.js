@@ -1,6 +1,6 @@
 function disagree(cloud,i,value){for(let j=5;j<cloud.length;j++)if(cloud[j][i]!==value)return true;return false}
-import {aligned} from './analysis.js?v=122304';
-import {get,fmt} from './archive.js?v=122304';
+import {aligned} from './analysis.js?v=122305';
+import {get,fmt} from './archive.js?v=122305';
 const host='https://driveagent-lidar.driveagent-3d.workers.dev/';
 const lru=new Map();
 function fetchPack(url,binary){
