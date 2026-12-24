@@ -1,130 +1,134 @@
-# DriveAgent-3D
+# DriveAgent-3D · 自动驾驶感知 Bad Case 挖掘
 
-**面向自动驾驶的点云感知 Bad Case 自动化挖掘与智能诊断平台**
+从整套点云预测中找出持续漏分、误报和跟踪换号。用自然语言定位场景和目标，逐帧核对**分割、检测与跟踪**结果，再导出带点云证据的诊断报告。
 
-从大规模验证集的逐点预测出发，自动发现长尾失效、定位原始点云证据并生成图文报告。支持更换模型后复用同一套评测流程，帮助感知算法工程师将逐帧筛查集中到高价值案例。
+**3 套验证集 · 16,066 帧 · 15.54 亿有效点**　｜　[行人事件去重](#从整个验证集找问题)后，复核条目减少 **69.2%**
 
-[**在线交互演示 · 逐帧查看五组预测**](https://chunecnu.github.io/DriveAgent-3D/)　·　[工作台连续操作 · 61 秒](docs/badcase/live.mp4)　·　[算法与统计复现](docs/badcase/technical-notes.md)
+[**在线体验**](https://chunecnu.github.io/DriveAgent-3D/)　·　[**打开联合诊断**](https://chunecnu.github.io/DriveAgent-3D/#scan/joint)　·　[61 秒实录](https://chunecnu.github.io/DriveAgent-3D/badcase/live.mp4)　·　[报告样例](https://chunecnu.github.io/DriveAgent-3D/badcase/examples/semantic-kitti-impact.pdf)　·　[功能图册](docs/badcase/README.md)　·　[本地部署](#快速开始)
 
-### 从验证集定位失效
+**两套模型都检出了这辆卡车，多帧模型却少认出 2,144 个卡车点。**
 
-[**全量分析**](https://chunecnu.github.io/DriveAgent-3D/#scan) · [**跨库采样对照**](https://chunecnu.github.io/DriveAgent-3D/#scan/compare) · [操作、统计口径与 Agent 示例](docs/full-analysis.md)
+[![nuScenes 场景 0915 第 12 帧，单帧模型正确识别 4,268 个卡车点，多帧模型仅识别 2,124 个。橙色为错分成小汽车的点。](docs/badcase/figures/27-joint-truck.png)](https://chunecnu.github.io/DriveAgent-3D/#scan/joint)
 
-从一套验证归档开始，沿距离、目标点数和速度定位失效，点击热力图回到点云。跨库对照同时展示可比样本覆盖率、标准化全漏率和抽帧复核的遗漏比例。默认使用两套公开归档，在自己的浏览器打开本机 Waymo 归档后可分析三库。
+两图按同一视角重绘了这辆卡车的 **4,856 个真值点**。右图中，车身侧面大片区域被错分为小汽车。第 11、12 帧都有检测框，跟踪 ID 也保持不变。这就把问题定位到了**卡车与小汽车的语义混淆**。
 
-### 从模型失效到人工复核
+## 用一分钟复现这次诊断
 
-| 要回答的问题 | 操作路径 | 可以核查的结果 |
+1. 在电脑上打开[联合诊断](https://chunecnu.github.io/DriveAgent-3D/#scan/joint)，点 **重置 → 失效归因 → 分割弱 · 框与 ID 保留**。第一条是 `scene-0915` 第 12 帧的卡车。
+2. 将下面这句话发给右侧的诊断 Agent，观察画面从第 12 帧切到第 11 帧。
+
+   > 比较当前卡车的单帧和多帧结果，说明框是否检出、语义少命中多少点、主要错成什么。再看前一帧，ID 有没有变化？
+
+3. 点 **下一帧** 回到第 12 帧，核对下表。沿每一列比较前后帧，两个模型的 ID 各自编号。
+
+| 同一辆卡车 | 单帧模型 · 命中 / 真值 | 多帧模型 · 命中 / 真值 | 多帧模型错分为小汽车 |
+| --- | ---: | ---: | ---: |
+| 第 11 帧 | 8,878 / 8,878　ID 35 | 8,878 / 8,878　ID 34 | 0 点 |
+| 第 12 帧 | 4,268 / 4,856　ID 35 | 2,124 / 4,856　ID 34 | **2,732 点** |
+
+前一帧两套模型都正确识别了所有卡车点。第 12 帧点召回率相差 **44.15 个百分点**。两套 LitePT-S DetSeg 权重不同，还需固定权重才能判断历史扫描的影响。
+
+<details>
+<summary><b>看实测截图和 Agent 追问</b>　如何确认切帧后仍在分析同一辆车？</summary>
+
+[第 12 帧的原始工作台画面](docs/badcase/figures/31-truck-evidence.png)中，白色虚线是真值框，黄线是检测框。下图是提问后切到第 11 帧的网页，目标编号仍以 `b280db8e` 开头。
+
+![正式网页中，Agent 切换到同一辆卡车的第 11 帧，回答保留第 12 帧的对照数据。](docs/badcase/figures/30-agent-frames.png)
+
+停在第 11 帧时，可以接着问下一帧。
+
+> 从画面这一帧往后一帧。同一辆卡车，多帧输入这两帧的在线 ID 和语义命中数各是多少？80字内。
+
+本次实测中，Agent 回到第 12 帧并给出了两帧的在线 ID。
+
+> 第12帧：在线ID 34，语义命中2124/4856点。第11帧：在线ID 34，语义命中8878/8878点。两帧ID不变。
+
+Agent 绑定当前场景、真值实例和画面帧号。GPT 解析“往后一帧”这样的相对指令，浏览器切帧并取回两帧的逐点统计，再让 GPT 解读。系统同时保留起点和终点，避免追问时重复跳帧。[切帧逻辑](docs/app/frame-focus.js) · [联合诊断工具](docs/app/joint-page.js) · [复现步骤](docs/diagnostics.md#trace)
+
+</details>
+
+## 从整个验证集找问题
+
+| 工程问题 | 筛查方法 | 实测结果 |
 | --- | --- | --- |
-| 语义弱时，检测与跟踪还保留了什么 | [联合诊断](https://chunecnu.github.io/DriveAgent-3D/#scan/joint) → 失效归因 | 多帧输入下 32,469 个低召回目标帧仍有 1,184 个检出。点开「框与 ID 保留」查看同一目标的两份点云与 ID |
-| 识别稳定下来前，自车行驶了多少米 | [全量分析](https://chunecnu.github.io/DriveAgent-3D/#scan/nuscenes) → 驾驶影响 | scene-0795 的卡车从 28 帧开始低召回，32 帧开始恢复，34 帧确认。用时间轴区分恢复与确认 |
-| 只有一百段复核预算，先看哪些预测 | [全量分析](https://chunecnu.github.io/DriveAgent-3D/#scan/nuscenes) → 无标注挖掘 | 生成候选，再揭盲验收。分别核对片段、峰值帧与类别、随机基线。也可导入无标签 JSONL，在本机生成送标清单 |
+| 同一行人被多条规则反复报错，实际要看几次？ | [事件归并](https://chunecnu.github.io/DriveAgent-3D/#review/dedup)按同一轨迹合并时间重叠的片段，保留最差帧 | 19,311 条记录归并为 **5,944 个事件**，复核条目减少 **69.2%** |
+| 哪些目标持续被当成环境？ | [错分影响](https://chunecnu.github.io/DriveAgent-3D/#review/impact)筛选持续至少 0.5 秒、每帧至少 10 个真值点且过半错入环境的片段 | 25,446 个低召回片段中有 **937 段**满足条件 |
+| 分割弱时，检测还能找到目标吗？ | [联合诊断](https://chunecnu.github.io/DriveAgent-3D/#scan/joint)在 nuScenes 多帧预测中逐目标核对框与语义 | 32,469 个点召回率 ≤ 50% 的目标帧中，**1,184 个仍有框** |
+| 改进跟踪后，还有哪些新增换号？ | [关联对照](docs/diagnostics.md)固定单帧检测框，用 30,445 个汽车帧对比较旧版和双阈值策略 | 换号从 **557 次降到 146 次**，消除 549 次，同时新增 138 次 |
 
-### 原有诊断入口
+前两项在三个数据集上各取一份 RangeProto 预测。后两项统计 nuScenes 联合预测，同一目标出现十帧计十个目标帧。[数据与计算口径](docs/badcase/technical-notes.md)
 
-| 入口 | 从哪里开始 | 可以复核的证据 |
-| --- | --- | --- |
-| [驾驶路径与能力边界](https://chunecnu.github.io/DriveAgent-3D/#scan/nuscenes) | 打开「驾驶路径 → 指定场景、实例与路径起点 → scene-0914」 | 第 29 帧固定起点，分别核对第 32、33 帧的路径带位置与语义命中，沿「能力边界」查看置信区间与门槛差集 |
-| [检测、分割与跟踪联合诊断](https://chunecnu.github.io/DriveAgent-3D/#scan/joint) | 点「近邻换号 · 0524」，再看「关联对照」 | 在同一真值目标核对两组检测框、逐点预测及邻帧轨迹编号，隔离检测变化与关联策略变化 |
-| [Waymo 本机点云回放](https://chunecnu.github.io/DriveAgent-3D/#scan/waymo-play) | 选择自己设备上含 3D 点云的 `.dascan`，选场景与帧段 | 逐帧真值、预测、错分与模型变化，支持连续切场景和单独分析。公开仓库不分发该文件 |
+### 只够人工复核 100 段，先看哪些？
 
-[查看复现步骤、统计口径与 Agent 提问](docs/diagnostics.md)
+打开 [nuScenes 全量分析](https://chunecnu.github.io/DriveAgent-3D/#scan/nuscenes)，保留默认 RangeProto 和全部场景。选 **无标注挖掘 → 综合信号**，复核段数填 **100**，每场上限填 **0**（不限）。点「生成候选」时只看模型分歧、跨帧变化和框内语义等线索。确定清单后，点「揭盲验收」再查真值。
 
-### 直接操作公开工作台
+![复核 100 段，综合信号盲选命中 77 段，100 次等预算随机抽取平均命中 39.73 段。其中 43 段连推荐帧和类别也命中。](docs/badcase/figures/28-blind-review.png)
 
-[跨模型漏分](https://chunecnu.github.io/DriveAgent-3D/#review/compare) · [骑行者逐点复核](https://chunecnu.github.io/DriveAgent-3D/#review/rider) · [自选场景与帧段](https://chunecnu.github.io/DriveAgent-3D/#workbench/seg) · [联合检测与分割](https://chunecnu.github.io/DriveAgent-3D/#workbench/joint) · [单目标跟踪](https://chunecnu.github.io/DriveAgent-3D/#workbench/track)
+**100 段中命中 77 段，约为同预算随机抽取均值的 1.94 倍。** 排在第一的 [scene-0522 第 32 帧](docs/badcase/figures/32-trailer.png) 有 948 个点被预测为挂车，揭盲后该帧的挂车真值点为 **0**。这类整片误报也能被选中。
 
-桌面浏览器可直接选择模型、类别和帧段，在点云上检查错误。试着问「这个行人在五个模型中分别命中了多少点」，切换一帧再问「现在这一帧呢」。展开回答下方的工具参数与数据依据即可复核。公开站采用离线预测归档，浏览器统计，云端 GPT 解析问题并解读证据。
+<details>
+<summary>77 段命中、43 段精确定位与 13.85% 覆盖率分别怎么算？</summary>
 
-- **分割分析**覆盖 nuScenes 和 SemanticKITTI 的 10,090 帧、627,006,273 个有效点。下文三套数据集的研究规模另含 Waymo，公开站只提供获准的 Waymo 汇总。
-- **nuScenes 感知回放**可选 850 个场景的 34,149 帧标注。各项预测按真实归档提供，不能把标注帧总数当作每个模型都有预测的帧数。
-- [发布、验证与功能范围](deploy/edge/README.md) 记录了公开数据边界、导出格式和服务依赖。
+- 按场景切成不重叠的两秒窗口。默认归档共 1,404 个窗口，556 个包含问题。每窗最多推荐一个帧和类别组合。
+- 任一帧某类真值点 ≥ 20 且召回率 ≤ 20%，或预测点 ≥ 20 且精确率 ≤ 20%，该窗计一次命中。入选的 100 段中有 77 段符合，43 段在推荐帧和推荐类别上直接命中。
+- 这 77 段覆盖全部 556 个问题窗口的 **13.85%**。随机基线使用相同预算和每场上限，固定种子重复 100 次。开发时已查看这份验证归档，结果仅描述本次回放。
+- 自带无标签 JSONL 可在浏览器生成候选和送标清单。缺少真值时不计算命中率。[数据格式与揭盲规则](docs/diagnostics.md#blind) · [排序与验收代码](docs/app/mine-core.js)
 
-[![同一骑行者三个连续帧的真实分割结果，点击查看演示](docs/badcase/replay.gif)](docs/badcase/demo.mp4)
+</details>
 
-[观看 2 分 44 秒实测演示](docs/badcase/demo.mp4) · [27 张功能图解](docs/badcase/README.md) · [真实 PDF 报告](docs/badcase/examples/semantic-kitti-impact.pdf) · [安装与操作](#快速开始)
+### 模型恢复识别前，自车已经行驶了多远？
 
-| 评测覆盖 | 时序事件去重 | 持续语义失效 | 跨模型共享失效 |
-| :---: | :---: | :---: | :---: |
-| **16,066 帧** · **15.54 亿点** | **69.2%** 复核条目减少 | **937** 个持续片段 | **109** 段近距行人全漏 |
-| 3 套数据集 / 11 份预测归档 | 19,311 → 5,944 | 25,446 个低召回片段筛出 | 5 组预测 / 42 个场景 |
+在 [nuScenes 全量分析](https://chunecnu.github.io/DriveAgent-3D/#scan/nuscenes) 中选择 **驾驶影响 → 按响应距离复核**，打开 `scene-0795` 的卡车。第 28–31 帧每帧只有 1–6 个卡车点，全部漏分。第 32 帧点数升到 36，模型全部命中。
 
-## 真实案例 · 五组模型，连续 18 帧同时漏分一名行人
+[![从第 28 帧算起，自车行驶 25.65 米时进入恢复段，到第 34 帧连续三帧满足条件。](docs/badcase/figures/29-recovery.png)](docs/badcase/figures/33-driving.png)
 
-nuScenes 验证集 `scene-0931` 第 9–26 帧，自车与行人的水平距离从 **43.6 m 缩短至 14.3 m**。LitePT-S、SPVCNN 与 PTv3 的五份已有预测均未识别任何行人真值点，连续约 **8.35 秒召回率为 0%**。126 个关联真值点全部被预测为人造物或植被。
+**恢复起点和确认时刻相差两帧。** 系统要求连续 3 帧召回率严格超过 50%，确认后回记首帧。25.65 米是这段时间内自车的累计行程。结合[原始鸟瞰图与轨迹](docs/badcase/figures/33-driving.png)可见这辆车在路径带外，不能据此推断碰撞风险。[驾驶影响的计算方法](docs/diagnostics.md#response)
 
-![五组模型逐帧召回率与自车相对距离。](docs/badcase/figures/24-shared-failure.png)
+### 哪些漏分在换模型后仍然存在？
 
-将专项检索扩展到全部已有 nuScenes 验证归档，在 30 m 内找到 109 个五模型共同连续至少 3 帧完全漏分且全部分入环境的片段，涉及 **96 / 1,475 个关联行人实例、42 个场景**。上例为完整时间窗，第 15–26 帧处于 30 m 内。跨归档统计由独立脚本复核。每个结论可以回溯到明确的模型、场景、帧号及原始点索引。[完整证据与复现方法](docs/badcase/shared-failures.md)
+[打开五组模型的同一帧](https://chunecnu.github.io/DriveAgent-3D/#review/compare)。在 `scene-0931` 第 9–26 帧，自车与行人的水平距离从 43.6 米缩短到 14.3 米。**连续 18 帧、8.35 秒**，五份预测都将这名行人的 126 个关联真值点分成了人造物或植被。
 
-## 感知评测与 Bad Case 挖掘
+[![五组预测在 18 帧内都未命中行人，目标距离逐帧缩短。](docs/badcase/figures/24-shared-failure.png)](https://chunecnu.github.io/DriveAgent-3D/#review/compare)
 
-| 能力 | 工程应用 |
-| --- | --- |
-| 多维分组与混淆分析 | 按距离、方位、点云密度、类别及帧段定位指标掩盖的局部退化，从统计直接下钻到错误点。 |
-| 16 类诊断 + 1 项事件条件 | 连续漏分、闪烁、类别跳变、边界误分等，多规则命中按同一目标和重叠时段归并，定位最差帧。 |
-| 动态目标专项评测 | 自车位姿补偿、轨迹关联、距离 × 速度 × 点数、横穿/接近候选、疑似遮挡与识别恢复延迟。 |
-| 动静态错分影响分析 | 区分参与者分入环境、环境误报为参与者、参与者内部混淆及静态设施与路面误判，结合前方距离、接近速度和持续性确定复核优先级。 |
-| Agent 与自动化报告 | 将自然语言转换为结构化工具调用，完成全量筛查、专题定位、逐点证据检查、案例保存和 PDF/HTML/CSV/JSON 等导出。 |
-| 联合感知可视化 | 多场景流式回放、相机与 BEV 联动、3D 检测框按类别筛选、检测分割联合模型结果展示。 |
+将条件收紧到 **30 米内、连续至少 3 帧、五组预测均全漏且全部分入环境**，共找到 **42 个场景、96 名关联行人、109 个片段**。上例只有第 15–26 帧落在 30 米内。[逐帧证据与复算](docs/badcase/shared-failures.md)
 
-### 诊断规则与事件去重
+## 导出带点云证据的诊断报告
 
-![16 类基础规则和 1 项可选事件条件。](docs/badcase/figures/04-rule-map.png)
+在「诊断报告」或联合诊断的「图文报告」中保留筛选条件、统计图、代表帧和验证建议。导出独立 HTML 或打印为 PDF，批量复核可另存 CSV、JSON。
 
-![三套归档行人案例去重：19,311 个诊断片段归并为 5,944 个事件。](docs/badcase/figures/05-events.png)
+[![错分影响报告样例，摘要和真实点云证据页。](docs/badcase/figures/26-impact-report.png)](https://chunecnu.github.io/DriveAgent-3D/badcase/examples/semantic-kitti-impact.pdf)
 
-默认事件分析采用 11 类实例规则，另可选择 BC-17「任一漏分点」。SemanticKITTI 08 的行人专项将 **1,418 个片段归并为 138 个事件**，覆盖全序列 98.2% 的行人漏分点。69.2% 是三套数据集归并后的复核条目减少比例。
+[SemanticKITTI 报告](https://chunecnu.github.io/DriveAgent-3D/badcase/examples/semantic-kitti-impact.pdf)　·　[nuScenes 报告](https://chunecnu.github.io/DriveAgent-3D/badcase/examples/nuscenes-impact.pdf)　·　[功能图册与操作实录](docs/badcase/README.md)　·　[2 分 44 秒演示](https://chunecnu.github.io/DriveAgent-3D/badcase/demo.mp4)
 
-### 动态交通参与者与时序稳定性
+## 数据覆盖与功能入口
 
-在 SemanticKITTI 序列 08，骑行者 #35 距自车仅 6.55 m，695 个真值点中有 683 个被误判为摩托车骑手。当前帧召回率仅 1.73%，约 0.104 秒后恢复到 100%。
+公开网页可直接分析 **nuScenes 和 SemanticKITTI 的 10,090 帧**。使用自己的 [Waymo 归档](https://chunecnu.github.io/DriveAgent-3D/#scan/waymo-play)可在浏览器内回放，并加入[三库对照](https://chunecnu.github.io/DriveAgent-3D/#scan/compare)。完整 Waymo 归档不随站点分发。
 
-![三帧点云及召回率对照。](docs/badcase/figures/01-three-scans.png)
-
-![原始 BEV 背景、相对轨迹与不同帧的识别结果。](docs/badcase/figures/20-trail.png)
-
-进一步分析距离与速度、横穿/接近等轨迹线索，以及点数恢复后模型何时稳定命中。[动态目标分析说明](docs/segmentation-audit.md#动态目标分析)
-
-### 动静态错分与驾驶场景优先级
-
-把行人判为建筑或汽车判为道路，可能导致下游丢失交通参与者语义。自行车骑手与摩托车骑手的混淆可能仍保留交通参与者信息。平台按语义方向和置信的空间、时序条件安排复核顺序，同时纳入环境误报、固定设施误判与可通行区域混淆。
-
-![从 25,446 个低召回片段筛出 937 个持续语义失效片段。](docs/badcase/figures/25-impact-mining.png)
-
-| 数据集 | 低召回片段 | 持续语义失效 |
-| --- | ---: | ---: |
-| nuScenes | 12,596 | 179 |
-| SemanticKITTI | 2,642 | 148 |
-| Waymo | 10,208 | 610 |
-| 合计 | **25,446** | **937** |
-
-此处统计三份 RangeProto 归档中的交通参与者。持续失效要求连续 ≥0.5 秒、每帧 ≥10 个真值点且过半误判为环境。最高优先候选还要满足前方带、自车直行及可靠接近速度条件。四级复核规则是工程筛查口径，需要结合规划回放验证实际风险。[分级定义与统计说明](docs/impact.md#分级依据与边界)
-
-### 从自然语言分析到可交付报告
-
-> 分析当前模型在整个验证集上的错分影响，挖掘最值得复核的持续失效专题，打开代表帧并生成完整图文报告。
-
-![实际执行的 Agent 工具调用及点云证据。](docs/badcase/figures/15-mining.png)
-
-统计由本地工具根据当前预测和真值计算。报告自动生成多维数据图表、真实点云证据、可能原因的排查线索、诊断建议和可跳转目录。更换模型或评测范围时重新计算结果。
-
-![实际导出的错分影响报告摘要与证据页。](docs/badcase/figures/26-impact-report.png)
-
-[下载完整 8 页报告 PDF](docs/badcase/examples/semantic-kitti-impact.pdf) · [导出及新模型接入](docs/impact.md)
-
-## 全量评测覆盖
-
-![三大数据集真实评测规模。](docs/badcase/figures/03-scope.png)
-
-| 数据集 | 类别数 | 有效帧 | 有效点 | 归档 |
+| 分割评测 | 类别 | 验证帧 | 有效点 | 预测归档 |
 | --- | ---: | ---: | ---: | ---: |
-| nuScenes | 16 | 6,019 | 150,248,550 | 5 |
-| SemanticKITTI | 19 | 4,071 | 476,757,723 | 4 |
+| [nuScenes](https://chunecnu.github.io/DriveAgent-3D/#scan/nuscenes) | 16 | 6,019 | 150,248,550 | 5 |
+| [SemanticKITTI 08](https://chunecnu.github.io/DriveAgent-3D/#scan/semantickitti) | 19 | 4,071 | 476,757,723 | 4 |
 | Waymo | 22 | 5,976 | 926,724,015 | 2 |
-| 合计 | | **16,066** | **1,553,730,288** | **11** |
+| **合计** | | **16,066** | **1,553,730,288** | **11** |
 
-统计每个数据集的验证范围一次，11 份归档分别计分。SemanticKITTI 使用原生实例 ID，nuScenes 使用唯一标注框内同类点，Waymo 使用聚类与位姿估计关联。
+每帧只计一次，模型分开评测。联合诊断使用 nuScenes 6,019 帧配对预测。在线站点读取已有结果，无需连接本地 GPU。Agent 使用共享额度，点云复核、统计和报告可独立使用。
+
+<details>
+<summary><b>按任务查找功能</b>　分组统计、轨迹、长尾、规则、回放与新模型接入</summary>
+
+| 任务 | 从这里开始 |
+| --- | --- |
+| 查距离、速度和稀疏程度的影响 | [全量分析](docs/full-analysis.md) → 错误分布、采样分析。点选距离 × 实例点数分组，对照错分方向、观测量和区间估计。 |
+| 判断哪些样本值得再采 | [能力边界](docs/diagnostics.md)按场景或连续帧块重采样。对比不同点数门槛下新增和移出的目标，再看联合诊断的「长尾组合」。 |
+| 分清瞬时波动与持续失效 | [骑行者三帧回放](https://chunecnu.github.io/DriveAgent-3D/#review/rider) · [横穿候选](https://chunecnu.github.io/DriveAgent-3D/#review/crossing) · [车辆接近](https://chunecnu.github.io/DriveAgent-3D/#review/approach) · [疑似遮挡后恢复](https://chunecnu.github.io/DriveAgent-3D/#review/recovery) |
+| 查看规则与去重细节 | [16 类基础规则与 1 项可选条件](docs/badcase/figures/04-rule-map.png)。默认采用 11 个实例级规则。同一实例只合并重叠时段，相邻且无交集的片段保留。 |
+| 复核误判对驾驶的影响 | [分级依据](docs/impact.md#分级依据与边界)结合错分方向、目标位置、接近速度与持续性确定复核顺序。[驾驶路径](docs/diagnostics.md)可检查自车与目标经过同一位置的时间差。 |
+| 切换场景和感知图层 | [点云分割](https://chunecnu.github.io/DriveAgent-3D/#workbench/seg) · [检测与分割](https://chunecnu.github.io/DriveAgent-3D/#workbench/joint) · [目标跟踪](https://chunecnu.github.io/DriveAgent-3D/#workbench/track) · [占用预测](https://chunecnu.github.io/DriveAgent-3D/#workbench/occ) |
+| 接入自己的预测 | [分割索引与归档](docs/segmentation-audit.md) · [错分影响与报告](docs/impact.md) · [公开站功能范围与部署](deploy/edge/README.md) |
+
+</details>
+
+<a id="环境与验收"></a>
 
 ## 快速开始
 
@@ -146,19 +150,30 @@ cp .env.example .env
 
 打开浏览器选择数据集与「分割评测」，进入总览、分组统计、错分影响、动态目标分析、事件分析、错误案例或案例库。模型推理的附加环境和其他感知任务见[完整工作台说明](docs/workbench.md)。第三方占用与跟踪功能按需初始化子模块。
 
-## 环境与验收
+<details>
+<summary><b>复现检查</b>　验证公开归档与本机索引</summary>
 
-- **234 项自动化回归测试**通过（2026-12-18）。
-- 11 份归档的错分专题统计均完成对账，验证中英文 PDF/HTML 共 44 份及明细导出。
-- [代码与评测核查记录](docs/quality-review.md) · [评测与数据接入](docs/segmentation-audit.md) · [中文手册](docs/user_guide.md) · [English guide](docs/user_guide.en.md)
+在仓库根目录使用 Node.js 24 读取公开归档。以下检查不发送付费对话请求。
+
+```bash
+node tests/check_public_archive.mjs
+node tests/check_full_scan.mjs
+node tests/check_joint_review.mjs
+node tests/check_advanced.mjs
+node tests/check_agent_context.mjs
+```
+
+安装 Python 依赖后运行单元测试。最后一条命令还需要配置本地数据与索引。
 
 ```bash
 .venv/bin/python -B -m unittest discover -s tests
 .venv/bin/python -B -m tools.check_archive --samples 9
 ```
 
-第二个命令需要已配置的本地数据与索引。仓库提供源码、配置模板、演示材料和已核验统计，数据集、逐点预测、模型权重与运行配置需在本地准备。
+[代码与评测核查记录](docs/quality-review.md) · [中文手册](docs/user_guide.md) · [English guide](docs/user_guide.en.md)
 
-点云示例根据 [SemanticKITTI · Behley 等](https://semantic-kitti.org/dataset) 和 [KITTI · Geiger 等](https://www.cvlibs.net/datasets/kitti/) 序列 08 重绘，标色与诊断来自本项目。数据衍生展示遵循原数据许可 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)。
+</details>
 
-其他数据集仅展示汇总统计。[nuScenes · Motional / Caesar 等](https://www.nuscenes.org/terms-of-use) · [Waymo Open Dataset · Waymo LLC](https://waymo.com/open/)。
+## 数据来源
+
+分割点云示例和诊断标色基于 [nuScenes · Motional / Caesar 等](https://www.nuscenes.org/terms-of-use)、[SemanticKITTI · Behley 等](https://semantic-kitti.org/dataset) 和 [KITTI · Geiger 等](https://www.cvlibs.net/datasets/kitti/)。请遵守相应数据条款及 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)。[Waymo Open Dataset · Waymo LLC](https://waymo.com/open/) 的完整数据需自行取得。

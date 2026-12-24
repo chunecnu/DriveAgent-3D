@@ -2,7 +2,9 @@
 
 [交互式复核](https://chunecnu.github.io/DriveAgent-3D/) · [平台讲解](diagnosis.mp4) · [连续操作](live.mp4) · [五份预测交叉核验](shared-failures.md)
 
-公开站展示固定归档的交互回放、复算结果和真实工作台录像。实时自然语言分析和新模型评测需要部署 [Python 工作台](../../README.md#快速开始)，并接入对应的验证数据。公开演示不要求 API 密钥。
+[公开站](https://chunecnu.github.io/DriveAgent-3D/)可直接回放已有预测、复算指标并向 Agent 提问。统计和可视化在浏览器执行，云端对话受共享额度限制。新模型的完整评测归档需在 [Python 工作台](../../README.md#快速开始)接入。下方的快捷命令和工具实现对应本地版。
+
+网页复现入口　[检测、分割与跟踪](../diagnostics.md#trace) · [驾驶影响](../diagnostics.md#response) · [无标注挖掘与验收](../diagnostics.md#blind) · [按画面帧号追问](../app/frame-focus.js)
 
 ## 统计口径
 
