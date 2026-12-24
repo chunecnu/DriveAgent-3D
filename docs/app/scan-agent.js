@@ -48,6 +48,30 @@ export function planInput(state,p){
  if(Object.keys(changes).length)cfg.road=settings({...cfg.road,...changes});
  return {key,mi,multi,config:cfg};
 }
+// Standalone requests for aggregate metrics do not require any local rows,
+// previous turns, selected frames or model-by-class breakdowns.
+function totalsTopic(s,text){
+ if(!s.local||s.multi||s.ds!=='waymo'||s.frameData||s.current?.mine?.external)return null;
+ if(/(分别按|按类|分组|分档|每类|各类|车型|各场景|哪个|哪类|第\s*[一二三四五六七八九十\d]|这段|这一段|前一|下一|当前帧|上次|刚才|上一|对比|比较|打开|跳转|清单|报告|导出|group by|per class|previous|next|open|case|breakdown)/i.test(text))return null;
+ if(s.tab==='mine'&&s.current?.mine?.test&&/随机|峰值命中|整段命中|命中率|random|hit rate/i.test(text))return 'mine';
+ if(s.tab==='response'&&/中位|分位|p\s*(?:50|90)|median|percentile/i.test(text)&&
+    !/匀速|接近|横向|时延|延迟|时间差|带内|速度|投影|delay|speed|radius|velocity/i.test(text))return 'response';
+ return null;
+}
+function totalsContext(s,topic){
+ return {mode:'single',dataset:s.ds,tab:topic,model:s.current.model,
+  ...(topic==='mine'?{mine:{validated:true,budget:s.current.mine.budget}}:
+    {experiment:subset(s.current.response.opts,['seconds','width'])})};
+}
+function totalsFacts(topic,e){
+ if(topic==='mine'&&e.validation&&!e.current&&!e.view)return {
+  validation:subset(e.validation,['n','hits','exact','random']),
+  note:'已揭盲。n 为预算内入选段数，hits 为整段命中数，exact 为推荐峰值同帧同类命中数，random 为同预算随机整段命中率均值（%）。'};
+ if(topic==='response'&&e.response&&!e.case&&!e.opened)return {
+  response:{counts:subset(e.response.counts,['response','pending']),...subset(e.response,['median','p90'])},
+  note:'response 为已确认恢复段数，pending 为未确认段数。自车行程分位数单位为米，只统计已确认段，未确认段不补零。',recoveryRule};
+ throw Error('本次仅请求汇总，未发送案例或明细。请确认当前统计页与筛选条件。');
+}
 function context(state){
  const {ds,multi,current:s,frameData:v,result:r}=state,m=state.manifest(ds);
  if(multi)return {mode:'multi',available:state.available,commonClasses:Object.keys(equivalents),category:r.cls,
@@ -169,7 +193,8 @@ export function connect(read,ops){
   ops.pause();active=true;$('ssend').disabled=true;$('squestion').value='';
   const initial=read(),session=serial;
   const priorView=initial.tab==='mine'?initial.current?.mine?.view:null;
-  const body={workspace:'scan',question,context:JSON.stringify(context(initial)),history:JSON.stringify(memory.slice(-2))};
+  const topic=totalsTopic(initial,question);
+  const body={workspace:'scan',question,context:JSON.stringify(topic?totalsContext(initial,topic):context(initial)),history:JSON.stringify(topic?[]:memory.slice(-2))};
   line(question,'squestion');
   const reply=line('① 正在解析数据集、类别与筛选条件…');
   try{
@@ -255,9 +280,14 @@ export function connect(read,ops){
       ['response','pending','closePass','inBand','forecast'].includes(evidence.list))evidence.recoveryRule=recoveryRule;
    if(p.action==='report')evidence.report='将按本次筛查生成可导出的诊断报告';
    if(session!==serial)return;
+   if(topic){
+    if(state.ds!==initial.ds||state.tab!==topic||state.multi||!state.local||state.current.model!==initial.current.model)
+     throw Error('已切换范围，未发送汇总。请在新范围重新提问。');
+    evidence=totalsFacts(topic,evidence);
+   }
    const token=state.rev;
    reply.textContent='③ 正在根据本轮证据撰写分析…';
-   const {text,model}=await post({...body,phase:'answer',evidence:packFacts(evidence),context:JSON.stringify(context(state))});
+   const {text,model}=await post({...body,phase:'answer',evidence:packFacts(evidence),context:JSON.stringify(topic?totalsContext(state,topic):context(state))});
    if(session!==serial)return;
    const changed=token!==read().rev;
    // The mining 'current' record is the ranked peak, not necessarily the displayed scan.

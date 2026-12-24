@@ -148,10 +148,22 @@ module.exports=async({p,base,wait,live,snap,errors,download,out,pack,report})=>{
  await shot('kitti','#sout .sblock:nth-child(2)');
  if(pack&&process.env.SCAN_SIGNALS&&!live){
   await p.setInputFiles('#slocal',pack);await until('#sscope','5,976');await wait();
-  await tab('response');await until('#sout','稳定恢复');await tab('mine');
+  await tab('response');await until('#sout','稳定恢复');
+  if(ask){
+   const a=await ask('只报恢复段数与行程中位数和 P90。',{action:'response'});
+   assert.deepEqual(Object.keys(a.response).sort(),['counts','median','p90']);
+   assert.deepEqual(Object.keys(a.response.counts).sort(),['pending','response']);
+   assert.ok(a.response.counts.pending+a.response.counts.response>0);
+   assert.ok(a.response.median>=0&&a.response.p90>=a.response.median);
+  }
+  await tab('mine');
   await p.setInputFiles('#mcache',process.env.SCAN_SIGNALS);await p.waitForSelector('#mcanvas[data-ready]');
   await p.click('#mvalidate');await until('#sout','随机抽样均值');
   await shot('waymo','#sout .sblock:nth-child(2)');
+  const summary=await ask('整段和峰值命中率如何，和随机均值差多少？',{action:'mine'});
+  assert.deepEqual(Object.keys(summary.validation).sort(),['exact','hits','n','random']);
+  assert.ok(summary.validation.exact<=summary.validation.hits&&summary.validation.hits<=summary.validation.n);
+  assert.deepEqual(Object.keys(summary).sort(),['note','validation']);
   const r=await ask('解释盲选验收结果。',{action:'mine'});
   assert.ok(r.validation.exact<=r.validation.hits&&r.validation.n===100);assert.ok(!r.current&&!r.view&&!r.peaks&&r.viewFrame==null);
   if(process.env.SCAN_DIRECT==='1'){
