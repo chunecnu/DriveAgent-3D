@@ -15,8 +15,9 @@ module.exports=async({p,base,wait,live,snap,errors,download,out,pack,report})=>{
  await p.goto(base+'#scan/joint');await until('#jbody','158,253');await jt();await until('#jbody','35,626');
  await shot('branch','#jbody section:nth-child(1)');await shot('sweep','#jbody section:nth-child(2)');
  await shot('center','#jbody section:nth-child(3)');await snap('trace');
- if(!live){
-  const ask=await require('./agent_replay.cjs')(p,'joint');
+ const jointAsk=live?null:await require('./agent_replay.cjs')(p,'joint');
+ if(jointAsk){
+  const ask=jointAsk;
   const result=await ask('只校正中心能修复多少对，损失多少对？',{action:'trace',gate:5});
   const z=result.diagnostic;assert.equal(z.counter.restored,145);assert.equal(z.counter.lost,119);
   assert.equal(z.retained+z.noBox,z.weak);
@@ -29,8 +30,26 @@ module.exports=async({p,base,wait,live,snap,errors,download,out,pack,report})=>{
  for(const key of ['covered','unseen','soft','broken','isolated']){
   await p.click('[data-jtopic="'+key+'"]');await p.waitForSelector('.jpics');
   assert.equal(await p.inputValue('#jtopic'),key);if(key==='covered'||key==='isolated')await shot(key,'.jcase');
+  if(jointAsk&&['covered','isolated'].includes(key)){
+   const truck=key==='covered';
+   const pair=await jointAsk('比较当前目标的两版命中，回看前一帧，在线ID是否变化？',{action:'frame',relative:-1});
+   const a=pair.origin,b=pair.selected;
+   assert.equal(a.uid,b.uid);assert.equal(a.n,b.n+1);
+   assert.deepEqual([b.models[1].id,a.models[1].id],truck?[34,34]:[8,6]);
+   assert.ok(b.models[1].hit&&a.models[1].hit);
+   assert.equal(a.multiMinusSingle,truck?-2144:-2);
+   assert.deepEqual(a.models[1].topError,truck?['car',2732]:['driveable_surface',29]);
+   assert.deepEqual(b.series.find(f=>f.n===a.n).tp,a.models.map(m=>m.tp));
+   if(!truck)assert.equal(a.neighbor,.7141);
+   const back=await jointAsk('再回到下一帧',{action:'frame',relative:1});
+   assert.equal(back.selected.n,a.n);assert.equal(back.origin.n,b.n);
+   assert.deepEqual(back.selected.models.map(m=>m.tp),a.models.map(m=>m.tp));
+  }
   await jt();await p.waitForSelector('[data-jtopic="covered"]');
  }
+ // A tab click during a fast reset must not invalidate the new worker revision.
+ await p.click('#jclear');await jt();await until('#jbody','35,626');
+ assert.doesNotMatch(await p.innerText('#jstatus'),/条件已变/);
  await p.goto(base+'#scan/nuscenes');await wait();await tab('response');await until('#sout','2,111');
  await shot('drive','#sout .sblock:nth-child(1)');await shot('approach','#sout .sblock:nth-child(2)');
  await snap('response');
@@ -49,6 +68,17 @@ module.exports=async({p,base,wait,live,snap,errors,download,out,pack,report})=>{
  await p.locator('button[data-seek="34"]').first().click();await until('#sdetail','scene-0795 / 34');await p.waitForFunction(()=>document.querySelector('#squality')?.innerText.includes('点'));await shot('recover','#sdetail');await shot('points','#sdetail .sviewer');
  await tab('response');await p.click('[data-queue="forecast"]');await until('#sdetail','DCA');
  await shot('ttc','#sdetail .rnote');
+ if(ask){
+  const data=await ask('当前窗口的实驶和匀速分母是什么？当前这段的进入时间？',{action:'response'});
+  assert.deepEqual([data.response.eligible,data.response.velocities],[9561,5504]);
+  assert.equal(data.response.opts.entryRadiusMeters,2);assert.ok(!('cut' in data.response.opts));
+  assert.equal(data.current.frame,24);assert.equal(data.case.response.anchor,24);
+  assert.equal(data.case.response.forecast.dca.toFixed(2),'1.72');
+  assert.equal(data.case.response.forecast.ttc.toFixed(2),'1.45');
+  assert.equal(data.case.response.observedMin.toFixed(2),'2.80');
+  assert.ok(!data.example);
+  await until('#sdetail','1.72');
+ }
  await tab('mine');await p.click('#mmine');await until('#sout','1,404');
  await p.waitForSelector('#mcanvas[data-ready]');await shot('blind','#sout .sblock:nth-child(3)');
  await shot('toolbar','#sout .sblock:nth-child(1)');
@@ -58,6 +88,9 @@ module.exports=async({p,base,wait,live,snap,errors,download,out,pack,report})=>{
   assert.equal(r.validation,null);assert.equal(r.selected,100);
   const after=await ask('切到候选下一帧。',{action:'frame',relative:1});
   assert.equal(after.view.frame,33);assert.equal(after.current.frame,32);assert.equal(after.validation,null);assert.ok(!('evaluation' in after.view));
+  const same=await ask('第一段入选原因，区分推荐帧与已选帧',{action:'mine',rank:1});
+  assert.equal(same.view.frame,33);assert.equal(same.current.frame,32);
+  assert.ok(!same.view.evaluation);
   await ask('回峰值帧',{action:'mine',frame:32});
   const v=await ask('现在揭盲验收。',{action:'mine',validate:true});
   assert.equal(v.validation.hits,77);assert.equal(v.validation.exact,43);
@@ -111,7 +144,7 @@ module.exports=async({p,base,wait,live,snap,errors,download,out,pack,report})=>{
   await p.click('#mvalidate');await until('#sout','随机抽样均值');
   await shot('waymo','#sout .sblock:nth-child(2)');
   const r=await ask('解释盲选验收结果。',{action:'mine'});
-  assert.ok(r.validation.exact<=r.validation.hits&&r.validation.n===100);assert.equal(r.current.scene,undefined);
+  assert.ok(r.validation.exact<=r.validation.hits&&r.validation.n===100);assert.ok(!r.current&&!r.view&&!r.peaks&&r.viewFrame==null);
   if(process.env.SCAN_DIRECT==='1'){
    const expected=await p.innerText('#sout .sblock:nth-child(4)');
    await p.click('#mdirect');

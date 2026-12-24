@@ -162,7 +162,8 @@ export function details(db,s,e,frame=null){
   if(j<0||!pass(r[1],s.q.lo,s.q.hi,true))continue;
   const o=r[4][j],a=score(o,0),b=score(o,1);
   series.push({f,n:r[1],j,gt:o[3],a:a.id,b:b.id,old:o[6]?.[8][0]||0,high:o[6]?.[8][1]||0,
-   r0:pct(a.tp,o[3]),r1:pct(b.tp,o[3]),pair:o[14]});
+   r0:pct(a.tp,o[3]),r1:pct(b.tp,o[3]),pair:o[14],
+   scores:[o[6]?.[0]??null,o[7]?.[0]??null],tp:[a.tp,b.tp],neighbor:o[9]===999?null:o[9]});
  }
  const part=series.find(r=>r.f===index);
  if(!part)throw Error('该帧没有同一目标观测，或超出所选帧段。');

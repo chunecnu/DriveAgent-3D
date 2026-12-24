@@ -1,4 +1,4 @@
-import {minePage} from './mine-view.js?v=122453';
+import {minePage} from './mine-view.js?v=122454';
 import {esc,table} from './report.js?v=122407';
 import {names,fmt,short,pc} from './archive.js?v=122306';
 import {camera} from './cloud.js?v=122407';

@@ -4,7 +4,7 @@ import {points} from './cloud.js?v=122407';
 import {options,download} from './scan-view.js?v=122451';
 import {hint,btn,block} from './scan-charts.js?v=122451';
 import {esc,table} from './report.js?v=122407';
-import {topics,auditText} from './joint-core.js?v=122451';
+import {topics,auditText} from './joint-core.js?v=122454';
 import {headline,summaryView,association,tails,jpaint,frameText} from './joint-view.js?v=122407';
 import {resolvedFrame,attachEvidence} from './frame-focus.js?v=122408';
 import {post} from './talk.js?v=122407';
@@ -15,10 +15,29 @@ const choices={v:{0:'单帧输入',1:'多帧输入'},order:{risk:'优先复核',
 const select=(id,data,value)=>'<select aria-label="'+id+'" id="'+id+'">'+options(data,value)+'</select>';
 const cases=[['近邻换号 · 0524','scene-0524','f9c646dc',34],['恢复关联 · 0559','scene-0559','509727ab',3]];
 const settings=q=>Object.fromEntries(Object.entries(q).filter(([,v])=>v!==''&&v!=null));
+// Ground truth identity stays fixed while predicted track IDs can change.
+export function addFramePair(e,before,after){
+ if(!before?.models||!after?.models||before.n===after.n)return;
+ if(before.scene!==after.scene||before.uid!==after.uid||before.category!==after.category)
+  throw Error('目标已变化，请重新选择同一实例。');
+ const {scene,n,category,uid,gt,neighbor}=before;
+ const models=before.models.map(({score,hit,id,ids,tp,predictions})=>({
+  score,hit,id,ids,tp,topError:predictions.find(([name])=>name!==category)||null
+ }));
+ e.origin={scene,n,category,uid,gt,neighbor,models,multiMinusSingle:gt?models[1].tp-models[0].tp:null};
+ e.frameRule='selected 是切换后的当前帧。origin 是提问时的原帧，保留原帧问到的单帧和多帧差异、错分类别。两帧均须逐帧核实检出与 ID。models[1].id 为多帧在线，0 表示无 ID，hit 为分数过线。按时间先后报变化，neighbor 是最近同类距离米，不能证明换号原因。';
+}
+function pairLine(v){
+ const [a,b]=v.models,delta=v.multiMinusSingle;
+ return '切换前第 '+v.n+' 帧　·　单帧 '+a.tp+' / '+v.gt+'　·　多帧 '+b.tp+' / '+v.gt+
+  (delta?'（'+(delta>0?'多':'少')+Math.abs(delta)+' 点）':'')+
+  (b.topError?'　·　主要错为 '+b.topError[0]+' '+b.topError[1]+' 点':'')+
+  '　·　多帧'+(b.hit?'检出':'未检出')+'，在线 ID '+(b.id||'—');
+}
 export function jointPage(root,lang=()=>{}){
  const $=id=>root.querySelector('#'+id);
  let worker,serial=0,work=new Map(),job=0,turn=0,meta,archive,s,selection,drawn,observer,mode='diff',wide=false;
- let tab='summary',rare=false,asking=false,history=[],timer,playing=false;
+ let rerunning=null,tab='summary',rare=false,asking=false,history=[],timer,playing=false;
  const busy=(label='')=>{if($('jstatus'))$('jstatus').textContent=label};
  function fail(e){busy(e.message||'载入失败，请重试。');stop()}
  function call(p){
@@ -30,7 +49,7 @@ export function jointPage(root,lang=()=>{}){
   if($('jplay'))$('jplay').textContent='播放';
  }
  function pause(){
-  job++;turn++;stop();observer?.disconnect();worker?.terminate();worker=null;meta=null;s=null;
+  job++;turn++;rerunning=null;stop();observer?.disconnect();worker?.terminate();worker=null;meta=null;s=null;
   selection=null;drawn=null;history=[];asking=false;
   for(const v of work.values())v.reject(Error('已切换页面'));work.clear();root.replaceChildren();
  }
@@ -75,9 +94,17 @@ export function jointPage(root,lang=()=>{}){
  }
  async function run(q,target='summary',pick={}){
   const id=++job;resetPaint();busy('按帧核对检测、语义和跟踪记录…');
-  const next=await call({kind:'run',q:settings(q)});
-  if(id!==job)return;
-  s=next;selection=null;rare=false;controls();return show(target,pick);
+  // An old tab/case click must not supersede a worker run and leave a stale revision.
+  rerunning=id;
+  const panels=[$('jbody'),$('jnav'),$('jagent')];
+  for(const el of panels)el.inert=true;
+  try{
+   const next=await call({kind:'run',q:settings(q)});
+   if(id!==job)return;
+   s=next;selection=null;rare=false;controls();return await show(target,pick);
+  }finally{
+   if(rerunning===id){rerunning=null;for(const el of panels)el.inert=false}
+  }
  }
  function listBar(){
   const counts=Object.fromEntries(Object.entries(topics).map(([k,n])=>[k,n+'　'+fmt(s.counts[k])]));
@@ -197,7 +224,7 @@ function line(t,self=false){
  }
  const snap=()=>({q:{...s.q,scenes:s.q.scenes?.slice(0,10),selectedScenes:s.q.scenes?.length},tab,focus:s.focus?'多帧':'单帧',categoryNames:meta.classes,current:selection?{scene:selection.d.scene,n:selection.d.n,uid:selection.d.uid,category:selection.d.category}:null});
  async function ask(question){
-  if(!question.trim()||asking||!s)return;
+  if(!question.trim()||asking||!s||rerunning)return;
   asking=true;stop();const session=++turn;
   const prev=job,initialFrame=selection?.d;
   $('jsend').disabled=true;$('jprompt').value='';line(question,true);
@@ -233,16 +260,27 @@ function line(t,self=false){
    const key=job,d=selection?.d;
    const evidence={scope:snap(),frameCount:s.nframes,scenes:s.scenes,metrics:s.overall,counts:s.counts,
     frozen:s.pair,buckets:s.buckets,tail:s.tails.slice(0,4),history:s.history,methods:auditText,
-    fullValidationOnly:meta.reports,selected:d?{...d,series:d.series.filter(o=>Math.abs(o.n-d.n)<=3),columns:'模型0单帧，1多帧。ids顺序单帧旧版/高分V2/双阈值V2，多帧在线/确认。series r0/r1为单帧和多帧召回百分数，old/high/a/b分别旧版/高分/双阈值/多帧在线。association为汽车配对旧版/高分/双阈值是否换号。'}:null};
+    fullValidationOnly:meta.reports,selected:d?{...d,series:d.series.filter(o=>Math.abs(o.n-d.n)<=3),columns:'模型0单帧，1多帧。ids顺序单帧旧版/高分V2/双阈值V2，多帧在线/确认。series r0/r1为单帧和多帧召回百分数，scores、tp分别为两版得分与命中数，neighbor为同类距离米，old/high/a/b分别旧版/高分/双阈值/多帧在线。association为汽车配对旧版/高分/双阈值是否换号。'}:null};
    if(p.action==='trace'||p.action==='report'){
     evidence.diagnostic={...s.trace,counter:s.trace.counter?{...s.trace.counter,examples:s.trace.counter.examples.slice(0,2),lossExamples:s.trace.counter.lossExamples.slice(0,2)}:null};
     evidence.rule='threshold 固定配对分数试验不含低分误报。counter 是独立相邻帧贪心关联，runs 顺序为预测、仅校正中心、完整真值，分母 common。examples 为恢复，lossExamples 为损失。distance 表示三组同车帧间位移米。values 中 1 正确，0 未连，-1 错连。不是原跟踪器指标。';
    }
-   if(p.action==='frame')evidence.resolvedFrame=resolvedFrame(initialFrame,d,p);
+   if(p.action==='frame'){
+    evidence.resolvedFrame=resolvedFrame(initialFrame,d,p);
+    // Use the pre-seek snapshot, not the row used to rank the case or a previous chat turn.
+    addFramePair(evidence,initialFrame,d);
+    // Current-frame requests need local evidence, not unrelated tables or training hashes.
+    for(const name of ['buckets','tail','fullValidationOnly','history'])delete evidence[name];
+   }
    reply.textContent='③ 正在根据工具返回的实测结果撰写回答…';
    const {text}=await post({...payload,phase:'answer',context:JSON.stringify(snap()),evidence:JSON.stringify(evidence)});
    if(session!==turn)return;
    reply.textContent=(key===job?'':'界面已切换，下文对应提问时的范围。\n')+attachEvidence(reply,evidence,text.replaceAll('**',''));
+   if(evidence.origin){
+    const row=document.createElement('div');
+    row.className='dframefacts';row.textContent=pairLine(evidence.origin);
+    reply.before(row);
+   }
    const details=document.createElement('details');details.innerHTML='<summary>核对条件与返回证据</summary><pre></pre>';
    details.lastChild.textContent=JSON.stringify({plan:p,evidence},null,2);$('jlog').append(details);
    if(key===job){
@@ -325,7 +363,7 @@ function line(t,self=false){
   const id=++job;
   root.innerHTML='<div class="sblock"><h2>联合诊断 · nuScenes</h2><p id="jstatus">正在载入两套预测、轨迹与真值，首次约 15 MB。全量聚合在浏览器工作线程执行。</p><a href="#scan/nuscenes">返回全量分析</a></div>';
   try{
-   worker=new Worker(new URL('./joint-worker.js?v=122451',import.meta.url),{type:'module'});
+   worker=new Worker(new URL('./joint-worker.js?v=122454',import.meta.url),{type:'module'});
    worker.onmessage=({data:{id,result,error}})=>{
     const m=work.get(id);if(!m)return;work.delete(id);if(error)m.reject(Error(error));else m.resolve(result);
    };

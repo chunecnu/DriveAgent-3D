@@ -1,4 +1,4 @@
-import {minePage,preview,exported} from './mine-view.js?v=122453';
+import {minePage,preview,exported} from './mine-view.js?v=122454';
 import {cached,names,short,pc,fmt,bands,bandName,tagName} from './archive.js?v=122306';
 import {compare,canonical,equivalents} from './scan-compare.js?v=122306';
 import {overview,slices,temporal,sampling,compareCharts,scopeText,btn,hint,lists,recommendation,block} from './scan-charts.js?v=122451';
@@ -6,8 +6,8 @@ import {options,queueView,view,paintProof,download,listQuery} from './scan-view.
 import {openPack} from './scan-pack.js?v=122306';
 import {esc} from './report.js?v=122407';
 import {camera} from './cloud.js?v=122407';
-import {connect} from './scan-agent.js?v=122453';
-import {makeReport} from './scan-report.js?v=122453';
+import {connect} from './scan-agent.js?v=122454';
+import {makeReport} from './scan-report.js?v=122454';
 
 import {routePage,boundaryPage,cellDetail} from './road-view.js?v=122451';
 import {responsePage} from './response-view.js';
@@ -411,7 +411,7 @@ export function workbench(root,lang){
   const joint=key==='joint';
   $('snormal').hidden=joint;$('sjroot').hidden=!joint;
   if(joint){
-   const {jointPage}=await import('./joint-page.js?v=122451');
+   const {jointPage}=await import('./joint-page.js?v=122454');
    diag??=jointPage($('sjroot'),lang);if(!$('sjroot').hidden)await diag.open();return;
   }
   openPlayer=key==='waymo-play';

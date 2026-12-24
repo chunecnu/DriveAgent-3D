@@ -155,15 +155,15 @@ export function exported(r,format,s){
  const validation=r.test?{...r.test,details:undefined}:null;
  download(name+'.json',new Blob([JSON.stringify({...top,validation,clips:data})],{type:'application/json'}));
 }
-export function mineFacts(s){
+export function mineFacts(s,summaryOnly=false){
  const r=s.mine,w=r.windows[r.index],v=r.test;
  const redact=(k,item)=>{
   const {scene,f,...other}=item;
   return {rank:k+1,...other,...(r.local?{}:{scene}),evaluation:v?.details[k]};
  };
- return {dataset:s.dataset,model:r.model,viewFrame:r.n,scope:r.classes,excludedRadius:r.masked,signals:r.mode,aux:r.aux,models:r.models,confidence:r.confidence,external:r.external,
+ return {dataset:s.dataset,model:r.model,viewFrame:summaryOnly?undefined:r.n,scope:r.classes,excludedRadius:r.masked,signals:r.mode,aux:r.aux,models:r.models,confidence:r.confidence,external:r.external,
   budget:r.budget,cap:r.cap,blocks:r.blocks,candidates:r.candidates,selected:r.windows.length,scenes:r.scenes,
-  current:w?redact(r.index,w):null,view:r.view,peaks:r.windows.slice(0,3).map((w,i)=>redact(i,w)),
+  ...(summaryOnly?{}:{current:w?redact(r.index,w):null,view:r.view,peaks:r.windows.slice(0,3).map((w,i)=>redact(i,w))}),
   validation:v?{...v,details:undefined}:null,
-  note:'先盲选不重叠2秒窗，再独立验收。votes 预测中模型分歧点，absent 为其他模型多数支持的缺口，分数不是概率。无 validation 禁报准确率。有 validation 时 precision 为整窗，exact 是峰值同帧同类命中数，recall 是问题窗口覆盖率，random 是随机抽样平均命中率，百分制。任一所选类真值≥20且召回≤20%或预测≥20且精度≤20%。current 是推荐峰值，view 才是已切换到的当前帧。当前帧只用 view.frame、view.points 和 view.votes，若有 view.evaluation 则为该帧全帧有效点的真值 gt、预测 pred、命中 tp。不得从峰值或首次命中推算相邻帧。excludedRadius 是盲选剔除的近场半径米，揭盲用全帧有效点。框轨信号来自独立联合模型。'};
+  note:summaryOnly?'仅给匿名汇总。validation.hits 为整段命中数，exact 为推荐峰值同帧同类命中数，n 为选中段数，random 是相同预算随机平均命中率（百分制），不能用前者代替后者。未揭盲不得报命中。':'先盲选不重叠2秒窗，再独立验收。votes 预测中模型分歧点，absent 为其他模型多数支持的缺口，分数不是概率。无 validation 禁报准确率。有 validation 时 precision 为整窗，exact 是峰值同帧同类命中数，recall 是问题窗口覆盖率，random 是随机抽样平均命中率，百分制。任一所选类真值≥20且召回≤20%或预测≥20且精度≤20%。current 是推荐峰值，view 才是已切换到的当前帧。seen 代表共见体素内的点，change 为这些点中前一帧没有同类支持的点，不是同一个物理点类别改变的证明。当前帧只用 view.frame、view.points 和 view.votes，若有 view.evaluation 则为该帧全帧有效点的真值 gt、预测 pred、命中 tp。不得从峰值或首次命中推算相邻帧。excludedRadius 是盲选剔除的近场半径米，揭盲用全帧有效点。框轨信号来自独立联合模型。'};
 }

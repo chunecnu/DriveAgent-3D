@@ -1,4 +1,4 @@
-import {mineFacts} from './mine-view.js?v=122453';
+import {mineFacts} from './mine-view.js?v=122454';
 import {resolvedFrame,attachEvidence} from './frame-focus.js?v=122408';
 import {post} from './talk.js?v=122407';
 import {canonical,equivalents,crossSlice} from './scan-compare.js?v=122306';
@@ -54,8 +54,8 @@ function context(state){
   instruction:'比较各库当前选择的模型。若请求单库分析填写 dataset。'};
  return {mode:'single',dataset:ds,available:state.available,models:m.models,classes:m.names,model:s.model,
   categories:s.scope.categories,range:{...s.scope.range,scenes:s.local?undefined:s.scope.range?.scenes?.slice(0,6)},filters:s.scope.filters,
-  mine:state.tab==='mine'&&s.mine?{external:s.mine.external,rank:s.mine.index+1,frame:s.mine.n,mode:s.mine.mode,budget:s.mine.budget,validated:!!s.mine.test}:null,
-  experiment:s.road?.opts,tab:state.tab,list:state.tab==='queue'?state.query.list:null,
+  mine:state.tab==='mine'&&s.mine?{external:s.mine.external,rank:s.mine.index+1,frame:s.local?undefined:s.mine.n,mode:s.mine.mode,budget:s.mine.budget,validated:!!s.mine.test}:null,
+  experiment:state.tab==='response'||v?.case?.response?responseOptions(s):s.road?.opts,tab:state.tab,list:state.tab==='queue'?state.query.list:null,
   current:v?{rank:state.index+1,frame:v.current.frame,category:v.current.category}:null,
   rules:m.rules.map((n,i)=>[i+1,n])};
 }
@@ -70,6 +70,16 @@ function caseFacts(state){
  return {projection:v.road?subset(v.road,['anchor','elapsed','width','offset','inside','delta','ambiguous']):null,projectionNote:'delta 单位秒，正为目标先到，负为自车先到，空值表示无唯一内部投影',testFrames:v.testFrames?.slice(0,24),testColumns:'frame,gt,tp,toEnvironment,oldPointPass,trialPointPass',mode:v.playback?'整帧指定类别':'案例',case:anon(v.case,s.local),current:anon(v.current,s.local),neighbors:v.frames,columns:'frame,gt,hits,recall%',comparison:v.comparison,
   sameObject:v.case.uid!=null,provenance:s.dataset==='waymo'?'Estimated trajectory, not GT ID':'Archived observations'};
 }
+// Keep the point-count trial cutoff out of proximity distances.
+function responseOptions(s){
+ const {seconds,width}=s.response.opts;
+ return {seconds,width,entryRadiusMeters:width,passGapSeconds:0.5};
+}
+function responseFacts(s){
+ const {opts,...stats}=s.response;
+ return {dataset:s.dataset,model:s.model,frames:s.frames,response:{...stats,opts:responseOptions(s)},
+  responseNote:'分母为低召回片段。inBand/eligible 是实驶带内，closePass/eligible 同时通过时间差≤0.5秒，forecast/velocities 为匀速进入圆域。宽度和半径用 width 米。median、p90 为已确认恢复前的自车行程米，pending 不进入分位数。当前段只读 case.response，forecast.dca 是匀速最近距，ttc 是首次进入秒数，observedMin 是实际观测最近距。不可推断碰撞。'};
+}
 function facts(state){
  if(state.multi){
   const {cls,scope,bins,weight,min,match,points,frames}=state.result;
@@ -79,8 +89,7 @@ function facts(state){
  }
  const s=state.current;
  if(state.tab==='mine'&&s.mine)return mineFacts(s);
- if(state.tab==='response')return {dataset:s.dataset,model:s.model,frames:s.frames,response:s.response,example:s.examples.response.slice(0,1).map(v=>anon(v,s.local)),
-  note:'分母为召回≤50%的片段。连续3帧>50%确认，回记第1帧。median、p90 是已确认样本的自车行程米，medianDelay 为秒。pending 未观测到完整恢复，不当成零。DCA 与进入半宽圆域时间为匀速代理，closePass 是实驶路径带内时差≤0.5秒。不能推出碰撞或制动。'};
+ if(state.tab==='response')return responseFacts(s);
  if(state.tab==='road')return {dataset:s.dataset,model:s.model,frames:s.frames,road:s.road,
   reverse:s.reverse,examples:s.examples.path.slice(0,2).map(v=>anon(v,s.local)), note:'锚在片段首帧，位置接近不代表碰撞，时间差只看唯一非端点，all 为每观测重新起算。'};
  if(state.tab==='boundary'){
@@ -177,14 +186,28 @@ export function connect(read,ops){
    if(initial.tab==='mine'&&initial.current?.mine?.external&&(update||!['mine','overview','frame'].includes(p.action)))throw Error('自带预测仅支持当前清单分析。请通过本页报告导出，或返回归档再切换条件。');
    if(update)await ops.apply(next);
    if(session!==serial)return;
-   if(!next.multi&&(['road','response','boundary','replay'].includes(p.action)||update&&initial.tab==='replay'&&p.action==='frame'))
+   const keepCase=!update&&!next.multi&&p.action==='response'&&initial.tab==='queue'&&
+    initial.frameData?.case?.response&&!p.list&&!p.rank&&!p.uid;
+   if(!next.multi&&!keepCase&&(['road','response','boundary','replay'].includes(p.action)||update&&initial.tab==='replay'&&p.action==='frame'))
     await ops.show(p.action==='frame'?'replay':p.action);
    let state=read(),evidence;
    if(!state.current&&!state.result)throw Error('本轮分析已取消。');
-   if(!state.multi&&(p.action==='mine'||state.tab==='mine'&&['overview','frame'].includes(p.action)&&!p.list)){
+   if(keepCase){
+    if(p.frame!=null||p.relative!=null){
+     await ops.seek(p.frame??state.frameData.current.frame+p.relative);state=read();
+    }
+    evidence={...responseFacts(state.current),...caseFacts(state)};
+   }else if(!state.multi&&(p.action==='mine'||state.tab==='mine'&&['overview','frame'].includes(p.action)&&!p.list)){
     const validate=p.validate===true&&!/(不要|暂不|不做|不使用|先不|不看|不揭|勿|禁止|无需|without|do not)/i.test(question);
-    await ops.mine({budget:p.budget,cap:p.cap,mode:p.signal,validate,rank:p.rank,frame:p.frame,relative:p.relative});
-    state=read();evidence=mineFacts(state.current);
+    // A reference to the already selected clip must not implicitly seek its peak.
+    const r=state.current.mine,stay=state.tab==='mine'&&r&&p.rank===r.index+1;
+    const peak=stay&&/(?:回到|定位到?|跳到|切到|打开|返回|go to|return to)\s*(?:推荐|峰值|peak)/i.test(question);
+    const rank=stay&&!peak?undefined:p.rank;
+    await ops.mine({budget:p.budget,cap:p.cap,mode:p.signal,validate,rank,frame:p.frame,relative:p.relative});
+    state=read();
+    const summaryOnly=state.local&&!state.current.mine.external&&p.rank==null&&p.frame==null&&p.relative==null&&p.action!=='frame'&&
+     !/(?:当前帧|这[一段]*帧|这个案例|当前候选|当前片段|这一段|这段|this (?:case|clip|frame))/i.test(question);
+    evidence=mineFacts(state.current,summaryOnly);
    }else if(!state.multi&&p.uid&&p.anchor!=null){
     await ops.anchor({scene:p.scene||state.current.scope.range?.scenes?.[0],uid:p.uid,anchor:p.anchor,frame:p.frame});state=read();
     evidence={dataset:state.ds,model:state.current.model,...caseFacts(state)};
@@ -220,7 +243,13 @@ export function connect(read,ops){
    if(cur&&last&&cur.scene===last.scene&&cur.uid===last.uid&&cur.category===last.category&&cur.model===last.model&&cur.fn!=null&&last.fn!=null)
     evidence.delta={previous:last.frame,current:cur.frame,priorFN:last.fn,currentFN:cur.fn,fewer:last.fn-cur.fn};
    if(!state.multi&&(p.action==='road'||p.action==='boundary'||p.list&&Object.hasOwn(state.current.road.listCounts,p.list)))evidence.road=state.current.road;
-   if(!state.multi&&['response','pending','closePass','inBand','forecast'].includes(state.query.list)&&state.frameData?.case?.response)evidence.experiment=state.current.response.opts;
+   if(!state.multi&&['response','pending','closePass','inBand','forecast'].includes(state.query.list)&&state.frameData?.case?.response){
+    const stats=responseFacts(state.current);
+    evidence.experiment=stats.response.opts;
+    if(evidence.case?.response||evidence.opened?.case?.response){
+     evidence.response=stats.response;evidence.responseNote=stats.responseNote;
+    }
+   }
    if(evidence.response||evidence.case?.response||evidence.opened?.case?.response||
       ['response','pending','closePass','inBand','forecast'].includes(evidence.list))evidence.recoveryRule=recoveryRule;
    if(p.action==='report')evidence.report='将按本次筛查生成可导出的诊断报告';
@@ -242,7 +271,7 @@ export function connect(read,ops){
    memory=memory.slice(-2);
    if(p.action==='report')await ops.show('report');
   }catch(e){
-   const errors={too_fast:'提问过于频繁，请稍后重试。',monthly_cap:'已达到本月公共额度。',provider_429:'模型服务限流，请稍后重试。',upstream_timeout:'云端响应超时。'};
+   const errors={'Failed to fetch':'网络连接中断，未自动重发以免重复计费。提问已保留，请检查连接后再发送。',too_fast:'提问过于频繁，请稍后重试。',monthly_cap:'已达到本月公共额度。',provider_429:'模型服务限流，请稍后重试。',upstream_timeout:'云端响应超时。'};
    reply.textContent=errors[e.message]||('本轮未完成。'+e.message+' 手动筛查和导出仍可用。');
    if(!$('squestion').value&&session===serial)$('squestion').value=question;
   }finally{active=false;$('ssend').disabled=false;log.scrollTop=log.scrollHeight;refresh()}

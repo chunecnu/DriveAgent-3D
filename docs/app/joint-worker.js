@@ -1,6 +1,6 @@
 import {replay} from './trace-core.js';
 import {cached} from './archive.js?v=122306';
-import {review,identify,details,decodeObject} from './joint-core.js?v=122451';
+import {review,identify,details,decodeObject} from './joint-core.js?v=122454';
 
 const root='../archive/joint/';
 let db,run,revision=0;
