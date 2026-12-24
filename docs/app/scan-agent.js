@@ -1,5 +1,5 @@
 import {mineFacts} from './mine-view.js?v=122454';
-import {resolvedFrame,attachEvidence} from './frame-focus.js?v=122408';
+import {framePlan,resolvedFrame,attachEvidence} from './frame-focus.js?v=122455';
 import {post} from './talk.js?v=122407';
 import {canonical,equivalents,crossSlice} from './scan-compare.js?v=122306';
 import {lists,definitions} from './scan-charts.js?v=122451';
@@ -78,7 +78,7 @@ function responseOptions(s){
 function responseFacts(s){
  const {opts,...stats}=s.response;
  return {dataset:s.dataset,model:s.model,frames:s.frames,response:{...stats,opts:responseOptions(s)},
-  responseNote:'分母为低召回片段。inBand/eligible 是实驶带内，closePass/eligible 同时通过时间差≤0.5秒，forecast/velocities 为匀速进入圆域。宽度和半径用 width 米。median、p90 为已确认恢复前的自车行程米，pending 不进入分位数。当前段只读 case.response，forecast.dca 是匀速最近距，ttc 是首次进入秒数，observedMin 是实际观测最近距。不可推断碰撞。'};
+  responseNote:'分母为低召回片段。inBand/eligible 是实驶带内，closePass/eligible 同时通过时间差≤0.5秒，forecast/velocities 为匀速进入圆域。实驶路径半宽与匀速圆域半径均为 width 米，路径全宽为其两倍。median、p90 为已确认恢复前的自车行程米，pending 不进入分位数。当前段只读 case.response，forecast.dca 是匀速最近距，ttc 是首次进入秒数，observedMin 是实际观测最近距。不可推断碰撞。'};
 }
 function facts(state){
  if(state.multi){
@@ -173,7 +173,8 @@ export function connect(read,ops){
   line(question,'squestion');
   const reply=line('① 正在解析数据集、类别与筛选条件…');
   try{
-   const {plan:p}=await post({...body,phase:'plan'});
+   const {plan:rawPlan}=await post({...body,phase:'plan'});
+   const p=framePlan(rawPlan,priorView||initial.frameData?.current);
    if(read().rev!==initial.rev||session!==serial)throw Error('分析范围已改变，上一问不会修改新结果。');
    if(p.action==='out_of_scope')throw Error('这里只分析已载入的感知评测数据。');
    if(!initial.available.includes('waymo')&&/三[个套]?数据集|三库|waymo/i.test(question)&&(p.dataset==='multi'||p.action==='compare'||!p.dataset&&initial.multi))
@@ -264,7 +265,7 @@ export function connect(read,ops){
    reply.textContent=(changed?'画面已切换。下文对应提问时的范围。\\n':'')+attachEvidence(reply,frameEvidence,checkedResponse(evidence,text.replaceAll('**','')));
    $('smodelgpt').textContent=model.startsWith('gpt-6.3-astra')?'GPT-6.3 Astra':model;
    const details=document.createElement('details'),title=document.createElement('summary'),pre=document.createElement('pre');
-   title.textContent='核对工具条件与数据';pre.textContent=JSON.stringify({plan:p,evidence},null,2);
+   title.textContent='核对工具条件与数据';pre.textContent=JSON.stringify({plan:p,...(rawPlan===p?{}:{rawPlan}),evidence},null,2);
    details.append(title,pre);log.append(details);
    if(changed)return;
    last=cur||null;memory.push([question.slice(0,160),p,reply.textContent.slice(0,225)]);

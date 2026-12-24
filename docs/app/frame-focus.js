@@ -1,3 +1,15 @@
+// The planner may echo the visible source frame alongside a signed step.
+// A different absolute frame already describes the destination. Never step twice.
+export function framePlan(plan,initial){
+ const from=initial?.frame??initial?.n;
+ if(!['frame','mine','response'].includes(plan.action)||!Number.isInteger(from)||
+    plan.frame!==from||!Number.isInteger(plan.relative)||plan.relative===0)return plan;
+ if((plan.scene&&initial.scene&&plan.scene!==initial.scene)||
+    (plan.uid&&initial.uid&&plan.uid!==initial.uid))return plan;
+ const {frame,...step}=plan;
+ return step;
+}
+
 // Frame navigation has already executed when the answer request is prepared.
 // Never resolve a relative seek again in the answer, or compare with a stale chat turn.
 export function resolvedFrame(initial,after,p){
@@ -28,9 +40,12 @@ export function attachEvidence(reply,e,answer){
  const heading=document.createElement('div');heading.className='dframefacts';heading.textContent=line;
  reply.before(heading);
  const t=e.resolvedFrame;
- const claim=answer.match(/(?:当前(?:仍|已)?(?:切换|切|定位)?(?:至|到|是|为|在)?|切换?[到至]|已[到至])\s*第?\s*(\d+)\s*帧|(?:^|\n)\s*第\s*(\d+)\s*帧[，。·：:]|(?:current(?:ly)?(?:\s+at)?|moved to)\s+frame\s*#?(\d+)/i);
+ const claim=answer.match(/(?:当前(?:仍|已)?(?:切换|切|定位)?(?:至|到|是|为|在)?|切换?[到至]|已[到至])\s*第?\s*(\d+)\s*帧|(?:current(?:ly)?(?:\s+at)?|moved to)\s+frame\s*#?(\d+)/i);
  // A wrong primary frame invalidates its quantitative explanation.
- if(claim&&Number(claim[1]??claim[2]??claim[3])!==t.to)
+ // A two-frame comparison can legitimately list the source first.
+ const first=answer.match(/(?:^|\n)\s*第\s*(\d+)\s*帧[，。·：:]/);
+ if(claim?Number(claim[1]??claim[2])!==t.to:
+    first&&Number(first[1])!==t.to&&Number(first[1])!==e.origin?.n)
   return '文字解释与当前帧编号不一致，已隐藏。上方为本次工具实测值，展开可核对当前帧与相邻帧。';
  return answer;
 }

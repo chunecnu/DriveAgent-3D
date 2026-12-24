@@ -6,7 +6,7 @@ import {hint,btn,block} from './scan-charts.js?v=122451';
 import {esc,table} from './report.js?v=122407';
 import {topics,auditText} from './joint-core.js?v=122454';
 import {headline,summaryView,association,tails,jpaint,frameText} from './joint-view.js?v=122407';
-import {resolvedFrame,attachEvidence} from './frame-focus.js?v=122408';
+import {framePlan,resolvedFrame,attachEvidence} from './frame-focus.js?v=122455';
 import {post} from './talk.js?v=122407';
 
 const labels={summary:'联合概览',track:'关联对照',trace:'失效归因',tail:'长尾组合',review:'逐帧证据',report:'图文报告'};
@@ -231,7 +231,8 @@ function line(t,self=false){
   const reply=line('① 解析问题与当前帧…');
   try{
    const payload={workspace:'joint',question,history:JSON.stringify(history.slice(-2))};
-   const {plan:p}=await post({...payload,phase:'plan',context:JSON.stringify(snap())});
+   const {plan:rawPlan}=await post({...payload,phase:'plan',context:JSON.stringify(snap())});
+   const p=framePlan(rawPlan,initialFrame);
    if(session!==turn||prev!==job)throw Error('复核范围已切换，请在新范围提问。');
    if(p.action==='out_of_scope')throw Error('当前模型仅提供 nuScenes 的检测、跟踪与分割联合诊断。');
    reply.textContent='② 核对配对记录、类别与实例数据…';
@@ -282,7 +283,7 @@ function line(t,self=false){
     reply.before(row);
    }
    const details=document.createElement('details');details.innerHTML='<summary>核对条件与返回证据</summary><pre></pre>';
-   details.lastChild.textContent=JSON.stringify({plan:p,evidence},null,2);$('jlog').append(details);
+   details.lastChild.textContent=JSON.stringify({plan:p,...(rawPlan===p?{}:{rawPlan}),evidence},null,2);$('jlog').append(details);
    if(key===job){
     history.push([question.slice(0,120),p,reply.textContent.slice(0,220)]);history=history.slice(-2);
     if(p.action==='report')await show('report');

@@ -32,16 +32,25 @@ module.exports=async({p,base,wait,live,snap,errors,download,out,pack,report})=>{
   assert.equal(await p.inputValue('#jtopic'),key);if(key==='covered'||key==='isolated')await shot(key,'.jcase');
   if(jointAsk&&['covered','isolated'].includes(key)){
    const truck=key==='covered';
-   const pair=await jointAsk('比较当前目标的两版命中，回看前一帧，在线ID是否变化？',{action:'frame',relative:-1});
+   const pair=await jointAsk('比较当前目标的两版命中，回看前一帧，在线ID是否变化？',{action:'frame',frame:truck?12:16,relative:-1});
    const a=pair.origin,b=pair.selected;
    assert.equal(a.uid,b.uid);assert.equal(a.n,b.n+1);
+   assert.equal(pair.resolvedFrame.from,a.n);assert.equal(pair.resolvedFrame.to,b.n);
+   await until('#jbound','· '+b.n+' 帧');
+   const check=await p.evaluate(async e=>{
+    const {attachEvidence}=await import(new URL('app/frame-focus.js?v=122455',document.baseURI));
+    const compare='第'+e.origin.n+'帧：切换前。当前第'+e.selected.n+'帧。';
+    const emit=t=>attachEvidence(document.createElement('div'),e,t);
+    return [emit(compare)===compare,emit('当前第'+e.origin.n+'帧').includes('已隐藏')];
+   },pair);
+   assert.deepEqual(check,[true,true]);
    assert.deepEqual([b.models[1].id,a.models[1].id],truck?[34,34]:[8,6]);
    assert.ok(b.models[1].hit&&a.models[1].hit);
    assert.equal(a.multiMinusSingle,truck?-2144:-2);
    assert.deepEqual(a.models[1].topError,truck?['car',2732]:['driveable_surface',29]);
    assert.deepEqual(b.series.find(f=>f.n===a.n).tp,a.models.map(m=>m.tp));
    if(!truck)assert.equal(a.neighbor,.7141);
-   const back=await jointAsk('再回到下一帧',{action:'frame',relative:1});
+   const back=await jointAsk('再回到下一帧',{action:'frame',frame:truck?12:16,relative:1});
    assert.equal(back.selected.n,a.n);assert.equal(back.origin.n,b.n);
    assert.deepEqual(back.selected.models.map(m=>m.tp),a.models.map(m=>m.tp));
   }
@@ -86,7 +95,7 @@ module.exports=async({p,base,wait,live,snap,errors,download,out,pack,report})=>{
  if(ask){
   const r=await ask('先只看前100个候选。',{action:'mine',budget:100});
   assert.equal(r.validation,null);assert.equal(r.selected,100);
-  const after=await ask('切到候选下一帧。',{action:'frame',relative:1});
+  const after=await ask('切到候选下一帧。',{action:'frame',frame:32,relative:1});
   assert.equal(after.view.frame,33);assert.equal(after.current.frame,32);assert.equal(after.validation,null);assert.ok(!('evaluation' in after.view));
   const same=await ask('第一段入选原因，区分推荐帧与已选帧',{action:'mine',rank:1});
   assert.equal(same.view.frame,33);assert.equal(same.current.frame,32);

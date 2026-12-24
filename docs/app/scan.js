@@ -6,7 +6,7 @@ import {options,queueView,view,paintProof,download,listQuery} from './scan-view.
 import {openPack} from './scan-pack.js?v=122306';
 import {esc} from './report.js?v=122407';
 import {camera} from './cloud.js?v=122407';
-import {connect} from './scan-agent.js?v=122454';
+import {connect} from './scan-agent.js?v=122455';
 import {makeReport} from './scan-report.js?v=122454';
 
 import {routePage,boundaryPage,cellDetail} from './road-view.js?v=122451';
@@ -411,7 +411,7 @@ export function workbench(root,lang){
   const joint=key==='joint';
   $('snormal').hidden=joint;$('sjroot').hidden=!joint;
   if(joint){
-   const {jointPage}=await import('./joint-page.js?v=122454');
+   const {jointPage}=await import('./joint-page.js?v=122455');
    diag??=jointPage($('sjroot'),lang);if(!$('sjroot').hidden)await diag.open();return;
   }
   openPlayer=key==='waymo-play';
